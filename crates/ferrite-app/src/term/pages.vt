@@ -80,9 +80,10 @@ const FLAG_PRIORITY 0x80
   dup rows 1 - = if drop hintsrow exit then
   1 - @help if page_help else page_draw then ;
 
-# The top line (TERM-11): firmware, callsign and model; the link in the middle; the clock at the right.
+# The top line (TERM-11): firmware, callsign and model; the link in the middle; the clock at the right. With a
+# callsign the model needs more than 80 columns (the "_DK1DA-MOD" version leaves it no room before the link).
 : top
-  rev " Ferrite " version hascall if "   " callsign then "   RT-950 Pro"
+  rev " Ferrite " version hascall if "   " callsign then hascall not cols 80 > or if "   RT-950 Pro" then
   bt if cols 14 - 2 / 8 + at "bluetooth 9600" else cols 12 - 2 / 8 + at "cable 115200" then
   cols 7 - at clock dup 0 < if drop "--:--" else dup 60 / 24 mod 2 .z ":" 60 mod 2 .z then fill ;
 

@@ -36,5 +36,5 @@ fn alert_sounds_until_ok() {
 fn about_shows_version_and_build() {
     let mut r = Radio::new();
     r.run("menu 0 9 8; wait 300ms; expect screen \"About\"");
-    r.expect_text(ferrite_core::VERSION).expect_text("0000000");
+    r.expect_text(ferrite_core::VERSION.trim_start_matches('v')).expect_text("0000000");
 }

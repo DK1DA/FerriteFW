@@ -112,7 +112,14 @@ fn volts(b: &mut Buf<40>, mv: u16) {
 const ABOUT: [InfoRow; 9] = [
     // SELF-5: version and build (the git commit; "+" built from uncommitted changes).
     ("Version", |_, b| {
-        let _ = uwrite!(b, "{} {}", VERSION, ferrite_core::build());
+        // Without the "v" for the "_DK1DA-MOD" suffix: "0.9.4_DK1DA-MOD 0e52015" fits the row; a build from
+        // uncommitted changes ("+") keeps six digits of its commit to fit too.
+        let (v, id) = (VERSION.strip_prefix('v').unwrap_or(VERSION), ferrite_core::build());
+        let id = match id.strip_suffix('+') {
+            Some(c) => (&c[..c.len().min(6)], "+"),
+            None => (id, ""),
+        };
+        let _ = uwrite!(b, "{} {}{}", v, id.0, id.1);
         TEXT
     }),
     ("MCU", |Ctx { dev: d, .. }, b| {
@@ -348,7 +355,7 @@ pub(crate) fn def(p: Page) -> PageDef {
             title: "About",
             rows: &ABOUT,
             // SELF-10: the licence and the copyright holder, with the update hint.
-            note: Note::Fixed("Copyright 2026 Alex Harvey. Free for any noncommercial use: PolyForm Noncommercial 1.0.0. To update, hold PF1 + PF2 while switching on."),
+            note: Note::Fixed("Copyright 2026 Alex Harvey. Free for any noncommercial use: PolyForm Noncommercial 1.0.0. Mod by Marcus DK1DA. Update: PF1+PF2 at boot."),
             hints: &[(ARROWS_LR, "System"), ("BACK", "Back")], // HELP-1: the page ▶ goes to
         },
         Page::System => PageDef {

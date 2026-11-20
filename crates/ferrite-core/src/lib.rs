@@ -78,8 +78,8 @@ pub mod vox;
 pub mod watch;
 pub mod xb;
 
-/// Shown on the boot screen and in the link's hello.
-pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+/// Shown on the boot screen and in the link's hello. "_DK1DA-MOD": this fork's builds.
+pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "_DK1DA-MOD");
 
 /// The build (SELF-5): the git commit, short, "+" when built from uncommitted changes (build.rs).
 pub const BUILD: &str = env!("FERRITE_BUILD");
