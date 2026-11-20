@@ -73,6 +73,9 @@ fn now_ms() -> u32 {
     Instant::now().as_millis() as u32
 }
 
+/// BOOT-14: MENU still down this long after the boot screen is held for the settings reset, not a tap.
+const MENU_HOLD_MS: Duration = Duration::from_millis(800);
+
 /// MENU pressed or released: whether it is held, for the settings reset at power on (BOOT-14).
 fn menu_state(i: &Input, held: &mut bool) {
     if let Input::Key(keypad::Event::Press(c) | keypad::Event::Release(c)) = *i {
@@ -472,6 +475,21 @@ pub async fn task() {
         key_seen |= front_key(&i);
         log_input(&i);
         menu_state(&i, &mut menu_held);
+    }
+    // BOOT-14: MENU is also OK, and a tap on it skips the owner card, which ends the boot screen before its
+    // release arrives. Held means still down a moment later: a tap's release comes well inside MENU_HOLD_MS, a
+    // MENU held from power on doesn't.
+    if menu_held {
+        let until = Instant::now() + MENU_HOLD_MS;
+        while menu_held {
+            match select(INPUT.receive(), Timer::at(until)).await {
+                Either::First(i) => {
+                    log_input(&i);
+                    menu_state(&i, &mut menu_held);
+                }
+                Either::Second(()) => break,
+            }
+        }
     }
     boot_report(flash, &checks, key_seen);
     // HF-18: a patch the flasher bundled goes into SPI flash (normal build; once: the same patch again writes
