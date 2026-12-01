@@ -642,9 +642,11 @@ impl Sim {
         let f = [14_652_000, 44_647_500][n as usize & 1];
         Req {
             tx: f,
-            rx: f,
+            // `xb_key`: the received side is on the other chip.
+            rx: if how == Key::Crossband { [14_652_000, 44_647_500][(n ^ 1) as usize & 1] } else { f },
             kind: if how == Key::Beacon { Kind::Data } else { Kind::Voice },
-            person: how != Key::Beacon,
+            // `xb_key`: the repeater's key-up isn't a person's
+            person: !matches!(how, Key::Beacon | Key::Crossband),
             confirmed: false,
             am: false,
             rx_only: false,
