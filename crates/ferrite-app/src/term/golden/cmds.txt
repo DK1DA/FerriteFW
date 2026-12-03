@@ -720,6 +720,7 @@
   | set 0 7 5 4 On                    # Arrival tone
   | set 0 7 5 5 Packet                # Message sound
   | set 0 7 5 6 Max                   # Message volume
+  | set 0 7 5 7 Off                   # Talk permit
   | set 0 7 6 RX, TX, heartbeat       # LEDs
   | set 0 7 7 1 Level 1               # Battery Save
   | set 0 7 7 2 Auto                  # Low Power Mode
@@ -984,6 +985,7 @@
   | set 0 7 5 4 On                    # Arrival tone
   | set 0 7 5 5 Packet                # Message sound
   | set 0 7 5 6 Max                   # Message volume
+  | set 0 7 5 7 Off                   # Talk permit
   | set 0 7 6 RX, TX, heartbeat       # LEDs
   | set 0 7 7 1 Level 1               # Battery Save
   | set 0 7 7 2 Auto                  # Low Power Mode

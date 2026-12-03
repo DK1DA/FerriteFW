@@ -191,8 +191,15 @@ impl TxSeq {
 
     /// Key up: the checks, then the path machine's key-up into `out`.
     pub fn key(&mut self, r: &Req, path: &mut Path, now: u32, out: &mut Steps) -> Result<(), Refusal> {
+        self.key_gated(r, false, path, now, out)
+    }
+
+    /// [`TxSeq::key`] with the microphone kept off for a talk permit (TONE-21.1, TONE-21.3: a person's voice key-up
+    /// only; anything else keys as [`TxSeq::key`]). The same checks, in the same order.
+    pub fn key_gated(&mut self, r: &Req, mic_off: bool, path: &mut Path, now: u32, out: &mut Steps) -> Result<(), Refusal> {
+        let mic_off = mic_off && r.person && r.kind == Kind::Voice;
         self.check(r, path, now)?;
-        path.key_up(Sel::tx(r.tx), now, out).map_err(|b| match b {
+        path.key_up_gated(Sel::tx(r.tx), mic_off, now, out).map_err(|b| match b {
             Blocked::Keyed => Refusal::InProgress,
             Blocked::NeedsRelay | Blocked::TooOften => Refusal::RelayMismatch,
         })?;
@@ -381,6 +388,46 @@ mod tests {
         let mut p = Path::new();
         p.rx(Rx::Bk(Sel::rx(f)), Cause::ActiveSlot, 0, &mut Steps::default()).unwrap();
         p
+    }
+
+    /// TONE-21.1, TONE-21.3: a talk permit key-up keys with the microphone off after the chip's key and read-back,
+    /// before the PA ramp; only a person's voice key-up is gated, and the same checks refuse as for any key-up.
+    #[test]
+    fn permit_keys_with_the_mic_off() {
+        let f = mhz(146) + 52_000;
+        let order = |s: &Steps| {
+            let a = s.as_slice();
+            let at = |x: Act| a.iter().position(|y| *y == x);
+            (at(Act::ChipTx(Sel::tx(f).chip())), at(Act::MicOff(Sel::tx(f).chip())), at(Act::PaRamp))
+        };
+        let (mut t, mut p, mut s) = (TxSeq::new(), rx_on(mhz(146)), Steps::default());
+        t.key_gated(&req(f), true, &mut p, 0, &mut s).unwrap();
+        let (key, off, ramp) = order(&s);
+        assert!(key < off && off < ramp, "key, mic off, PA ramp: {:?}", s.as_slice());
+        // Not asked, or not a person's voice key-up: no gate.
+        for (r, gate) in [(req(f), false), (Req { person: false, ..req(f) }, true), (Req { kind: Kind::Data, ..req(f) }, true)] {
+            let (mut t, mut p, mut s) = (TxSeq::new(), rx_on(mhz(146)), Steps::default());
+            t.key_gated(&r, gate, &mut p, 0, &mut s).unwrap();
+            assert_eq!(order(&s).1, None, "{r:?}");
+        }
+        // The same refusals.
+        let (mut t, mut p, mut s) = (TxSeq::new(), rx_on(mhz(146)), Steps::default());
+        assert_eq!(t.key_gated(&Req { batt_ok: false, ..req(f) }, true, &mut p, 0, &mut s), Err(Refusal::Battery));
+        assert!(s.as_slice().is_empty());
+    }
+
+    /// TONE-21.2: let go during the sequence unkeys as a cut: no end tone, CW ID or carrier hold.
+    #[test]
+    fn permit_released_early_is_a_cut() {
+        let f = mhz(146) + 52_000;
+        let cfg = Cfg { end_tone: true, cw_id: true, ..Cfg::default() };
+        let (mut t, mut p, mut s) = (TxSeq::new(), rx_on(mhz(146)), Steps::default());
+        t.key_gated(&req(f), true, &mut p, 0, &mut s).unwrap();
+        let mut s = Steps::default();
+        t.cut(&cfg, &mut p, 100, &mut s);
+        let a = s.as_slice();
+        assert!(!a.iter().any(|x| matches!(x, Act::EndTone | Act::CwId | Act::TailElim | Act::Wait(200))), "{a:?}");
+        assert!(a.contains(&Act::PaZero) && p.keyed().is_none());
     }
 
     #[test]

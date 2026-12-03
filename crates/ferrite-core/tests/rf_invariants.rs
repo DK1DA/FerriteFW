@@ -90,6 +90,11 @@ impl Pins {
                     assert!(Sel::ALL.iter().all(|s| s.is_tx() || !self.sel[*s as usize] || s.chip() != n), "{what}: the receiving chip keyed");
                     self.chip_tx[n as usize] = true;
                 }
+                Act::MicOff(n) => {
+                    // TONE-21.1: the microphone off on the chip just keyed, before any RF.
+                    assert!(self.chip_tx[n as usize], "{what}: mic off on a chip not keyed");
+                    assert!(!self.pa, "{what}: mic off after the PA is up");
+                }
                 Act::RepeatAudio(on) => {
                     if on {
                         // Stock's PTT state 1: after the TX start, with a chip transmitting and the PA up.

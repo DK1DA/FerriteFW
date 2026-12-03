@@ -830,6 +830,23 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 kn(l, "hold", c.hold as u32);
             }
         }
+        Screen::Permit(p) => {
+            // TONE-21: each step's pitch and length, the one picked, and the length played
+            for i in 0..ferrite_core::permit::SLOTS {
+                let (hz, ms) = (app.set.permit_hz[i], app.set.permit_ms[i]);
+                let mut v = Buf::<28>::new();
+                v.push(super::screens::permit::hz_text(hz).as_bytes());
+                v.push(b" ");
+                v.push(super::screens::permit::ms_text(ms).as_bytes());
+                let mut name = Buf::<8>::new();
+                let _ = uwrite!(name, "Step {}", i + 1);
+                row(d, i as u8 + 1, name.as_bytes(), v.as_bytes(), p.row as usize == i, false, false);
+            }
+            if let Some(l) = d.ln() {
+                let _ = uwrite!(l, "permit on={} col={}", app.set.permit_on as u8, p.col);
+                kq(l, "total", super::screens::permit::total_text(app).as_bytes());
+            }
+        }
         Screen::Squelch(sq) => {
             // SQL-7, SQL-12: the level, open or closed, the live signal and the noise floor beside it
             if let Some(l) = d.ln() {
@@ -1533,6 +1550,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Counter(_) => "Counter",
         Screen::Crossband(_) => "Crossband",
         Screen::Squelch(_) => "Squelch",
+        Screen::Permit(_) => "Permit",
         Screen::Group(_) => "Group",
         Screen::Setup(_) => "Setup",
         Screen::ExtendTx(_) => "ExtendTx",

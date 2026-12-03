@@ -199,3 +199,28 @@ def setup_runs_from_the_menu(t):
     u = t.keys("BACK")
     t.eq((u.id, u.sel and u.sel["name"]), ("Group", "Run setup again"), "BACK on the first page leaves setup")
     t.eq(t.get("0 8 6 1"), call, "the callsign untouched")
+
+
+@test("TONE-21", "TONE-21.4", pages=("Group", "Permit"))
+def talk_permit_editor(t):
+    """MENU 0 7 5 7 opens the talk permit's editor: six steps of pitch and length; the knob changes the picked
+    step and turns back; OK plays it on the speaker and stays; # switches it, which the Sounds row shows. Left as
+    it was found."""
+    on0 = t.get("0 7 5 7")
+    t.home()
+    u = t.keys("MENU 0 7 5 7")
+    t.eq(u.id, "Permit", "0 7 5 7: the editor")
+    t.eq([r["name"] for r in u.rows], [f"Step {i}" for i in range(1, 7)], "six steps")
+    v0 = u.rows[0]["value"]
+    u = t.knob(1)
+    t.check(u.rows[0]["value"] != v0, "the knob changes step 1", u.rows[0]["value"])
+    u = t.knob(-1)
+    t.eq(u.rows[0]["value"], v0, "and turns back")
+    u = t.keys("MENU", settle=0.8)
+    t.eq(u.id, "Permit", "OK: the preview, still in the editor")
+    t.keys("HASH")
+    t.home()
+    t.check(t.get("0 7 5 7") != on0, "# switched it", on0)
+    t.keys("MENU 0 7 5 7 HASH")
+    t.home()
+    t.eq(t.get("0 7 5 7"), on0, "switched back")

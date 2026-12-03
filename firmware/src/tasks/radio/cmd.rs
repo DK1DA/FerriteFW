@@ -218,6 +218,14 @@ impl Radio {
             RadioCmd::Pager(baud) => self.pager.baud = baud, // DEC-23
             RadioCmd::DtmfRx(on) => self.dtmf_on = on,
             RadioCmd::Beep { hz, ms } => self.beep(hz, ms).await,
+            RadioCmd::PermitStep { i, hz, ms } => {
+                if let Some(s) = self.permit.get_mut(i as usize) {
+                    *s = (hz, ms);
+                }
+            }
+            RadioCmd::PermitPreview => {
+                self.permit_play(false, || false).await;
+            }
             RadioCmd::Chime { sound, level } => self.chime(sound, level).await,
             RadioCmd::BootSound { at } => self.boot_sound(at).await,
             #[cfg(feature = "tx")]

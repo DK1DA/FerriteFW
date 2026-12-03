@@ -58,6 +58,79 @@ impl Radio {
         log(b"beep hz ", hz as u32);
     }
 
+    /// TONE-21: the talk permit sequence from DAC1 to the speaker amplifier. Keyed (TONE-21.1, a voice key-up with
+    /// the BK4829's microphone off): DAC1 through `tone::start`, which leaves channel 2 (the PA drive) as it is
+    /// (TX-26.1), with PC12 (DAC1 into the microphone line) never set, so nothing reaches the transmitter; the
+    /// speaker off with the sequence's end, then [`ferrite_core::permit::GUARD_MS`] of silence before the caller
+    /// opens the microphone. `released` is asked every few ms and true stops it at once (TONE-21.2): the return is
+    /// false then. Not keyed (TONE-21.4, the preview): as a chime, the chips' and the SI4732's audio muted under it,
+    /// and nothing while keyed (SSTV-5.6: a data key-up may hold DAC1).
+    pub(super) async fn permit_play(&mut self, keyed: bool, released: impl Fn() -> bool) -> bool {
+        use ferrite_core::permit;
+        let raw = self.permit;
+        // The preview never while keyed (SSTV-5.6); the key-up's only on the voice key-up just made (the caller's).
+        if !permit::any(&raw) || keyed != self.dac_taken() {
+            return true;
+        }
+        // DAC1 on at `hz`, 0 off (a silence); channel 2 (the PA drive) kept as it is either way (TX-26.1).
+        let tone = |hz: u16, level: u8| crate::hal::tone::start(hz as u32, level);
+        let playing = SPEAKER_ON.load(core::sync::atomic::Ordering::Relaxed);
+        let mut si_playing = false;
+        if !keyed {
+            for n in 0..2u8 {
+                if self.has(n) && self.tuned[n as usize].is_some() {
+                    radio_chip::beep_mute(&mut self.chip(n));
+                }
+            }
+            si_playing = playing && self.si.mode().is_some() && self.hf.map_or(self.si_heard, |h| h.si);
+            if si_playing {
+                let _ = self.si.mute(true, &mut BusyDelay);
+            }
+        }
+        // Waits `ms` in steps of 5, false as soon as `released` says so.
+        async fn hold(ms: u16, released: &impl Fn() -> bool) -> bool {
+            let mut left = ms;
+            while left > 0 {
+                if released() {
+                    return false;
+                }
+                let d = left.min(5);
+                Timer::after_millis(d as u64).await;
+                left -= d;
+            }
+            !released()
+        }
+        let level = self.beep_level;
+        speaker(true);
+        let mut held = true;
+        for (hz, ms) in permit::steps(&raw) {
+            tone(hz, level); // 0 Hz: DAC1 off, a silence
+            if !hold(ms, &released).await {
+                held = false;
+                break;
+            }
+        }
+        tone(0, level);
+        if keyed {
+            // TONE-21.1: the speaker off with the tone's end, before the guard: DAC1 stopping and PB8 / the amp
+            // switching each step the shared audio line, and the guard lets that settle while the mic is still off
+            // (with the speaker off after the guard, the mic opened on its tail: a pop on air).
+            speaker(false);
+        }
+        held = held && hold(permit::GUARD_MS, &released).await;
+        if !keyed && !playing {
+            speaker(false);
+        }
+        if si_playing {
+            let _ = self.si.mute(false, &mut BusyDelay);
+        }
+        if playing && self.hf.is_some_and(|h| !h.si) {
+            self.chip(1).af_out(AfOut::Normal);
+        }
+        log(b"permit ms ", permit::total_ms(&raw) as u32);
+        held
+    }
+
     /// APRS-6.1: a message sound, note by note from DAC1 with the amp on throughout (no amp click between notes).
     /// It sounds over received audio as the alert tone does (SND-13): the chips' and the SI4732's audio are muted
     /// under it and come back after. Never while keyed.

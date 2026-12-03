@@ -564,6 +564,16 @@ pub fn keyed_tone<B: Bus>(bk: &mut Bk4829<B>, hz: Option<u16>, dtmf: Option<char
     (false, bk.read(0x30) == REG30_TX_MIC)
 }
 
+/// TONE-21.1: the keyed chip's microphone off before the PA ramps (a talk permit key-up): the generator silent,
+/// the AF output muted (no sidetone) and tone transmit (REG_30 through stock's step: the microphone off). The
+/// key-up's REG_40 is kept. [`keyed_tone`] with neither a tone nor DTMF puts the microphone back, with its read-back.
+#[cfg(feature = "tx")]
+pub fn mic_off<B: Bus>(bk: &mut Bk4829<B>, narrow: bool) {
+    bk.tone_tx(0);
+    bk.af_out(AfOut::Mute);
+    bk.tx_on(bk4829::tx::Source::Tones, !narrow);
+}
+
 /// The generator's silent lead-in before a keyed tone sequence (TONE-10, TONE-19): the tone off, the tones' REG_40,
 /// then tone transmit (REG_30 through stock's step, the microphone off). The first tone after entering tone transmit
 /// swells (time constant about 80 ms, 90 % at about 190 ms; measured Oct 13, 2026), so the caller waits

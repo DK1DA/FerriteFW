@@ -78,6 +78,7 @@ pub mod nav;
 pub mod opts;
 pub mod posentry;
 pub mod parts;
+pub mod permit;
 pub mod pin;
 pub mod probe;
 pub mod qgrid;
@@ -180,6 +181,8 @@ pub enum Screen {
     SameCodes(samecodes::SameCodes),
     AutoReply(autoreply::AutoReply),
     Dtmf(dtmf::DtmfPad),
+    /// TONE-21: talk permit (MENU 0 7 5 7).
+    Permit(permit::Permit),
     /// Satellite mode (chapter 28a): the pass list, pass page and pointing page.
     Sat(sat::SatScr),
     /// SSTV pictures (chapter 27a).
@@ -246,6 +249,7 @@ macro_rules! each {
             Screen::SameCodes($s) => $e,
             Screen::AutoReply($s) => $e,
             Screen::Dtmf($s) => $e,
+            Screen::Permit($s) => $e,
             Screen::Sat($s) => $e,
             Screen::Sstv($s) => $e,
             Screen::Acars($s) => $e,

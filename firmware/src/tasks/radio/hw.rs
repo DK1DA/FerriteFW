@@ -54,6 +54,13 @@ impl ferrite_radio::Hw for Radio {
         self.tx.fault = true;
     }
     #[cfg(feature = "tx")]
+    fn mic_off(&mut self, n: u8) {
+        if self.has(n) {
+            let narrow = self.tx.narrow;
+            radio_chip::mic_off(&mut self.chip(n), narrow);
+        }
+    }
+    #[cfg(feature = "tx")]
     fn unkey_chip(&mut self, n: u8) {
         if self.has(n) {
             self.chip(n).tx_off();
