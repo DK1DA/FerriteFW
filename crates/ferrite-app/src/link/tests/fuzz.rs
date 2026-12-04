@@ -12,11 +12,11 @@ use ferrite_fuzzkit::{mutate, Fuzz, Rng};
 use std::sync::OnceLock;
 use std::vec::Vec;
 
-const TYPES: [u8; 39] = [
+const TYPES: [u8; 40] = [
     msg::HELLO, msg::INFO, msg::AUTH, msg::READ, msg::WRITE, msg::DELETE, msg::BEGIN, msg::END, msg::USED, msg::READ_MANY,
     msg::WRITE_MANY, msg::STREAM, msg::STREAM_MORE, msg::LOG_READ, msg::SLOT, msg::BAUD, msg::REBOOT, msg::CMD, msg::MORE,
     msg::KEY, msg::UI, msg::STATE, msg::TUNE, msg::BEACON, msg::PHONE_POS, msg::SUBSCRIBE, msg::EVENT, msg::HEARD,
-    msg::MSGS, msg::MSG_SEND, msg::MSG_STOP, msg::MSG_DELETE, msg::AUDIO, msg::STOCK_RESTORE, msg::DATA_READ,
+    msg::MSGS, msg::MSG_SEND, msg::MSG_STOP, msg::MSG_DELETE, msg::MSG_READ, msg::AUDIO, msg::STOCK_RESTORE, msg::DATA_READ,
     msg::DATA_WRITE, msg::CLOCK, msg::SSB_WRITE, 0x7F,
 ];
 
@@ -231,6 +231,13 @@ fn request(r: &mut Rng) -> (u8, Vec<u8>) {
                 p.push(n);
                 p.extend_from_slice(&t[..t.len().min(255)]);
             }
+            p
+        }
+        msg::MSG_READ => {
+            // the station: a length and its bytes (empty: all)
+            let t = r.words(&["VE3KPW-9", "ve3kpw-9", "APRS", "WIDE1-1"], 1);
+            let mut p = std::vec![if r.one_in(8) { r.byte() } else { t.len().min(255) as u8 }];
+            p.extend_from_slice(&t[..t.len().min(255)]);
             p
         }
         msg::KEY => {

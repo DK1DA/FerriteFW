@@ -775,6 +775,14 @@ impl Data for Sample {
                 (0..self.sent_n()).for_each(|i| self.aprs.read(i));
                 true
             }
+            Op::MessagesReadFrom(from) => {
+                for i in 0..self.messages() {
+                    if self.message(i).is_some_and(|m| m.inbound && m.state == MsgState::Unread && m.peer.as_bytes().eq_ignore_ascii_case(from.as_bytes())) {
+                        self.request(Op::MessageRead(i));
+                    }
+                }
+                true
+            }
             Op::DeleteMessage(i) => match i.checked_sub(self.sent_n()) {
                 Some(v) => self.sample_msg(v).map(|k| self.msgs_del.set(self.msgs_del.get() | 1 << k)).is_some(),
                 None => self.aprs.delete(i),

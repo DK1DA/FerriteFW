@@ -408,6 +408,42 @@ fn message_delete() {
     assert_eq!(pc.ask(msg::MSG_DELETE, &[1, 3, b'A']).0, Status::BadArg as u8);
 }
 
+/// LINK-52.1, INBOX-7.1: `MSG_READ` reads every unread message to us from that station (any case), as opening it on
+/// the radio does, answered with how many; a state event follows for each (LINK-46); a station with none unread reads
+/// none; an empty station reads them all, as Mark all read does (APRS-46); `bad argument` when malformed.
+#[test]
+fn message_read() {
+    let mut pc = Pc::new(false);
+    pc.app.inbox = 1;
+    let unread = |pc: &Pc| (0..pc.st.messages()).filter(|&i| pc.st.message(i).is_some_and(|m| m.inbound && m.state == MsgState::Unread)).count();
+    assert_eq!(unread(&pc), 1, "the sample's one from VE3KPW-9");
+    assert_eq!(pc.ask(msg::SUBSCRIBE, &[ev::SUB_MSGS]).0, 0);
+    assert_eq!(pc.ask(msg::MSG_READ, &send_payload(b"VA3RTX", b"")[..7]), (0, std::vec![0]), "none unread from it");
+    assert_eq!(pc.ask(msg::MSG_READ, &[5, b'N', b'O', b'O', b'N', b'E']), (0, std::vec![0]), "no such station");
+    assert_eq!(pc.ask(msg::MSG_READ, &[8, b'v', b'e', b'3', b'k', b'p', b'w', b'-', b'9']), (0, std::vec![1]));
+    assert_eq!((unread(&pc), pc.app.inbox), (0, 0), "read, the envelope's count with it (INBOX-3.1)");
+    let e = pc.events(300);
+    assert!(e.iter().any(|e| e[0] == ev::MSG_STATE && e[3] == 1 && &e[11..11 + e[10] as usize] == b"VE3KPW-9"), "{e:?}");
+    assert_eq!(pc.ask(msg::MSG_READ, &[8, b'V', b'E', b'3', b'K', b'P', b'W', b'-', b'9']), (0, std::vec![0]), "read already");
+    // more come in (the sample's APRS task): an empty station reads them all
+    for _ in 0..45 {
+        pc.aprs_second();
+        pc.ask(msg::SUBSCRIBE, &[ev::SUB_MSGS, 0, ev::RENEW]);
+    }
+    let n = unread(&pc);
+    assert!(n >= 1, "a message came in");
+    assert_eq!(pc.ask(msg::MSG_READ, &[0]), (0, std::vec![n as u8]));
+    assert_eq!(unread(&pc), 0);
+    assert_eq!(pc.ask(msg::MSG_READ, &[]).0, Status::BadArg as u8);
+    assert_eq!(pc.ask(msg::MSG_READ, &[3, b'A']).0, Status::BadArg as u8);
+    assert_eq!(pc.ask(msg::MSG_READ, &[10, b'V', b'E', b'3', b'K', b'P', b'W', b'-', b'1', b'0', b'0']).0, Status::BadArg as u8, "over 9");
+    // LINK-30: on Bluetooth with the PIN lock on, refused before AUTH like every other request
+    let mut bt = Pc::new(false);
+    (bt.app.set.pin, bt.app.set.pin_len, bt.app.set.pin_mode) = (1234, 4, 1);
+    assert_eq!(bt.ask(msg::MSG_READ, &[0]).0, Status::NotAuthorised as u8);
+    assert_eq!(unread(&bt), 1, "nothing read");
+}
+
 /// LINK-57, INBOX-11: subscribed to the event log, the session is sent each event logged after the subscription, oldest
 /// first, as `LOG_READ` gives it (its sequence number first, the next after the one before); none of the ones
 /// before it; nothing without the bit.
