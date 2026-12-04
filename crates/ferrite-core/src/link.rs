@@ -393,12 +393,21 @@ pub mod event {
 }
 
 /// A `LOG_READ` record's fixed part (LINK-42): sequence number (u32), seconds ago (u32), source (u8), slot (u8),
-/// flags (u8: [`LOG_UNREAD`], [`LOG_POS`]), frequency (u32, 10 Hz), id (u32), x (u16), y (u16).
+/// flags (u8: [`LOG_UNREAD`], [`LOG_POS`], [`LOG_LONG`], [`LOG_PART`]), frequency (u32, 10 Hz), id (u32), x (u16),
+/// y (u16).
 pub const LOG_FIXED: usize = 23;
 /// A `LOG_READ` record's flags: not yet read on the radio.
 pub const LOG_UNREAD: u8 = 1;
 /// The record has a position: latitude and longitude (i32 each, degrees x 1e7) follow the fixed part.
 pub const LOG_POS: u8 = 2;
+/// DEC-4.5: a long page's first record: its text goes on in later records (newer sequence numbers, the same
+/// source and id, [`LOG_PART`]).
+pub const LOG_LONG: u8 = 4;
+/// DEC-4.5: a long page's later part, never a page of its own: its text follows the earlier parts'. Its number,
+/// 1 to 3, is in bits 4-5 ([`LOG_PART_SHIFT`]).
+pub const LOG_PART: u8 = 8;
+/// Where a [`LOG_PART`] record's part number sits in the flags.
+pub const LOG_PART_SHIFT: u8 = 4;
 
 /// The radio state record (LINK-67, decision 373), all little-endian: the radio's part ([`RADIO_LEN`] bytes), then
 /// one part per slot ([`SLOT_LEN`] bytes each, A to C).

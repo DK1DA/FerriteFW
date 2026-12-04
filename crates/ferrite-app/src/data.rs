@@ -80,8 +80,23 @@ pub struct Event {
     pub x: u16,
     pub y: u16,
     pub pos: Option<Pos>,
+    /// DEC-4.5: 0 for a whole event; [`PART_LONG`] on a long page's first record, whose text goes on in later
+    /// records; 1 to 3 on those later records (part 1 holds characters 64 to 127, and so on), which no list shows.
+    pub part: u8,
     pub name: Buf<20>,
     pub text: Buf<64>,
+}
+
+/// [`Event::part`]: a long page's first record, its text continued in later records (DEC-4.5).
+pub const PART_LONG: u8 = 0x80;
+/// A long page's whole text: four records' text fields, cut at [`ferrite_core::decoders::PAGE_TEXT`] (DEC-4.5).
+pub const PAGE_MAX: usize = ferrite_core::decoders::PAGE_TEXT;
+
+impl Event {
+    /// A long page's later record (DEC-4.5): never a row of its own, never unread.
+    pub fn is_part(&self) -> bool {
+        self.part & 3 != 0
+    }
 }
 
 /// APRS symbols the heard list names (APRS-3).

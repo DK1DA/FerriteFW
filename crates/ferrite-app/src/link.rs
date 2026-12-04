@@ -1738,7 +1738,7 @@ fn log_read_at<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> (Status, Optio
 /// One event log record (LINK-42) as `LOG_READ` and the event log's `EVENT` (LINK-57) give it; false (nothing put)
 /// when it doesn't fit.
 fn log_record(o: &mut Out, seq: u32, e: &crate::data::Event) -> bool {
-    use ferrite_core::link::{LOG_FIXED, LOG_POS, LOG_UNREAD};
+    use ferrite_core::link::{LOG_FIXED, LOG_LONG, LOG_PART, LOG_PART_SHIFT, LOG_POS, LOG_UNREAD};
     let (nm, tx) = (e.name.as_bytes(), e.text.as_bytes());
     let k = LOG_FIXED + if e.pos.is_some() { 8 } else { 0 } + 2 + nm.len() + tx.len();
     if o.n + k > MAX_PAYLOAD {
@@ -1746,7 +1746,14 @@ fn log_record(o: &mut Out, seq: u32, e: &crate::data::Event) -> bool {
     }
     o.put(&seq.to_le_bytes());
     o.put(&e.ago_s.to_le_bytes());
-    let flags = if e.unread { LOG_UNREAD } else { 0 } | if e.pos.is_some() { LOG_POS } else { 0 };
+    let mut flags = if e.unread { LOG_UNREAD } else { 0 } | if e.pos.is_some() { LOG_POS } else { 0 };
+    // DEC-4.5: a long page's first record, or one of its later parts and its number
+    if e.part & crate::data::PART_LONG != 0 {
+        flags |= LOG_LONG;
+    }
+    if e.is_part() {
+        flags |= LOG_PART | (e.part & 3) << LOG_PART_SHIFT;
+    }
     o.put(&[e.src as u8, e.slot, flags]);
     o.put(&e.freq.to_le_bytes());
     o.put(&e.id.to_le_bytes());

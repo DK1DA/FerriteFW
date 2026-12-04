@@ -518,7 +518,7 @@ fn arrived(app: &mut ferrite_app::App, store: &crate::store::Store, w: &ferrite_
     app.notify(w.name.as_bytes(), text.as_bytes(), false);
     let mut name = ferrite_ui::text::Buf::<20>::new();
     name.set(w.name.as_bytes());
-    let e = Event { src: Src::Gps, ago_s: 0, freq: 0, slot: 0, unread: true, id: 0, x: 0, y: 0, pos: Some(w.pos), name, text };
+    let e = Event { part: 0, src: Src::Gps, ago_s: 0, freq: 0, slot: 0, unread: true, id: 0, x: 0, y: 0, pos: Some(w.pos), name, text };
     store.log(&e);
     if app.settings().arrival_tone {
         let _ = crate::chan::RADIO.try_send(ferrite_core::msg::RadioCmd::Beep { hz: 880, ms: 400 });

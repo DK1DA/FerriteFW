@@ -29,7 +29,7 @@ fn app() -> App {
 fn event(n: u32) -> Event {
     let mut text = Buf::<64>::new();
     text.set(b"wear");
-    Event { src: Src::Pocsag, ago_s: 0, freq: 15_000_000, slot: 0, unread: true, id: n, x: 0, y: 0, pos: None, name: Buf::new(), text }
+    Event { part: 0, src: Src::Pocsag, ago_s: 0, freq: 15_000_000, slot: 0, unread: true, id: n, x: 0, y: 0, pos: None, name: Buf::new(), text }
 }
 
 /// Erases per sector (sector index, count), most first, between two snapshots.

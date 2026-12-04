@@ -44,9 +44,10 @@ impl Log {
     }
 }
 
-/// The filter: which events show.
+/// The filter: which events show. DEC-4.5: never a long page's later part (its first record shows the page; one
+/// whose first record the log has dropped shows nowhere).
 fn keep<'a>(store: &'a impl ChannelStore, src: Option<Src>) -> impl Fn(u16) -> bool + 'a {
-    move |i| src.is_none_or(|s| store.data().event(i).is_some_and(|e| e.src == s))
+    move |i| store.data().event(i).is_some_and(|e| !e.is_part() && src.is_none_or(|s| e.src == s))
 }
 
 impl View for Log {
@@ -133,7 +134,7 @@ impl View for Log {
             match data.event(self.cur.sel) {
                 Some(mut e) => {
                     crate::pager::page_named(data, &mut e); // DEC-24.1
-                    detail(app, lcd, &e, cx)
+                    detail(app, lcd, &e, self.cur.sel, cx)
                 }
                 None => app.empty(lcd, b"No such event", b"The log was cleared"),
             }
@@ -318,7 +319,7 @@ fn same(h: &[u8]) -> Same<'_> {
 }
 
 /// C2: the event's fields by type (chapter 27, "Event detail").
-fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, cx: &Cx<impl ChannelStore>) {
+fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, cx: &Cx<impl ChannelStore>) {
     let (mut t, mut time, mut age) = (Buf::<24>::new(), Buf::<12>::new(), Buf::<12>::new());
     title(e, &mut t, false);
     clock_text(cx.dev.clock_min, e.ago_s, &mut time);
@@ -346,8 +347,14 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, cx: &Cx<impl ChannelSt
             if !e.name.is_empty() {
                 add("Capcode", ferrite_ui::v!(b, "{}", e.id)); // DEC-24.1: the name is the title
             }
-            add("Baud", ferrite_ui::v!(b, "{}", e.x));
-            add("Function", ferrite_ui::v!(b, "{} ({})", e.y, (b'A' + (e.y as u8 & 3)) as char));
+            let f = (b'A' + (e.y as u8 & 3)) as char;
+            if e.part & crate::data::PART_LONG != 0 {
+                // DEC-4.5: one row for both, so 240 characters fit under the rows
+                add("Baud", ferrite_ui::v!(b, "{} \u{b7} function {} ({})", e.x, e.y, f));
+            } else {
+                add("Baud", ferrite_ui::v!(b, "{}", e.x));
+                add("Function", ferrite_ui::v!(b, "{} ({})", e.y, f));
+            }
             body = e.text.as_bytes();
         }
         Src::Same => {
@@ -415,6 +422,23 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, cx: &Cx<impl ChannelSt
     }
     // The message itself, wrapped, under the rows.
     let y = y + 6;
+    if e.src == Src::Pocsag && e.part & crate::data::PART_LONG != 0 {
+        return long_page(app, lcd, cx.store.data(), i, e, y); // DEC-4.5
+    }
+    note(app, lcd, body, y);
+}
+
+/// DEC-4.5: a long page's whole text, from its first record (`i`, `e`) and its later parts, under the rows: the
+/// 240-byte text is held only in this frame.
+#[inline(never)]
+fn long_page(app: &mut App, lcd: &mut impl Panel, d: &dyn crate::data::Data, i: u16, e: &Event, y: i32) {
+    let mut t = Buf::<{ crate::data::PAGE_MAX }>::new();
+    crate::pager::page_text(d, i, e, &mut t);
+    note(app, lcd, t.as_bytes(), y);
+}
+
+/// The detail's message, wrapped from `y` down to the hint bar.
+fn note(app: &mut App, lcd: &mut impl Panel, body: &[u8], y: i32) {
     if app.dirty(R_NOTE, Mix::new().h(&body).h(&y).get()) {
         ferrite_ui::canvas::banded(lcd, 0, y - 6, 240, w::HINT_Y - y + 6, BG, |lcd| {
             wrap(lcd, 8, y, 224, w::HINT_Y - 2, body, TEXT);

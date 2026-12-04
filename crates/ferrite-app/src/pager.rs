@@ -56,6 +56,53 @@ pub fn page_empty(p: &Page) -> bool {
     !p.text().iter().any(|c| c.is_ascii_alphanumeric())
 }
 
+/// The characters an event record's text holds (DEC-4.5: a long page takes up to four).
+pub const PART_TEXT: usize = 64;
+/// DEC-4.5: how many newer records a long page's later parts are looked for in (other events can land between).
+const PART_LOOK: u16 = 8;
+
+/// DEC-4.5: a long page's later parts after its first record `head` ([`App::pager_hit`]'s), each given to `log` in
+/// order: read already (never unread, no toast, no count), no name, the next 64 characters. Stops at the first
+/// `log` refuses (the store's queue full), so a part is never logged after a missing one.
+pub fn log_parts(head: &Event, p: &Page, log: &mut dyn FnMut(&Event) -> bool) {
+    if head.part & crate::data::PART_LONG == 0 {
+        return;
+    }
+    for (k, chunk) in p.text().chunks(PART_TEXT).enumerate().skip(1).take(3) {
+        let e = Event { part: k as u8, unread: false, name: Buf::new(), text: Buf::from(chunk), ..*head };
+        if !log(&e) {
+            return;
+        }
+    }
+}
+
+/// DEC-4.5: event `i`'s whole text into `out`: its own, then for a long page's first record its later parts, from
+/// the next [`PART_LOOK`] newer records (the same capcode, parts 1, 2, 3 in turn). Stops at a missing part, or at
+/// another page from the same capcode that isn't a part. The parts' records are read one at a time here, so only
+/// `out` (240 bytes) is held by the caller.
+#[inline(never)]
+pub fn page_text(d: &dyn crate::data::Data, i: u16, head: &Event, out: &mut Buf<{ crate::data::PAGE_MAX }>) {
+    out.set(head.text.as_bytes());
+    if head.src != Src::Pocsag || head.part & crate::data::PART_LONG == 0 {
+        return;
+    }
+    let mut want = 1;
+    for j in (i.saturating_sub(PART_LOOK)..i).rev() {
+        let Some(e) = d.event(j) else { continue };
+        if e.src != Src::Pocsag || e.id != head.id {
+            continue; // another event in between
+        }
+        if e.part & 3 != want {
+            return; // a page of its own, or a part out of turn
+        }
+        out.push(e.text.as_bytes());
+        want += 1;
+        if want > 3 {
+            return;
+        }
+    }
+}
+
 /// DEC-4.3: what makes two pages the same: capcode, function and text (FNV-1a), never 0 (an unused entry).
 fn page_hash(p: &Page) -> u32 {
     let mut h = 0x811c_9dc5u32;
@@ -119,7 +166,9 @@ impl App {
         self.pages_boot = self.pages_boot.saturating_add(1); // DEC-20.1: the card's count and newest page
         self.last_page = (p.capcode, self.now);
         self.last_page_name = name.unwrap_or_default();
-        Some(Event { src: Src::Pocsag, ago_s: 0, freq, slot, unread: true, id: p.capcode, x: p.baud, y: p.function as u16, pos: None, name: Buf::new(), text: Buf::from(text) })
+        // DEC-4.5: past the record's 64 characters, the first record of a long page ([`log_parts`] logs the rest)
+        let part = if text.len() > PART_TEXT { crate::data::PART_LONG } else { 0 };
+        Some(Event { part, src: Src::Pocsag, ago_s: 0, freq, slot, unread: true, id: p.capcode, x: p.baud, y: p.function as u16, pos: None, name: Buf::new(), text: Buf::from(text) })
     }
 
     /// DEC-4.3: whether this page is one shown in the last [`REPEAT_S`] (the same capcode, function and text);
@@ -292,5 +341,53 @@ mod tests {
         t.app.set.popups = true;
         t.app.pager_hit(&page(7, b"LOUD"), &live, &crate::sample::Sample::new());
         assert!(t.app.toast.is_some(), "a toast with Popups on");
+    }
+
+    /// DEC-4.5: a long page is one first record (unread, its first 64 characters, marked long) and its later parts
+    /// (64 characters each, read already, no name): one unread page in the mail badge and the log's count, one
+    /// toast; a page of 64 characters or fewer has no parts. A refused part stops the rest.
+    #[test]
+    fn dec_4_5_long_page_parts_not_counted_as_unread() {
+        use crate::data::PART_LONG;
+        let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
+        t.app.set.pocsag_on = true;
+        let live = LiveAll::default();
+        let text: std::vec::Vec<u8> = (0..240usize).map(|i| b'A' + (i % 26) as u8).collect();
+        let before = (t.app.badge(), t.app.log_unread, t.app.pages_unread);
+        let p = page(1_234_567, &text);
+        let e = t.app.pager_hit(&p, &live, &crate::sample::Sample::new()).expect("shown");
+        assert_eq!((e.part, e.unread, e.text.as_bytes()), (PART_LONG, true, &text[..64]));
+        let mut parts = std::vec::Vec::new();
+        super::log_parts(&e, &p, &mut |c| {
+            parts.push(*c);
+            true
+        });
+        assert_eq!(parts.len(), 3);
+        for (k, c) in parts.iter().enumerate() {
+            assert_eq!((c.part as usize, c.unread, c.id, c.text.as_bytes()), (k + 1, false, 1_234_567, &text[64 * (k + 1)..(64 * (k + 2)).min(240)]));
+            assert!(c.is_part() && c.name.is_empty());
+        }
+        assert_eq!((t.app.badge(), t.app.log_unread, t.app.pages_unread), (before.0 + 1, before.1 + 1, before.2 + 1), "one page, counted once");
+        // the store's queue full after the first part: none after it
+        let mut n = 0;
+        super::log_parts(&e, &p, &mut |_| {
+            n += 1;
+            false
+        });
+        assert_eq!(n, 1);
+        // 64 characters: a whole event, no parts
+        let p = page(1_234_568, &text[..64]);
+        let e = t.app.pager_hit(&p, &live, &crate::sample::Sample::new()).expect("shown");
+        assert_eq!(e.part, 0);
+        super::log_parts(&e, &p, &mut |_| panic!("no parts"));
+        // 65: a first record and one part of one character
+        let p = page(1_234_569, &text[..65]);
+        let e = t.app.pager_hit(&p, &live, &crate::sample::Sample::new()).expect("shown");
+        let mut parts = std::vec::Vec::new();
+        super::log_parts(&e, &p, &mut |c| {
+            parts.push(*c);
+            true
+        });
+        assert_eq!((e.part, parts.len(), parts[0].text.as_bytes()), (PART_LONG, 1, &text[64..65]));
     }
 }

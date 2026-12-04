@@ -44,9 +44,20 @@ impl Decode {
         if self.pager != Some(pager) && RADIO.try_send(RadioCmd::Pager(pager)).is_ok() {
             self.pager = Some(pager);
         }
+        if !PAGES.is_empty() {
+            Self::pages(app, store, live);
+        }
+    }
+
+    /// The waiting pages (DEC-4), in a frame of their own: a page is 248 bytes (DEC-4.5). A long page's later parts
+    /// follow its first record into the log.
+    #[inline(never)]
+    fn pages(app: &mut App, store: &Store, live: &LiveAll) {
         while let Ok(p) = PAGES.try_receive() {
             if let Some(e) = app.pager_hit(&p, live, store) {
-                store.log(&e);
+                if store.log(&e) {
+                    ferrite_app::pager::log_parts(&e, &p, &mut |c| store.log(c));
+                }
             }
         }
     }
@@ -64,7 +75,7 @@ impl Decode {
         app.same_alert(&a.header, a.slot, a.freq);
         if app.settings().same_on() {
             let name = ferrite_core::same::event_name(&a.header.event).unwrap_or("Alert");
-            store.log(&Event { src: Src::Same, ago_s: 0, freq: a.freq, slot: a.slot, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::from(name.as_bytes()), text: Buf::from(&a.header.event[..]) });
+            store.log(&Event { part: 0, src: Src::Same, ago_s: 0, freq: a.freq, slot: a.slot, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::from(name.as_bytes()), text: Buf::from(&a.header.event[..]) });
         }
     }
 }

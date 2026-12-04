@@ -2344,3 +2344,18 @@ fn radio_record_reads_and_writes() {
     assert_eq!((i32::from_le_bytes(buf[4..8].try_into().unwrap()), i32::from_le_bytes(buf[8..12].try_into().unwrap())), (491_234_567, -1_231_234_567));
     assert_eq!(&buf[12..14], &[0xFF, 0xFF]);
 }
+
+/// DEC-4.5, LINK-42: over the link a long page's first record has `LOG_LONG` in its flags, and each later part
+/// `LOG_PART` with its number (1-3) in bits 4-5, read already; any other record neither.
+#[test]
+fn dec_4_5_long_page_flags_on_the_link() {
+    use crate::data::{Event, Src, PART_LONG};
+    use ferrite_core::link::{LOG_LONG, LOG_PART, LOG_PART_SHIFT, LOG_UNREAD, MAX_PAYLOAD};
+    let base = Event { part: 0, src: Src::Pocsag, ago_s: 0, freq: 0, slot: 2, unread: true, id: 42, x: 1200, y: 3, pos: None, name: Buf::new(), text: Buf::from(b"TEXT") };
+    for (part, unread, want) in [(0, true, LOG_UNREAD), (PART_LONG, true, LOG_UNREAD | LOG_LONG), (1, false, LOG_PART | 1 << LOG_PART_SHIFT), (3, false, LOG_PART | 3 << LOG_PART_SHIFT)] {
+        let mut p = [0u8; MAX_PAYLOAD];
+        let mut o = super::Out { a: &mut p, n: 0 };
+        assert!(super::log_record(&mut o, 7, &Event { part, unread, ..base }));
+        assert_eq!(p[10], want, "part {part}");
+    }
+}
