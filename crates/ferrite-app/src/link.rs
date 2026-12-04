@@ -353,7 +353,7 @@ impl Session {
                 p[..pl].copy_from_slice(f.payload);
                 (self.last, self.seen) = (now, true);
                 if transfer(ty, &p[..pl]) && self.authorised(app) {
-                    app.link_transfer(now); // DISP-30: the LED flashes
+                    app.link_transfer(now); // DISP-30
                 }
                 if ty == msg::STREAM {
                     // LINK-50: its first frame now; the rest as the port has room (the top of `poll`)
@@ -483,7 +483,7 @@ impl Session {
     /// A `WRITE_MANY`'s next record (LINK-41), and its answer once the last is applied or one is refused.
     fn many_poll<S: ChannelStore>(&mut self, app: &mut App, store: &S, now: u32, out: &mut dyn Sink) {
         self.last = now;
-        app.link_transfer(now); // DISP-30: a long `WRITE_MANY` keeps the LED flashing
+        app.link_transfer(now); // DISP-30: a long `WRITE_MANY` stays a transfer
         let seq = self.many.map_or(0, |m| m.seq);
         let mut ans = [0u8; MAX_PAYLOAD];
         while write_room(app, store, self.many.map_or(0, |m| m.what)) {
@@ -1535,7 +1535,8 @@ fn name_of<const N: usize>(b: &[u8]) -> Option<Buf<N>> {
 }
 
 /// DISP-30: the requests of a big transfer, records read or written (channels, zones, presets, settings, the lists,
-/// APRS heard and messages, the event log, a stock restore), which flash the LED; not the screen readback, keys,
+/// APRS heard and messages, the event log, a stock restore), for the busy note (the LED stays dark, decision 537); not
+/// the screen readback, keys,
 /// commands, events or audio.
 fn transfer(ty: u8, p: &[u8]) -> bool {
     match ty {
