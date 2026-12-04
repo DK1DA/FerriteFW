@@ -381,6 +381,8 @@ pub enum Op {
     ClearLog,
     /// APRS-46: every message to us read (and its log entry, INBOX-7.1); every message gone, both ways.
     MessagesReadAll,
+    /// LINK-52.1: every unread message to us from this station (any case) read, and its log entry (INBOX-7.1).
+    MessagesReadFrom(Buf<10>),
     ClearMessages,
     /// Channels by number (CHAN-13: deleting happens only in the browser).
     DeleteChannel(u16),

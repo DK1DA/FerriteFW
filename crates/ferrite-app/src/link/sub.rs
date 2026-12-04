@@ -623,6 +623,35 @@ pub(super) fn msg_delete<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Stat
     }
 }
 
+/// `MSG_READ` (LINK-52.1): the station (length, text); every unread message to us from it (any case) is read with its
+/// log entry, as opening it on the radio does (INBOX-7.1); an empty station reads them all, as Mark all read does
+/// (APRS-46). The answer: how many were read (u8, 0 when none were unread).
+pub(super) fn msg_read<S: ChannelStore>(app: &mut App, st: &S, p: &[u8], o: &mut Out) -> Status {
+    let Some((&n, from)) = p.split_first() else { return Status::BadArg };
+    if from.len() != n as usize || n > 9 {
+        return Status::BadArg;
+    }
+    let d = st.data();
+    let unread = (0..d.messages())
+        .filter(|&i| d.message(i).is_some_and(|m| m.inbound && m.state == MsgState::Unread && (from.is_empty() || m.peer.as_bytes().eq_ignore_ascii_case(from))))
+        .count()
+        .min(255) as u8;
+    if from.is_empty() {
+        if !d.request(Op::MessagesReadAll) {
+            return Status::Busy;
+        }
+        (app.log_unread, app.inbox, app.pages_unread) = (app.log_unread.saturating_sub(app.badge()), 0, 0); // INBOX-3.2, DEC-22
+    } else if unread > 0 {
+        if !d.request(Op::MessagesReadFrom(Buf::from(from))) {
+            return Status::Busy;
+        }
+        // INBOX-3.1, INBOX-7.1: those messages fewer, their log entries read with them
+        (app.inbox, app.log_unread) = (app.inbox.saturating_sub(unread), app.log_unread.saturating_sub(unread));
+    }
+    o.put(&[unread]);
+    Status::Ok
+}
+
 /// The APRS record as the link reads it (LINK-43): the frequency (u16, 5 kHz units, 0 the region's), beacon mode,
 /// power, path, digipeater, beacon after voice, SSID, then the custom path (16 bytes, 0-padded): the APRS record's
 /// settings in their stored order, without the quick messages.

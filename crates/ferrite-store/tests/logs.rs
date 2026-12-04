@@ -583,6 +583,28 @@ fn messages_read_all_and_delete_all() {
     assert_eq!(cycle(s).messages(), 0);
 }
 
+/// LINK-52.1, INBOX-7.1: the link's `MSG_READ` reads every unread message to us from one station (any case) and its
+/// log entry; another station's message and its entry stay unread.
+#[test]
+fn messages_read_from_one_station() {
+    let s = mount(SimFlash::new());
+    let entry = |name: &[u8], text: &[u8]| Event { src: Src::Aprs, ago_s: 0, freq: 14_439_000, slot: 2, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::from(name), text: Buf::from(text) };
+    for (n, t) in [(&b"VE7GPL-7"[..], &b"one"[..]), (b"VA7IF-7", b"two"), (b"VE7GPL-7", b"three")] {
+        s.message_to_us(n, t, b"1", b"");
+        s.log(&entry(n, t));
+    }
+    assert!(s.request(Op::MessagesReadFrom(Buf::from(&b"ve7gpl-7"[..]))));
+    let read = |i: u16| s.message(i).map(|m| (m.peer, m.state == MsgState::Read));
+    for i in 0..s.messages() {
+        let (peer, r) = read(i).unwrap();
+        assert_eq!(r, peer.as_bytes() == b"VE7GPL-7", "{i}");
+    }
+    for i in 0..s.events() {
+        let e = s.event(i).unwrap();
+        assert_eq!(!e.unread, e.name.as_bytes() == b"VE7GPL-7", "log entry {i}");
+    }
+}
+
 /// INBOX-6.1: a record's age is real or unknown, never a guessed date. Stamped this power-on, an event's and a
 /// message's ages stay right across the clock becoming UTC (GPS); after a power cycle, a record stamped without
 /// UTC (as every record from before INBOX-6.1) has no age, and one stamped in UTC gets its age back once the
