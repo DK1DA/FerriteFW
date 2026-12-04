@@ -1356,7 +1356,7 @@ fn power_on(store: &Store, radio: &mut FakeRadio) -> App {
 /// An event for the log, heard now.
 fn log_event(src: Src, slot: u8, freq: freq::Freq10, name: &[u8], text: &[u8]) -> ferrite_app::data::Event {
     use ferrite_ui::text::Buf;
-    ferrite_app::data::Event { src, ago_s: 0, freq, slot, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::from(name), text: Buf::from(text) }
+    ferrite_app::data::Event { part: 0, src, ago_s: 0, freq, slot, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::from(name), text: Buf::from(text) }
 }
 
 /// The look review's sample written to a blank flash: its zones, channels (with positions) and range presets,

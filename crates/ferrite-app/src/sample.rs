@@ -582,12 +582,12 @@ impl Data for Sample {
         if i < n {
             let mut text = Buf::<64>::from(b"*7");
             text.push(&[b'0' + ((n - 1 - i) % 10) as u8, b'#']);
-            return Some(Event { src: Src::Dtmf, ago_s: 0, freq: mhz(146) + 52_000, slot: 0, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::new(), text });
+            return Some(Event { part: 0, src: Src::Dtmf, ago_s: 0, freq: mhz(146) + 52_000, slot: 0, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::new(), text });
         }
         let i = i - n;
         let (src, ago_s, freq, slot, unread, id, x, y, pos, name, text) = EVENTS[i as usize];
         let unread = unread && self.events_read.get() & 1 << i == 0;
-        Some(Event { src, ago_s, freq, slot, unread, id, x, y, pos, name: txt(name), text: txt(text) })
+        Some(Event { part: 0, src, ago_s, freq, slot, unread, id, x, y, pos, name: txt(name), text: txt(text) })
     }
 
     fn stations(&self) -> u16 {

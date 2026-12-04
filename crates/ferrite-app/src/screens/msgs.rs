@@ -60,7 +60,7 @@ impl<'a> Walk<'a> {
     /// The next page at or after `j`, with its age.
     fn page(&mut self) -> Option<(u16, u32)> {
         while self.j < self.d.events() {
-            if let Some(e) = self.d.event(self.j).filter(|e| e.src == crate::data::Src::Pocsag) {
+            if let Some(e) = self.d.event(self.j).filter(|e| e.src == crate::data::Src::Pocsag && !e.is_part()) {
                 return Some((self.j, e.ago_s));
             }
             self.j += 1;
@@ -98,7 +98,7 @@ impl<'a> Walk<'a> {
 /// The pages in the event log (DEC-22) and how many are unread.
 fn pages(d: &dyn crate::data::Data) -> (u16, u16) {
     let (mut n, mut new) = (0, 0);
-    for e in (0..d.events()).filter_map(|i| d.event(i)).filter(|e| e.src == crate::data::Src::Pocsag) {
+    for e in (0..d.events()).filter_map(|i| d.event(i)).filter(|e| e.src == crate::data::Src::Pocsag && !e.is_part()) {
         n += 1;
         new += e.unread as u16;
     }

@@ -365,7 +365,7 @@ impl App {
         }
         if large {
             let n = data.events().min(64);
-            if let Some(e) = (0..n).filter_map(|i| data.event(i)).find(|e| e.src == crate::data::Src::Pocsag && e.id == cap) {
+            if let Some(e) = (0..n).filter_map(|i| data.event(i)).find(|e| e.src == crate::data::Src::Pocsag && e.id == cap && !e.is_part()) {
                 let _ = uwrite!(line, ": {}", Txt(e.text.as_bytes()));
             }
         }

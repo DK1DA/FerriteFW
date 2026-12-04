@@ -18,10 +18,15 @@ pub const SYNC_BYTES: [u8; 4] = [0x7C, 0xD2, 0x15, 0xD8];
 /// The speeds 0 4 2 5 offers (DEC-23): the chip's FSK 1.2K and 2.4K. 512 is not a mode of the modem, and ham
 /// paging (DAPNET) is 1200.
 pub const BAUDS: [u16; 2] = [1200, 2400];
+/// The decoder's message buffer (DEC-4.5): 1688 bits, 241 seven-bit characters, so a page of [`PAGE_TEXT`] is
+/// whole and one character more shows it was longer.
+///
+/// [`PAGE_TEXT`]: crate::decoders::PAGE_TEXT
+pub const PAGE_BYTES: usize = (crate::decoders::PAGE_TEXT + 1) * 7 / 8 + 1;
 
 /// One batch's words in, codewords to the decoder, pages out.
 pub struct PagerRx {
-    dec: Decoder<80>,
+    dec: Decoder<PAGE_BYTES>,
     half: Option<u16>,
     /// The batch's codewords so far: decoded once it is whole, in the polarity its idle codewords show (an
     /// inverted codeword is a codeword too, so a lone one can't tell; the modem's REG_0B flag didn't, on the bench).
