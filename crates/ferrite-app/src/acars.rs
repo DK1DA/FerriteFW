@@ -12,10 +12,11 @@ use core::cell::RefCell;
 use ferrite_core::acars::{self, Frame, Log, Msg};
 use ferrite_core::freq::Freq10;
 
-/// Messages kept (newest first) and the bytes of text they share: about 3.1 KB of RAM with the two messages being
-/// joined ([`ferrite_core::acars::JOIN_MAX`] each).
+/// Messages kept (newest first) and the bytes of text they share, the two messages being joined's text too
+/// (ACARS-2.4): one joined message of eight blocks ([`ferrite_core::acars::JOIN_MAX`], 1760 characters) with a few
+/// others. About 3.2 KB of RAM, no more than when two blocks were the most joined (the `log_ram` test).
 pub const KEEP: usize = 16;
-pub const POOL: usize = 1536;
+pub const POOL: usize = 2400;
 pub type AcarsLog = Log<KEEP, POOL>;
 
 /// ACARS-3: the frequencies ◀▶ step through (10 Hz units), the first the default: 131.550 worldwide, then North
@@ -169,6 +170,12 @@ impl AcarsLive {
         let n = t.len().min(text.len());
         text[..n].copy_from_slice(&t[..n]);
         Some((m, n))
+    }
+
+    /// The log itself, to read a message's text where it is (up to [`ferrite_core::acars::JOIN_MAX`]: too long to
+    /// copy onto the stack). Nothing may be heard while it is held.
+    pub fn log(&self) -> core::cell::Ref<'_, AcarsLog> {
+        self.log.borrow()
     }
 
     pub fn clear(&self) {
@@ -374,5 +381,14 @@ mod tests {
         let n = ferrite_core::acars::encode(&sample::FRAMES[k].1, &mut b);
         live.frame(&b[..n], FREQS[0], 1001).unwrap();
         assert_eq!((live.len(), live.counts()), (10, (12, 1, 1)));
+    }
+
+    /// ACARS-2.4: joining eight blocks costs no RAM: the joined text is in the pool, and the log is no bigger than
+    /// when two blocks were joined in buffers of their own (3232 bytes; 3216 now, Dec 4, 2026). The host's
+    /// layout is the radio's: no field is wider than 4 bytes.
+    #[test]
+    fn log_ram() {
+        std::println!("AcarsLog: {} bytes", core::mem::size_of::<AcarsLog>());
+        assert!(core::mem::size_of::<AcarsLog>() <= 3232, "{}", core::mem::size_of::<AcarsLog>());
     }
 }
