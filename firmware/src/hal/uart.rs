@@ -74,18 +74,6 @@ pub fn rate_ok(_id: usize, baud: u32) -> bool {
     clock::tree().baud_ok(baud) && clock::LOW.baud_ok(baud)
 }
 
-/// SND-14: the TX pin a GPIO output held high, the UART still enabled (its receive works; what it shifts out
-/// reaches no pin). Stock holds PC10 so outside programming mode: a speaker mic takes its bias from it. Call after
-/// [`flush`]; [`init`] puts the pin back on the UART, so call again after it. Never low: that would cut the bias.
-pub fn tx_pin_quiet(id: usize) {
-    HW[id].tx.output(true, Mode::OutPp);
-}
-
-/// The TX pin back on the UART (idle high: no edge on the way).
-pub fn tx_pin_live(id: usize) {
-    HW[id].tx.output(true, Mode::AfPp);
-}
-
 /// Until the last byte written has left the pin (before a rate change).
 pub fn flush(id: usize) {
     let base = HW[id].base;
@@ -222,7 +210,7 @@ pub fn stats(id: usize) -> UartStats {
 static TX_RING: [AtomicPtr<Ring<'static>>; UART_COUNT] = [const { AtomicPtr::new(core::ptr::null_mut()) }; UART_COUNT];
 /// Why nothing may leave now, a bit each ([`HOLD_LINK`], [`HOLD_KEYED`]): the interrupt stops at the next byte.
 static TX_HOLD: [AtomicU8; UART_COUNT] = [const { AtomicU8::new(0) }; UART_COUNT];
-/// The Link task's own reasons (TX-43 as it sees it, SND-14's speaker mic, a byte of its own to write).
+/// The Link task's own reasons (TX-43 as it sees it, a byte of its own to write).
 pub const HOLD_LINK: u8 = 1;
 /// TX-43 (decision 290): the Radio task holds the cable the moment it keys (without Dry TX).
 pub const HOLD_KEYED: u8 = 2;
