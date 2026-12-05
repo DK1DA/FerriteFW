@@ -162,7 +162,9 @@ impl View for Aprs {
 impl Aprs {
     fn draw(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let data = cx.store.data();
-        app.page(lcd, self.station);
+        // Each station its own page: one with fewer rows (no Mic-E status, a shorter message) left the last one's
+        // bottom rows behind (Discord report, Dec 4, 2026). The list keeps one page as it moves.
+        app.page(lcd, (self.station, if self.station { self.call } else { 0 }));
         if !app.gate((self, data.version(), cx.dev.clock_min)) {
             return;
         }
