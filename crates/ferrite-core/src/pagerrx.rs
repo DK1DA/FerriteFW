@@ -15,9 +15,17 @@ pub const FRAME_BYTES: u16 = BATCH_BYTES + 29 * (BATCH_BYTES + 4);
 const SYNC_ERRS: u32 = 4;
 /// The sync codeword, as the modem's four sync bytes (byte 0 first on the air).
 pub const SYNC_BYTES: [u8; 4] = [0x7C, 0xD2, 0x15, 0xD8];
-/// The speeds 0 4 2 5 offers (DEC-23): the chip's FSK 1.2K and 2.4K. 512 is not a mode of the modem, and ham
-/// paging (DAPNET) is 1200.
-pub const BAUDS: [u16; 2] = [1200, 2400];
+/// The speeds 0 4 2 5 offers (DEC-23), in the order 0 4 2 5 stores them: the chip's FSK 1.2K and 2.4K, and 512 on the
+/// 1.2K mode with its rate word set for 512 (DEC-23.2: older commercial and Australian paging). Ham paging (DAPNET)
+/// is 1200, the default.
+pub const BAUDS: [u16; 3] = [1200, 2400, 512];
+
+/// DEC-23.2: how long without a sync after a frame means the transmission ended: about two and a half batches (a
+/// batch is 544 bits: 453 ms at 1200 baud, 1063 ms at 512), never under 1.2 s.
+pub const fn gap_ms(baud: u16) -> u32 {
+    let ms = 1_440_000 / if baud == 0 { 1200 } else { baud as u32 };
+    if ms < 1200 { 1200 } else { ms }
+}
 /// The decoder's message buffer (DEC-4.5): 1688 bits, 241 seven-bit characters, so a page of [`PAGE_TEXT`] is
 /// whole and one character more shows it was longer.
 ///
@@ -178,6 +186,13 @@ mod tests {
         let mut w = Vec::new();
         upocsag::encode::encode(address, function, content, |x| w.push(x));
         w
+    }
+
+    /// DEC-23.2: the end of a transmission is two and a half batches without a sync at 512 baud; 1.2 s at the others.
+    #[test]
+    fn gap_follows_the_speed() {
+        assert_eq!([gap_ms(1200), gap_ms(2400), gap_ms(512), gap_ms(0)], [1200, 1200, 2812, 1200]);
+        assert!(gap_ms(512) > 2 * 544 * 1000 / 512, "two batches at 512");
     }
 
     /// DEC-23: a page over two batches comes out whole, at either speed, in either polarity.

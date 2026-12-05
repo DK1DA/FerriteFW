@@ -346,7 +346,8 @@ pub static SAME_FSK: Fsk = Fsk {
 };
 
 /// The SAME modem listening for a burst's sync word.
-/// DEC-23: the FSK modem for POCSAG at `baud` (1200 or 2400): FSK 1.2K or 2.4K receive (stock's REG_58 and REG_5C
+/// DEC-23: the FSK modem for POCSAG at `baud` (1200, 2400, or 512 on the 1.2K mode, DEC-23.2: the rate word is the
+/// modem's bit clock, so the same formula sets it): FSK 1.2K or 2.4K receive (stock's REG_58 and REG_5C
 /// for FSK, the chip's CRC off), POCSAG's sync codeword as the 4-byte sync word, up to 30 batches a frame.
 pub fn pager_fsk(baud: u16) -> Fsk {
     use ferrite_core::pagerrx as p;
