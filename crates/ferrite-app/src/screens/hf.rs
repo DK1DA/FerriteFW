@@ -1018,7 +1018,7 @@ impl View for Hf {
                 band_strip(lcd, band_i, marker);
                 // the meter's row beside its segments, where the mode row was
                 lcd.fill(0, 158, 12, 8, BG);
-                lcd.fill(12 + w::METER_SEGS as i32 * 10, 158, 228 - w::METER_SEGS as i32 * 10, 8, BG);
+                lcd.fill(12 + w::METER_W, 158, 228 - w::METER_W, 8, BG);
             }
         }
         let lit = w::meter_level(rssi);
