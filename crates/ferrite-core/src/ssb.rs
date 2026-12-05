@@ -80,11 +80,12 @@ pub fn hasher() -> Sha256 {
 pub const CW_PITCH_HZ: u32 = 700;
 
 /// HF-19: how the SI4732 tunes a frequency (10 Hz units) in SSB: the whole kHz for its tune command, the
-/// sideband (true = USB; CW is USB), and the rest as the BFO offset in Hz, so a step under 1 kHz only moves the
-/// BFO. CW tunes [`CW_PITCH_HZ`] below. The BFO's sign (the chip hearing tune + BFO) is unverified on air.
+/// sideband (true = USB; CW is USB), and the rest as SSB_BFO in Hz, so a step under 1 kHz only moves the BFO.
+/// CW tunes [`CW_PITCH_HZ`] below. The chip hears the tune minus SSB_BFO, so the rest goes negated (ferrite#368:
+/// sent as it was, 7074.53 was heard at 7073.47; the ATS Mini's firmware negates it the same way).
 pub fn tune(freq: crate::freq::Freq10, mode_usb: bool, cw: bool) -> (u16, bool, i16) {
     let f = if cw { freq.saturating_sub(CW_PITCH_HZ / 10) } else { freq };
-    ((f / 100) as u16, mode_usb || cw, (f % 100 * 10) as i16)
+    ((f / 100) as u16, mode_usb || cw, -((f % 100 * 10) as i16))
 }
 
 /// HF-19: SSB_MODE's audio bandwidth code for the HF screen's SSB filter (its order: 3, 2.2, 1.2, 0.5 kHz; the
@@ -97,12 +98,12 @@ pub fn audio_bw(filter: u8) -> u8 {
 mod tests {
     use super::*;
 
-    /// HF-19.1: the kHz, the sideband and the BFO rest; CW 700 Hz below on USB.
+    /// HF-19.1: the kHz, the sideband and the BFO rest, negated (ferrite#368); CW 700 Hz below on USB.
     #[test]
     fn tune_splits_khz_and_bfo() {
         assert_eq!(tune(707_400, true, false), (7074, true, 0));
-        assert_eq!(tune(707_453, false, false), (7074, false, 530));
-        assert_eq!(tune(1_405_000, false, true), (14049, true, 300), "CW: 14.050 heard 700 Hz low, on USB");
+        assert_eq!(tune(707_453, false, false), (7074, false, -530), "ferrite#368: the chip hears tune - BFO");
+        assert_eq!(tune(1_405_000, false, true), (14049, true, -300), "CW: 14.050 heard 700 Hz low, on USB");
         assert_eq!(tune(14, true, true), (0, true, 0), "never below 0");
     }
 
