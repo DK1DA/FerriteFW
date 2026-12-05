@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+<p align="center"><a href="https://discord.gg/fYygBVD2Kx"><img alt="Discord: chat with us" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2FfYygBVD2Kx%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=Discord&logo=discord&logoColor=white&color=5865F2&suffix=%20members"></a></p>
+
 <p align="center"><b>Free firmware for the Radtel RT-950 Pro</b>, source public.</p>
 <p align="center"><a href="https://www.radtels.com/products/radtel-rt-950-pro-27mhz-tx-rx-10w-walkie-talkie-am-fm-usb-lsb-cw-receive-gps-aprs-wireless-bluetooth-phone-programming-noaa-two-way-radio?ref=FERRITEFW&variant=44669996794064">Get the RT-950 Pro from Radtel</a> · <a href="https://discord.gg/fYygBVD2Kx">Discord</a></p>
 
