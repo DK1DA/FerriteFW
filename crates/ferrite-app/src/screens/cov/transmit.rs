@@ -443,3 +443,20 @@ fn mic_row_names_the_mic_in_use() {
     t.live.tx.mic_src = MIC_SRC_RADIO;
     assert!(t.texts().contains("Radio mic"));
 }
+
+/// APRS-15.3 (ferrite#431, from AxisRay's report and fix): while A transmits, C's row says what holds C (APRS mode,
+/// KISS, Pager), never the channel C had before.
+#[test]
+fn other_row_names_what_holds_c() {
+    let mut t = T::ready();
+    t.app.set.aprs_mode = true;
+    t.down(Key::Ptt(0), true);
+    t.live.tx = TxLive { keyed: true, slot: 0, mic: 35, ..TxLive::default() };
+    assert!(t.texts().contains("APRS mode"), "APRS mode on C: {}", t.texts());
+    t.app.set.kiss_port = 1;
+    assert!(t.texts().contains("KISS"), "KISS on C: {}", t.texts());
+    t.app.set.kiss_port = 0;
+    t.app.set.aprs_mode = false;
+    t.app.set.pocsag_on = true;
+    assert!(t.texts().contains("Pager"), "Pager on C: {}", t.texts());
+}

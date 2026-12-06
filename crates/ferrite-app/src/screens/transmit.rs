@@ -600,9 +600,16 @@ impl View for Transmit {
         }
         // The other slots, one row each in their fixed places: watched ones pause while transmitting (TX-34).
         // Each row's text in the key too: a slot can retune while another transmits (broadcast FM's station).
+        // C held by APRS mode, KISS, Tracker or Pager shows what holds it, as home does (APRS-15.3, ferrite#431).
         fn row(app: &App, o: u8) -> Buf<40> {
-            let sl = app.slot(o);
             let mut t = Buf::<40>::new();
+            if let Some(h) = app.aprs_holder().filter(|_| o == crate::aprs::APRS_SLOT) {
+                t.push(w::freq3(app.c_freq()).as_bytes());
+                t.push(" \u{b7} ".as_bytes());
+                t.push(h.name().as_bytes());
+                return t;
+            }
+            let sl = app.slot(o);
             t.push(w::freq3(sl.freq()).as_bytes());
             t.push(" \u{b7} ".as_bytes());
             match sl.ch.filter(|_| sl.on_channel()) {
