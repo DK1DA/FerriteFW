@@ -317,6 +317,9 @@ pub struct App {
     inbox: u8,
     /// DEC-22, INBOX-3.1: unread pages, which count in the mail badge beside the messages ([`App::badge`]).
     pub(crate) pages_unread: u8,
+    /// CHAN-11.1: the channel last used in each of the most recent zones, newest first: (zone, place, channel
+    /// number), the number u16::MAX for none ([`screens::home::ZONE_LAST`]).
+    pub(crate) zone_last: [(crate::chan::ZoneId, u16, u16); screens::home::ZONE_LAST],
     /// DEC-20.1: the pages heard since power-on and the newest one's capcode and time (ms), for C's pager card
     /// (RAM: the small card is drawn every frame and never reads the store, PWR-26.13).
     pub(crate) pages_boot: u16,
@@ -540,6 +543,7 @@ impl App {
             group_rows: [0; screens::groups::MEMO_BYTES],
             inbox: 0,
             pages_unread: 0,
+            zone_last: [(0, 0, u16::MAX); screens::home::ZONE_LAST],
             pages_boot: 0,
             last_page: (0, 0),
             last_page_name: Buf::new(),
@@ -977,6 +981,11 @@ impl App {
         match self.zat(store, zone, pos) {
             Some(c) if c.hf_mode_only() => screens::hf::recall(self, &c), // CHAN-26: HF mode's, not a slot's
             Some(c) => {
+                // CHAN-11.1: a slot moved to another zone leaves its channel there remembered
+                let old = self.slots[slot as usize % SLOTS];
+                if let Some(o) = old.ch.filter(|_| old.zone != zone) {
+                    self.remember_zone(old.zone, old.pos, o.num);
+                }
                 let s = &mut self.slots[slot as usize % SLOTS];
                 (s.zone, s.pos, s.ch, s.vfo_mode) = (zone, pos, Some(c), false);
                 self.send_slot(slot);

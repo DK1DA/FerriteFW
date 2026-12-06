@@ -178,8 +178,8 @@ fn ram_is_small() {
     // times, 20 bytes) and your own ACARS frequency picked (ACARS-3.2: 4 bytes; the list stays in flash), 24, to 2416;
     // the newest page's capcode's name for C's card (DEC-24.1: 13 bytes; the names stay in flash), 24 with padding,
     // to 2440; the active channel's place on home, found once, not per frame (HOME-19: 12 bytes), 16 with padding,
-    // to 2456
-    assert!(n <= 2456, "App is {n} bytes");
+    // to 2456; the channel last used in the 8 most recent zones (CHAN-11.1: 6 bytes each), to 2504
+    assert!(n <= 2504, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
     assert!(s <= 512, "Settings is {s} bytes");
@@ -233,6 +233,29 @@ fn channel_mode_steps_and_zones() {
     t.tap(Key::VfoMem); // back to the VFO, unchanged
     assert!(!t.app.slot(0).on_channel());
     assert_eq!(t.freq(), 14_652_000);
+}
+
+/// CHAN-11.1: ◀▶ back to a zone comes back on the channel last used there, not its first; the zone list's OK too.
+#[test]
+fn zone_keeps_its_last_channel() {
+    let mut t = T::new();
+    t.tap(Key::VfoMem);
+    t.tap(Key::Down);
+    assert_eq!(t.app.slot(0).ch.unwrap().name(), b"UHF call");
+    t.tap(Key::Right);
+    assert_eq!(t.app.slot(0).ch.unwrap().name(), b"North hill");
+    t.tap(Key::Left);
+    assert_eq!(t.app.slot(0).zone, 0);
+    assert_eq!(t.app.slot(0).ch.unwrap().name(), b"UHF call", "back where it was, not on Calling");
+    // another slot taken to that zone from the zone list lands there too
+    t.tap(Key::Slot);
+    let z = crate::screens::zones::accept_pos(&t.app, &store(), 0);
+    assert_eq!(z.and_then(|p| store().zone_at(0, p)).map(|c| c.num), t.app.slot(0).ch.map(|c| c.num));
+    // more zones than it keeps: the oldest is forgotten, back to the zone's first
+    for z in 10..10 + super::screens::home::ZONE_LAST as u16 {
+        t.app.remember_zone(z, 0, 1);
+    }
+    assert_eq!(crate::screens::home::last_slot_channel(&t.app, &store(), 0), None);
 }
 
 #[test]
