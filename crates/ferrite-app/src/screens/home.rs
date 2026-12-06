@@ -1357,7 +1357,14 @@ pub(crate) fn group(app: &mut App, d: i32, store: &impl ChannelStore) {
             }
         }
         let z = zone(r);
-        if let Some(p) = first_slot_channel(app, store, z).filter(|_| z != from) {
+        if z == from {
+            return;
+        }
+        // CHAN-11.1: the zone left keeps its channel; the zone reached comes back on its own, else its first
+        if let Some(c) = app.slots[a].ch {
+            app.remember_zone(from, app.slots[a].pos, c.num);
+        }
+        if let Some(p) = last_slot_channel(app, store, z).or_else(|| first_slot_channel(app, store, z)) {
             let ch = app.zat(store, z, p);
             let s = &mut app.slots[a];
             (s.zone, s.pos, s.ch) = (z, p, ch);
@@ -1427,6 +1434,30 @@ pub(crate) fn head_right_w(big: bool, state: &str, clr: &Buf<16>) -> i32 {
         "idle" => cw,
         _ => beside(text4_width(state.as_bytes(), &UI_12)),
     }
+}
+
+/// CHAN-11.1: how many zones remember the channel last used in them (RAM: 6 bytes each).
+pub(crate) const ZONE_LAST: usize = 8;
+
+impl App {
+    /// CHAN-11.1: a slot leaving `zone` from channel `num` at `pos`: the zone keeps it, newest first, the oldest of
+    /// [`ZONE_LAST`] dropped. Local isn't kept (its order follows where you are, CHAN-34).
+    pub(crate) fn remember_zone(&mut self, zone: ZoneId, pos: u16, num: u16) {
+        if zone == LOCAL {
+            return;
+        }
+        let l = &mut self.zone_last;
+        let i = l.iter().position(|e| e.0 == zone && e.2 != u16::MAX).unwrap_or(ZONE_LAST - 1);
+        l.copy_within(0..i, 1);
+        l[0] = (zone, pos, num);
+    }
+}
+
+/// CHAN-11.1: the place of the channel last used in zone `z`, when that channel is still there and a home slot can
+/// sit on it (not below 18 MHz, CHAN-26). None: not remembered, or the zone changed since.
+pub(crate) fn last_slot_channel(app: &App, store: &impl ChannelStore, z: ZoneId) -> Option<u16> {
+    let &(_, pos, num) = app.zone_last.iter().find(|e| e.0 == z && e.2 != u16::MAX)?;
+    app.zat(store, z, pos).filter(|c| c.num == num && !c.hf_mode_only()).map(|_| pos)
 }
 
 /// The first channel in a zone a home slot can sit on: not one below 18 MHz (CHAN-26); Local's nearest (CHAN-34).
