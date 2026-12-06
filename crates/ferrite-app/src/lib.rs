@@ -320,6 +320,9 @@ pub struct App {
     /// CHAN-11.1: the channel last used in each of the most recent zones, newest first: (zone, place, channel
     /// number), the number u16::MAX for none ([`screens::home::ZONE_LAST`]).
     pub(crate) zone_last: [(crate::chan::ZoneId, u16, u16); screens::home::ZONE_LAST],
+    /// INBOX-6.2: the inbox's pages (DEC-22) counted at a data version: (version, pages, unread pages), so a
+    /// frame or a key looks through the log once per change, not once per row.
+    pub(crate) msg_pages: (u32, u16, u16),
     /// DEC-20.1: the pages heard since power-on and the newest one's capcode and time (ms), for C's pager card
     /// (RAM: the small card is drawn every frame and never reads the store, PWR-26.13).
     pub(crate) pages_boot: u16,
@@ -544,6 +547,7 @@ impl App {
             inbox: 0,
             pages_unread: 0,
             zone_last: [(0, 0, u16::MAX); screens::home::ZONE_LAST],
+            msg_pages: (u32::MAX, 0, 0),
             pages_boot: 0,
             last_page: (0, 0),
             last_page_name: Buf::new(),
