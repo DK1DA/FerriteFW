@@ -461,7 +461,7 @@ fn text_entry_callsign_and_save_name() {
     assert_eq!(t.app.callsign(), b"A7", "the callsign is untouched");
 }
 
-/// VFO-9, CHAN-22, KEY-23: hold 9 saves the VFO as a channel at the first free number; below 64 MHz it can't.
+/// VFO-9, CHAN-22, KEY-23, CHAN-26.4: hold 9 saves the VFO as a channel at the first free number; a 6 m repeater too.
 #[test]
 fn save_as_channel() {
     let mut t = T::new();
@@ -480,13 +480,16 @@ fn save_as_channel() {
     let [ChanWrite::Put { ch, from: None }] = w[..] else { panic!("{w:?}") };
     assert_eq!((ch.num, ch.rx, ch.name(), ch.zone), (2, mhz(146) + 52_000, &b"P"[..], 0));
     assert!(!t.app.slot(0).on_channel(), "stays on the VFO");
-    // 6 m: refused
-    t.digits("52*525");
-    t.tap(Key::Menu);
+    // 6 m (CHAN-26.4): saved too, with the VFO's shift (1 MHz down, VFO-26.1)
+    t.app.slots[0].vfo = mhz(53) + 15_000;
+    t.app.slots[0].cfg.offset = -100_000;
     t.hold(Key::Digit(9));
+    assert!(matches!(t.app.screen(), Screen::Save(_)), "{:?}", t.app.screen());
     t.tap(Key::Up);
     t.tap(Key::Menu);
-    assert!(t.writes().is_empty());
+    let w = t.writes();
+    let [ChanWrite::Put { ch, .. }] = w[..] else { panic!("{w:?}") };
+    assert_eq!((ch.rx, ch.cfg.tx_of(ch.rx)), (mhz(53) + 15_000, mhz(52) + 15_000));
 }
 
 /// MENU-10: Add repeater asks frequency, shift and tone, and ends in the channel editor.

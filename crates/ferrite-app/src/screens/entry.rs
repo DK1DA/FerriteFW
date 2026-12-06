@@ -541,7 +541,7 @@ pub(crate) fn tune_vfo(app: &mut App, slot: u8, f: Freq10) {
         s.cfg.narrow = crate::slot::mode_narrow(s.cfg.mode);
         s.cfg.step = crate::slot::band_step(new, region);
         if s.cfg.offset != 0 && !s.cfg.split {
-            s.cfg.offset = s.cfg.offset.signum() * crate::slot::band_shift(new, region);
+            s.cfg.offset = s.cfg.offset.signum() * crate::slot::shift_at(f, region);
         }
     }
     let from = s.vfo;
@@ -602,10 +602,8 @@ fn commit(e: Entry, app: &mut App, store: &impl ChannelStore) {
             app.go_home();
         }
         EntryFor::ChannelFreq => {
-            if f < crate::chan::HF_TOP {
-                return app.show_toast(b"Below 64 MHz", b"save it in HF mode", false); // CHAN-26
-            }
-            // The channel's own rules (CHAN-22: a TX apart from RX within 64-1000 MHz)
+            // Below 18 MHz [`refuse`] said HF mode's (CHAN-26). The channel's own rules (CHAN-22: a TX apart from RX
+            // within 64-1000 MHz, or 18-64 MHz, CHAN-26.4)
             let ch = app.slots[app.active as usize].ch;
             if let Some(Err(r)) = ch.map(|c| crate::chfield::check_edit(&crate::chan::Channel { rx: f, ..c })) {
                 return app.refusal_toast(r);
