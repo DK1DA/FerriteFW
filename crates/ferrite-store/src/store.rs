@@ -2277,7 +2277,7 @@ fn key(b: &[u8; CH_LEN]) -> ZoneId {
 pub fn default_presets(r: Region) -> impl Iterator<Item = RangePreset> {
     use Region::*;
     let na = matches!(r, Us | Canada);
-    let wide2m = matches!(r, Us | Canada | Australia | NewZealand);
+    let wide2m = matches!(r, Us | Canada | Australia | NewZealand | China);
     let wide70 = matches!(r, Us | Canada | Australia);
     let eu = matches!(r, Uk | Europe);
     // name, start, end (10 Hz), step, mode, narrow

@@ -15,11 +15,22 @@ pub enum Region {
     NewZealand,
     Japan,
     Other,
+    /// After Other: the stored value is 1 + the index in [`Region::ALL`], so a new region goes last (decision 542).
+    China,
 }
 
 impl Region {
-    pub const ALL: [Region; 8] =
-        [Region::Us, Region::Canada, Region::Uk, Region::Europe, Region::Australia, Region::NewZealand, Region::Japan, Region::Other];
+    pub const ALL: [Region; 9] = [
+        Region::Us,
+        Region::Canada,
+        Region::Uk,
+        Region::Europe,
+        Region::Australia,
+        Region::NewZealand,
+        Region::Japan,
+        Region::Other,
+        Region::China,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -31,6 +42,7 @@ impl Region {
             Region::NewZealand => "New Zealand",
             Region::Japan => "Japan",
             Region::Other => "this region",
+            Region::China => "China",
         }
     }
 
@@ -54,7 +66,7 @@ const fn b(name: &'static str, lo: Freq10, hi: Freq10) -> TxBand {
 
 /// A region's amateur bands in 18-64 MHz (TX-4), as stock's HF work mode allows transmit on all of 18-64 MHz:
 /// 17 m, 15 m, 12 m and 10 m everywhere, and 6 m by the region's allocation: 50-54 MHz in the Americas, Australia,
-/// New Zealand and Japan, 50-52 MHz in the UK, Europe and elsewhere (IARU Region 1's common part).
+/// New Zealand, Japan and China, 50-52 MHz in the UK, Europe and elsewhere (IARU Region 1's common part).
 pub fn hf(r: Region) -> &'static [TxBand] {
     const HF4: [TxBand; 4] = [
         b("17 m", mhz(18) + 6_800, mhz(18) + 16_800),
@@ -65,7 +77,7 @@ pub fn hf(r: Region) -> &'static [TxBand] {
     const W54: [TxBand; 5] = [HF4[0], HF4[1], HF4[2], HF4[3], b("6 m", mhz(50), mhz(54))];
     const W52: [TxBand; 5] = [HF4[0], HF4[1], HF4[2], HF4[3], b("6 m", mhz(50), mhz(52))];
     match r {
-        Region::Us | Region::Canada | Region::Australia | Region::NewZealand | Region::Japan => &W54,
+        Region::Us | Region::Canada | Region::Australia | Region::NewZealand | Region::Japan | Region::China => &W54,
         Region::Uk | Region::Europe | Region::Other => &W52,
     }
 }
@@ -81,7 +93,7 @@ pub fn bands(r: Region) -> &'static [TxBand] {
         Region::Us => &US,
         Region::Canada => &CA,
         Region::Australia => &AU,
-        Region::NewZealand => &NZ,
+        Region::NewZealand | Region::China => &NZ,
         Region::Uk | Region::Europe | Region::Japan | Region::Other => &ITU,
     }
 }
@@ -239,7 +251,7 @@ mod tests {
     #[test]
     fn region_names_and_weather() {
         let names: std::vec::Vec<&str> = Region::ALL.iter().map(|r| r.name()).collect();
-        assert_eq!(names, ["the US", "Canada", "the UK", "Europe", "Australia", "New Zealand", "Japan", "this region"]);
+        assert_eq!(names, ["the US", "Canada", "the UK", "Europe", "Australia", "New Zealand", "Japan", "this region", "China"]);
         let wx: std::vec::Vec<Region> = Region::ALL.into_iter().filter(|r| r.has_weather()).collect();
         assert_eq!(wx, [Region::Us, Region::Canada]);
     }
@@ -251,6 +263,11 @@ mod tests {
         assert_eq!(plan(Region::Australia), [("2 m", mhz(144), mhz(148)), ("70 cm", mhz(420), mhz(450))]);
         assert_eq!(plan(Region::NewZealand), [("2 m", mhz(144), mhz(148)), ("70 cm", mhz(430), mhz(440))]);
         assert_eq!(plan(Region::Other), [("2 m", mhz(144), mhz(146)), ("70 cm", mhz(430), mhz(440))]);
+        // China (decision 542): 2 m 144-148, 70 cm 430-440, 6 m 50-54.
+        assert_eq!(plan(Region::China), [("2 m", mhz(144), mhz(148)), ("70 cm", mhz(430), mhz(440))]);
+        assert_eq!(check(mhz(147), Region::China, false), Ok(()));
+        assert_eq!(check(mhz(440), Region::China, false), Err(Refusal::OutOfBand));
+        assert_eq!(check(mhz(53), Region::China, false), Ok(()), "6 m: 50-54");
         assert_eq!(check(mhz(430), Region::NewZealand, false), Ok(()));
         assert_eq!(check(mhz(440), Region::NewZealand, false), Err(Refusal::OutOfBand));
         assert_eq!(check(mhz(147), Region::Australia, false), Ok(()));

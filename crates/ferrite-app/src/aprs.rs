@@ -466,13 +466,13 @@ pub fn beacon_due(c: &AprsCfg, last: Option<LastBeacon>, now_s: u32, fix: Option
 }
 
 /// The region's APRS frequency (APRS-15): US, Canada and Other 144.390, UK and Europe 144.800, Australia
-/// 145.175, New Zealand 144.575, Japan 144.640 MHz. No region chosen yet: 144.390.
+/// 145.175, New Zealand 144.575, Japan and China 144.640 MHz. No region chosen yet: 144.390.
 pub fn region_freq(r: Option<Region>) -> Freq10 {
     let k = match r {
         Some(Region::Uk | Region::Europe) => 800,
         Some(Region::Australia) => 1175,
         Some(Region::NewZealand) => 575,
-        Some(Region::Japan) => 640,
+        Some(Region::Japan | Region::China) => 640,
         _ => 390,
     };
     mhz(144) + k * 100
@@ -1131,6 +1131,7 @@ mod tests {
         assert_eq!(region_freq(Some(Region::Australia)), 14_517_500);
         assert_eq!(region_freq(Some(Region::NewZealand)), 14_457_500);
         assert_eq!(region_freq(Some(Region::Japan)), 14_464_000);
+        assert_eq!(region_freq(Some(Region::China)), 14_464_000);
     }
 
     #[test]

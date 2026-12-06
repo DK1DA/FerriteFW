@@ -359,12 +359,12 @@ pub fn usual_shift(f: Freq10, r: Option<ferrite_core::txplan::Region>) -> i32 {
 }
 
 /// A band's default mode in a region (SETUP-7): its FM is wide FM in the Americas, Australia and New Zealand,
-/// NFM in the UK, Europe, Japan and Other; the airband is NAM everywhere (VFO-4.2), HF stays AM. No region
+/// NFM in the UK, Europe, Japan, China and Other; the airband is NAM everywhere (VFO-4.2), HF stays AM. No region
 /// chosen yet: wide.
 pub fn band_mode(b: usize, r: Option<ferrite_core::txplan::Region>) -> u8 {
-    use ferrite_core::txplan::Region::{Europe, Japan, Other, Uk};
+    use ferrite_core::txplan::Region::{China, Europe, Japan, Other, Uk};
     match BANDS[b].mode {
-        0 if matches!(r, Some(Uk | Europe | Japan | Other)) => 1,
+        0 if matches!(r, Some(Uk | Europe | Japan | China | Other)) => 1,
         _ if b == BAND_AIR => NAM,
         m => m,
     }

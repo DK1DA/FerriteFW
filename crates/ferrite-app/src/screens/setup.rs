@@ -383,7 +383,7 @@ impl View for Setup {
                     let note = if region == r { "chosen" } else { "" };
                     let focused = row == i;
                     if app.dirty(R_ROW + i as usize, Mix::new().h(&focused).h(&(region == r)).get()) {
-                        choice(lcd, 94 + 19 * i as i32, 17, name.as_bytes(), note.as_bytes(), focused); // 17: odd, DISP-20
+                        choice(lcd, 94 + 17 * i as i32, 15, name.as_bytes(), note.as_bytes(), focused); // 15: odd, DISP-20; nine fit
                     }
                 }
                 if app.dirty(R_ROW + REGION_ROWS as usize, Mix::new().h(&ext).h(&(row == REGION_ROWS)).get()) {
@@ -578,7 +578,7 @@ impl Setup {
 /// A choice in a rounded box: name at the left, a note at the right; the chosen one blue-edged (SetupRegion).
 fn choice(lcd: &mut impl Panel, y: i32, h: i32, name: &[u8], note: &[u8], sel: bool) {
     let (bg, edge) = if sel { (FOCUS, BLUE) } else { (BG, LINE) };
-    ferrite_ui::canvas::banded(lcd, 0, y - 2, 240, h + 4, BG, |lcd| {
+    ferrite_ui::canvas::banded(lcd, 0, y - 1, 240, h + 2, BG, |lcd| {
         lcd.fill_r(10, y, 220, h, 1, bg);
         lcd.frame_r(10, y, 220, h, 1, edge);
         let base = y + h / 2 + 5;
