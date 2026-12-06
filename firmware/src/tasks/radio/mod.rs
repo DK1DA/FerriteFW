@@ -1067,6 +1067,7 @@ pub async fn task() {
         #[cfg(not(feature = "bench"))]
         let debug = core::future::pending::<core::convert::Infallible>();
         let mut did_tick = false;
+        crate::restart::mark_radio(ferrite_core::hangmark::radio::WAIT); // SAFE-8.4
         match select4(RADIO.receive(), Timer::at(wake), debug, test).await {
             Either4::Fourth(_ev) => {
                 #[cfg(all(feature = "tx", feature = "bench"))]
@@ -1077,6 +1078,7 @@ pub async fn task() {
                 continue;
             }
             Either4::First(c) => {
+                crate::restart::mark_radio(ferrite_core::hangmark::radio::CMD);
                 r.cmd(c).await;
                 // MODE-7: commands are taken first, but the tick still runs on time between them.
                 if tick_at.is_some_and(|t| now_ms() >= t) {
