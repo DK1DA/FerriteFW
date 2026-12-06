@@ -15,8 +15,10 @@ struct Events {
 }
 
 impl Data for Events {
+    /// Changes with what it holds, as the store's does with each write (the inbox counts its pages once per
+    /// version, INBOX-6.2).
     fn version(&self) -> u32 {
-        1
+        self.ev.iter().fold(self.ev.len() as u32, |h, e| h.wrapping_mul(31).wrapping_add(e.id ^ e.part as u32))
     }
     fn events(&self) -> u16 {
         self.ev.len() as u16

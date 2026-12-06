@@ -43,25 +43,35 @@ enum At {
 }
 
 /// DEC-22: walks the messages and the log's pages together by age, from where it was when the row asked for is
-/// further on (the list's rows ask in order), else from the start.
+/// further on (the list's rows ask in order), else from the start. INBOX-6.2: it looks through the log by each
+/// record's head, reads only the pages whole, and stops once it has passed all `pages` of them (none: it reads
+/// nothing of the log).
 struct Walk<'a> {
     d: &'a dyn crate::data::Data,
     /// The rows after the notices walked so far, the next message and the next event to look at.
     pos: u16,
     k: u16,
     j: u16,
+    /// The pages in the log, and those not walked past yet.
+    pages: u16,
+    left: u16,
 }
 
 impl<'a> Walk<'a> {
-    fn new(d: &'a dyn crate::data::Data) -> Self {
-        Walk { d, pos: 0, k: 0, j: 0 }
+    fn new(d: &'a dyn crate::data::Data, pages: u16) -> Self {
+        Walk { d, pos: 0, k: 0, j: 0, pages, left: pages }
     }
 
     /// The next page at or after `j`, with its age.
     fn page(&mut self) -> Option<(u16, u32)> {
+        if self.left == 0 {
+            return None;
+        }
         while self.j < self.d.events() {
-            if let Some(e) = self.d.event(self.j).filter(|e| e.src == crate::data::Src::Pocsag && !e.is_part()) {
-                return Some((self.j, e.ago_s));
+            if self.d.event_head(self.j).is_some_and(|h| h.src == crate::data::Src::Pocsag && !h.part) {
+                if let Some(e) = self.d.event(self.j) {
+                    return Some((self.j, e.ago_s));
+                }
             }
             self.j += 1;
         }
@@ -72,7 +82,7 @@ impl<'a> Walk<'a> {
         let g = self.d.notices();
         let Some(r) = sel.checked_sub(g) else { return Some(At::Notice(sel)) };
         if r < self.pos {
-            (self.pos, self.k, self.j) = (0, 0, 0);
+            (self.pos, self.k, self.j, self.left) = (0, 0, 0, self.pages);
         }
         loop {
             let m = (self.k < self.d.messages()).then(|| self.d.message(self.k).map_or(crate::data::AGO_UNKNOWN, |m| m.ago_s));
@@ -87,7 +97,7 @@ impl<'a> Walk<'a> {
                 return Some(here);
             }
             match here {
-                At::Page(_) => self.j += 1,
+                At::Page(_) => (self.j, self.left) = (self.j + 1, self.left.saturating_sub(1)),
                 _ => self.k += 1,
             }
             self.pos += 1;
@@ -95,32 +105,39 @@ impl<'a> Walk<'a> {
     }
 }
 
-/// The pages in the event log (DEC-22) and how many are unread.
-fn pages(d: &dyn crate::data::Data) -> (u16, u16) {
-    let (mut n, mut new) = (0, 0);
-    for e in (0..d.events()).filter_map(|i| d.event(i)).filter(|e| e.src == crate::data::Src::Pocsag && !e.is_part()) {
-        n += 1;
-        new += e.unread as u16;
+/// The pages in the event log (DEC-22) and how many are unread. INBOX-6.2: counted by the records' heads once per
+/// data version, kept in the App between.
+fn pages(app: &mut App, d: &dyn crate::data::Data) -> (u16, u16) {
+    let v = d.version();
+    if app.msg_pages.0 != v {
+        let (mut n, mut new) = (0, 0);
+        for h in (0..d.events()).filter_map(|i| d.event_head(i)).filter(|h| h.src == crate::data::Src::Pocsag && !h.part) {
+            n += 1;
+            new += h.unread as u16;
+        }
+        app.msg_pages = (v, n, new);
     }
-    (n, new)
+    (app.msg_pages.1, app.msg_pages.2)
 }
 
 /// The list's length: the notices, the messages and the pages.
-fn rows_of(d: &dyn crate::data::Data) -> u16 {
-    d.notices() + d.messages() + pages(d).0
+fn rows_of(app: &mut App, d: &dyn crate::data::Data) -> u16 {
+    d.notices() + d.messages() + pages(app, d).0
 }
 
 /// The stored message at list row `sel`, if it is one.
-fn msg_index(sel: u16, d: &dyn crate::data::Data) -> Option<u16> {
-    match Walk::new(d).at(sel) {
+fn msg_index(app: &mut App, sel: u16, d: &dyn crate::data::Data) -> Option<u16> {
+    let n = pages(app, d).0;
+    match Walk::new(d, n).at(sel) {
         Some(At::Msg(k)) => Some(k),
         _ => None,
     }
 }
 
 /// The page at list row `sel` (its event index), if it is one (DEC-22).
-fn page_at(sel: u16, d: &dyn crate::data::Data) -> Option<u16> {
-    match Walk::new(d).at(sel) {
+fn page_at(app: &mut App, sel: u16, d: &dyn crate::data::Data) -> Option<u16> {
+    let n = pages(app, d).0;
+    match Walk::new(d, n).at(sel) {
         Some(At::Page(j)) => Some(j),
         _ => None,
     }
@@ -194,7 +211,7 @@ fn compose(app: &mut App, store: &impl ChannelStore, to: &[u8]) {
 pub(crate) fn stop_or_resend(app: &mut App, store: &impl ChannelStore, stop: bool) {
     let Screen::Msgs(s) = app.screen else { return };
     let data = store.data();
-    let Some(k) = msg_index(s.cur.sel, data) else { return };
+    let Some(k) = msg_index(app, s.cur.sel, data) else { return };
     let Some(m) = data.message(k) else { return };
     if stop {
         let ok = data.request(Op::StopMessage(k));
@@ -225,7 +242,7 @@ pub(crate) fn stop_or_resend(app: &mut App, store: &impl ChannelStore, stop: boo
 pub(crate) fn delete(app: &mut App, store: &impl ChannelStore) {
     let Screen::Msgs(s) = app.screen else { return };
     let data = store.data();
-    let Some(k) = msg_index(s.cur.sel, data) else { return };
+    let Some(k) = msg_index(app, s.cur.sel, data) else { return };
     let Some(m) = data.message(k) else { return };
     if !data.request(Op::DeleteMessage(k)) {
         return app.show_toast(b"Not deleted", b"try again", false);
@@ -233,7 +250,7 @@ pub(crate) fn delete(app: &mut App, store: &impl ChannelStore) {
     if m.inbound && m.state == MsgState::Unread {
         app.inbox = app.inbox.saturating_sub(1); // INBOX-3.1: one unread fewer
     }
-    let n = rows_of(data);
+    let n = rows_of(app, data);
     let mut cur = s.cur;
     cur.sel = cur.sel.min(n.saturating_sub(1));
     cur.top = cur.top.min(cur.sel);
@@ -258,7 +275,7 @@ impl View for Msgs {
     fn key(self, app: &mut App, e: KeyEvent, store: &impl ChannelStore) {
         use Press::*;
         let d = store.data();
-        let k = msg_index(self.cur.sel, d);
+        let k = msg_index(app, self.cur.sel, d);
         let m = k.and_then(|k| d.message(k));
         let note = notice_at(self.cur.sel, d);
         match (e.key, e.press) {
@@ -273,8 +290,8 @@ impl View for Msgs {
                 app.open_screen(of.screen());
             }
             // DEC-22: a page opens as the event log's detail, read there (INBOX-7) and in the badge
-            (Key::Menu, Short) if !self.open && page_at(self.cur.sel, d).is_some() => {
-                let Some(j) = page_at(self.cur.sel, d) else { return };
+            (Key::Menu, Short) if !self.open && page_at(app, self.cur.sel, d).is_some() => {
+                let Some(j) = page_at(app, self.cur.sel, d) else { return };
                 d.request(Op::Read(j));
                 if let Some(e) = d.event(j) {
                     app.event_read(&e);
@@ -311,10 +328,10 @@ impl View for Msgs {
 
     fn knob(self, app: &mut App, d: i32, store: &impl ChannelStore) {
         let data = store.data();
-        let cur = self.cur.step(d, rows_of(data), ROWS2, &ALL);
+        let cur = self.cur.step(d, rows_of(app, data), ROWS2, &ALL);
         if self.open && cur.sel != self.cur.sel && notice_at(cur.sel, data).is_some() {
             data.notice_read(cur.sel);
-        } else if let Some(k) = msg_index(cur.sel, data).filter(|_| self.open && cur.sel != self.cur.sel) {
+        } else if let Some(k) = msg_index(app, cur.sel, data).filter(|_| self.open && cur.sel != self.cur.sel) {
             let unread = data.message(k).is_some_and(|m| m.inbound && m.state == MsgState::Unread);
             if data.request(Op::MessageRead(k)) && unread {
                 (app.inbox, app.log_unread) = (app.inbox.saturating_sub(1), app.log_unread.saturating_sub(1)); // INBOX-3.1, INBOX-7.1
@@ -335,7 +352,7 @@ impl View for Msgs {
             state_text(m, tries, st)
         };
         if self.open {
-            let k = msg_index(self.cur.sel, data);
+            let k = msg_index(app, self.cur.sel, data);
             if let Some(n) = notice_at(self.cur.sel, data) {
                 return notice_page(app, lcd, cx.dev.clock_min, &n);
             }
@@ -372,12 +389,12 @@ impl View for Msgs {
             return;
         }
         let g = data.notices();
-        let (pn, pnew) = pages(data);
+        let (pn, pnew) = pages(app, data);
         let n = g + data.messages() + pn;
         let new = (0..data.messages()).filter(|&i| data.message(i).is_some_and(|m| m.state == MsgState::Unread)).count()
             + (0..g).filter(|&i| data.notice(i).is_some_and(|m| m.unread)).count()
             + pnew as usize;
-        let mut walk = Walk::new(data);
+        let mut walk = Walk::new(data, pn);
         let mut l = Buf::<24>::new();
         let _ = uwrite!(l, "{} {}", n, if n == 1 { "message" } else { "messages" });
         if new > 0 {

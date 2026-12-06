@@ -87,6 +87,15 @@ pub struct Event {
     pub text: Buf<64>,
 }
 
+/// What [`Data::event_head`] reads of an event (INBOX-6.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EventHead {
+    pub src: Src,
+    /// A long page's later record ([`Event::is_part`]).
+    pub part: bool,
+    pub unread: bool,
+}
+
 /// [`Event::part`]: a long page's first record, its text continued in later records (DEC-4.5).
 pub const PART_LONG: u8 = 0x80;
 /// A long page's whole text: four records' text fields, cut at [`ferrite_core::decoders::PAGE_TEXT`] (DEC-4.5).
@@ -548,6 +557,12 @@ pub trait Data {
     }
     fn event(&self, _i: u16) -> Option<Event> {
         None
+    }
+    /// INBOX-6.2: event `i`'s source, whether it's a long page's later part and whether it's unread, without the
+    /// whole record, for the lists that look through the log for one source (the inbox's pages, DEC-22). By
+    /// default from [`Data::event`].
+    fn event_head(&self, i: u16) -> Option<EventHead> {
+        self.event(i).map(|e| EventHead { src: e.src, part: e.is_part(), unread: e.unread })
     }
     /// Event `i`'s sequence number (newest first, as [`Data::event`]): one more for each event ever logged, so the
     /// link's `LOG_READ` (LINK-42) can go on from where it was while new ones arrive. By default the count.
