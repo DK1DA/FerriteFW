@@ -12,8 +12,10 @@ pub async fn task() {
     let store = STORE.get().await.0;
     loop {
         while let Some(job) = store.next_job() {
+            crate::restart::mark_task(ferrite_core::hangmark::task::STORAGE, ferrite_core::hangmark::WORK); // SAFE-8.4
             store.run(job).await;
         }
+        crate::restart::mark_task(ferrite_core::hangmark::task::STORAGE, ferrite_core::hangmark::WAIT);
         match select(WAKE.wait(), STORAGE.receive()).await {
             Either::First(()) => {}
             Either::Second(StorageCmd::SaveSettings) => {} // the store's own save timer covers it

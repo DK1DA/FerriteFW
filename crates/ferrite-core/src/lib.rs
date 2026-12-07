@@ -14,6 +14,7 @@ pub mod acars;
 pub mod acarsrx;
 pub mod acc;
 pub mod airlines;
+pub mod hangmark;
 pub mod audio;
 pub mod audioout;
 pub mod battery;

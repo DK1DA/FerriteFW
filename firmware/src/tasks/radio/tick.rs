@@ -65,6 +65,7 @@ impl Radio {
     }
 
     pub(super) async fn tick(&mut self) {
+        crate::restart::mark_radio(ferrite_core::hangmark::radio::TICK); // SAFE-8.4: the tick, then its parts as they run
         // SAFE-14: the PTT inputs looked at every tick, so the guard learns they were let go after boot. Looked at
         // only at key-up (as until Oct 13, 2026), PTT is pressed then and every key-up was refused on the radio.
         #[cfg(feature = "tx")]
@@ -110,16 +111,19 @@ impl Radio {
             // battery under load); the HF receiver's report waits for the unkey (TX audit M5).
             #[cfg(feature = "tx")]
             if self.path.keyed().is_some() {
+                crate::restart::mark_radio(ferrite_core::hangmark::radio::TX);
                 return self.tx_tick(now_ms() as u32).await;
             }
             // HF-23.1 (ferrite#130): after a key-up (PTT on 10 m or 6 m, a beacon) HF's receive was left off
             if core::mem::take(&mut self.hf_resume) {
                 if let Some(h) = self.hf {
+                    crate::restart::mark_radio(ferrite_core::hangmark::radio::HF);
                     self.hf(h.freq, h.mode, true).await;
                 }
                 return;
             }
             if self.seek.is_none() {
+                crate::restart::mark_radio(ferrite_core::hangmark::radio::HF);
                 self.hf_poll();
             }
             return;
@@ -127,10 +131,12 @@ impl Radio {
         // Satellite mode owns both chips while its screen is open (SAT-1, SAT-14): no watch, scan or decoders.
         if self.sat.is_some() {
             self.unread(0); // SQL-21: the downlink is no slot
+            crate::restart::mark_radio(ferrite_core::hangmark::radio::SAT);
             return self.sat_tick().await;
         }
         // ACARS-11: likewise ACARS, with the VHF chip while its screen is open.
         if self.acars.is_some() {
+            crate::restart::mark_radio(ferrite_core::hangmark::radio::ACARS);
             return self.acars_tick().await;
         }
         // The crossband repeater owns both chips while it runs (XB-13: no watch, scan or Battery Save); local PTT
@@ -144,9 +150,11 @@ impl Radio {
             self.apply(a).await;
             let now = now_ms() as u32;
             if !held {
+                crate::restart::mark_radio(ferrite_core::hangmark::radio::XB);
                 return self.xb_tick(now).await;
             }
             if self.path.keyed().is_some() {
+                crate::restart::mark_radio(ferrite_core::hangmark::radio::TX);
                 return self.tx_tick(now).await;
             }
             return;
@@ -155,6 +163,7 @@ impl Radio {
         // time in the past, so the main loop's wait fired at once forever: the Radio task spun above the UI and the
         // receivers never woke (on the black radio, Oct 12, 2026, once real squelch thresholds let it sleep).
         if self.save.asleep() {
+            crate::restart::mark_radio(ferrite_core::hangmark::radio::SLEEP);
             let a = self.save.tick(now_ms(), false);
             self.apply(a).await;
             // A kept slot (APRS mode's C) listens on through the sleep: the turn runs for it alone (PWR-4).
@@ -167,23 +176,28 @@ impl Radio {
         // SQL-21: the scope reads its strip's slot while it listens there, tone search its slot, the counter none.
         if let Some(sc) = self.scope.as_ref() {
             self.unread(sc.home.filter(|_| sc.listen != 0).map_or(0, |s| 1 << (s as usize % SLOTS)));
+            crate::restart::mark_radio(ferrite_core::hangmark::radio::SCOPE);
             return self.scope_tick(now);
         }
         if self.counter.is_some() {
             self.unread(0);
+            crate::restart::mark_radio(ferrite_core::hangmark::radio::COUNTER);
             return self.counter_tick(now).await;
         }
         if let Some((s, _)) = self.tsearch {
             self.unread(1 << (s as usize % SLOTS));
+            crate::restart::mark_radio(ferrite_core::hangmark::radio::TSEARCH);
             return self.tsearch_tick().await;
         }
         // Keyed: the chips and paths are the transmission's (TX-29); only the sequencer's timeout, duty limit
         // and battery under load run.
         #[cfg(feature = "tx")]
         if self.path.keyed().is_some() {
+            crate::restart::mark_radio(ferrite_core::hangmark::radio::TX);
             return self.tx_tick(now).await;
         }
         let listening = self.hop.chip();
+        crate::restart::mark_radio(ferrite_core::hangmark::radio::SQUELCH); // SAFE-8.4
         // 1. What each chip heard for the slot it was on: the carrier squelch (watch) and the tone (audio); for a
         // scan's fast step, the RSSI over the floor (SCAN-21).
         let mut sq = [false; 2];
@@ -336,9 +350,11 @@ impl Radio {
             self.aprs_open_sent = aprs_open;
         }
         // SAME on a weather channel's chip (DEC-19), then DTMF on the others (DEC-6).
+        crate::restart::mark_radio(ferrite_core::hangmark::radio::DECODERS);
         self.same_tick(now);
         self.pager_tick(now); // DEC-23
         self.dtmf_tick(now, &sq);
+        crate::restart::mark_radio(ferrite_core::hangmark::radio::SCAN);
         // 2. Scans step while their slot has a chip, on the answer from that chip. Before the watch turn, so the
         // turn gives a step to the other band that band's chip in this tick (decision 166): after it, as until Oct
         // 15, 2026, the old band's chip was tuned to the new frequency for a tick and the right one a tick late,
@@ -376,6 +392,7 @@ impl Radio {
                 (sl.scanning, sl.held) = (false, o.hit.is_some());
             }
         }
+        crate::restart::mark_radio(ferrite_core::hangmark::radio::WATCH);
         // 3. The watch turn, on the frequencies the scans just stepped to.
         let asleep = if self.save.asleep() { !self.kept() } else { 0 };
         let cfg = watch::Cfg { set: self.watch_set, active: self.active, freq: self.slots.map(|s| s.freq), muted: self.user_mute, off: self.bcast_off() | asleep | self.user_off, held: self.monitor, prio: self.kept(), aprs: self.aprs_slots, scan: self.range_scans(), first: watch::aprs_first(), swap: self.swap };
@@ -398,6 +415,7 @@ impl Radio {
             }
             self.run(&st).await;
         }
+        crate::restart::mark_radio(ferrite_core::hangmark::radio::PATH);
         // 4. The path on the chip to listen to now, and that chip on the slot the engine names; the other asleep
         // unless a kept slot has it (WATCH-2, PWR-7, decision 111: one BK4829 awake at a time, as stock).
         let path = self.hop.next(now, &out, self.active);
@@ -432,6 +450,7 @@ impl Radio {
                 self.open_delay(n, fast);
             }
         }
+        crate::restart::mark_radio(ferrite_core::hangmark::radio::AUDIO);
         // 5. Audio (WATCH-3): the slot the engine picks, if its tone matches; a latched monitor on the active
         // slot opens it whatever it hears (SQL-2).
         // (`ferrite_core::audioout::home`, host-tested and run by the chip owner simulator)
@@ -470,6 +489,7 @@ impl Radio {
             }
         }
         self.bcast_audio(now, audio_chip.is_some());
+        crate::restart::mark_radio(ferrite_core::hangmark::radio::APPLY);
         // 6. The snapshot.
         let [a, b] = self.aprs_sq.map(|q| q.counts);
         let add = |x: u16, y: u16| x.saturating_add(y);

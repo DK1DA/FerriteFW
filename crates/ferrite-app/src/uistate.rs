@@ -294,6 +294,14 @@ fn kq(l: &mut Line, key: &str, s: &[u8]) {
     q(l, s);
 }
 
+/// SAFE-8.4: after a hang, where it was: ` at=ui.draw irq=radio radio=decoders`.
+fn hang_place(l: &mut Line, at: Option<u32>) {
+    if let Some(m) = at {
+        let [t, s, i, r] = ferrite_core::hangmark::names(m);
+        let _ = uwrite!(l, " at={}.{} irq={} radio={}", t, s, i, r);
+    }
+}
+
 /// ` key=n`.
 fn kn(l: &mut Line, key: &str, n: u32) {
     let _ = uwrite!(l, " {}={}", key, n);
@@ -456,6 +464,7 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 let _ = uwrite!(l, " pc=0x{:x}", cx.dev.restart[0]);
             }
             kn(l, "in_a_row", cx.dev.restart[1]);
+            hang_place(l, cx.dev.hung_at);
         }
     }
     if let Some(l) = d.ln() {
@@ -1758,6 +1767,7 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
                 let _ = uwrite!(l, " pc=0x{:x}", dev.restart[0]);
             }
             kn(l, "in_a_row", dev.restart[1]);
+            hang_place(l, dev.hung_at);
         }
         _ => return false,
     }
