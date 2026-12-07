@@ -6,3 +6,4 @@ Everyone below agreed to the contributor agreement in [CLA.md](CLA.md), which co
 | --- | --- | --- | --- | --- |
 | Daria Juniper | [juniberry](https://github.com/juniberry) | Nov 21, 2026 | 1 | [ferrite#34](https://github.com/FerriteFW/ferrite/issues/34#issuecomment-7067007060) |
 | doccodyblue (DG7LAN) | [doccodyblue](https://github.com/doccodyblue) | Nov 25, 2026 | 1 | [ferrite#237](https://github.com/FerriteFW/ferrite/pull/237) |
+| Chandler Fields | [whoschandler](https://github.com/whoschandler) | Dec 6, 2026 | 1 | [ferrite#34](https://github.com/FerriteFW/ferrite/issues/34#issuecomment-7470251352) |
