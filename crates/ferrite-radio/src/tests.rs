@@ -1486,3 +1486,17 @@ fn hf_36_same_mode_retune_keeps_the_speaker() {
     assert!(!keep(true, false, SiUp::Am, false), "from a BK4829 onto the SI4732: quiet first");
     assert!(!keep(false, true, SiUp::Am, false), "onto a BK4829 (18 MHz and up in AM): quiet first");
 }
+
+/// DEC-23.2: 512 baud is the 1.2K mode (REG_58 0x00C1 with the enable bit) with the bit clock (REG_72, tone 2's
+/// word) set for 512, as 1200 and 2400 set theirs.
+#[test]
+fn pager_512_is_the_slow_mode_at_its_own_clock() {
+    for (baud, mode) in [(512u16, 0x00C1), (1200, 0x00C1), (2400, 0x00C9)] {
+        let mut b = bk();
+        chip::pager_arm(&mut b, baud);
+        let bus = b.release();
+        assert_eq!(bus.last(reg::FSK_MODE), Some(mode), "{baud}");
+        assert_eq!(bus.last(reg::TONE2_FREQ), Some(chip::pager_fsk(baud).tone_word), "{baud}");
+    }
+    assert_eq!(chip::pager_fsk(512).tone_word, 5286, "512 x 10.32444");
+}

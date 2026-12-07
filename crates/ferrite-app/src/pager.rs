@@ -120,7 +120,7 @@ impl App {
 
     /// DEC-23: the speed 0 4 2 5 sets, in baud.
     pub fn pager_baud(&self) -> u16 {
-        ferrite_core::pagerrx::BAUDS[self.set.pocsag_fast as usize % 2]
+        *ferrite_core::pagerrx::BAUDS.get(self.set.pocsag_fast as usize).unwrap_or(&1200) // a value from newer firmware: 1200
     }
 
     /// Whether the DSP task should run the pager decoder (DEC-18: it gets the slot when APRS doesn't want it).
@@ -389,5 +389,19 @@ mod tests {
             true
         });
         assert_eq!((e.part, parts.len(), parts[0].text.as_bytes()), (PART_LONG, 1, &text[64..65]));
+    }
+
+    /// DEC-23, DEC-23.2: 0 4 2 5's three speeds in the order they are stored (1200 first, so older settings keep
+    /// theirs); a value from newer firmware reads 1200.
+    #[test]
+    fn speeds_in_stored_order() {
+        let app = App::new(crate::tests::set(), crate::tests::alert());
+        let mut got = [0u16; 4];
+        for (v, g) in got.iter_mut().enumerate() {
+            app.set.pocsag_fast = v as u8;
+            *g = app.pager_baud();
+        }
+        assert_eq!(got, [1200, 2400, 512, 1200]);
+        assert_eq!(crate::settings::PAGER_SPEEDS, ["1200", "2400", "512"]);
     }
 }

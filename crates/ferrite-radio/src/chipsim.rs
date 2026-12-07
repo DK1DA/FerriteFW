@@ -1228,7 +1228,7 @@ pub fn event(b: u8, arg: u8) -> Ev {
         9..=11 => Ev::Tune { chip, slot: if arg & 6 == 6 { None } else { Some(slot) }, wx: arg & 8 != 0, kind: arg >> 4 },
         12 => Ev::Dtmf(arg & 1 != 0),
         13 => Ev::Same(arg & 1 != 0),
-        14 => Ev::Pager([0, 1200, 2400, 0][(arg & 3) as usize]),
+        14 => Ev::Pager([0, 1200, 2400, 512][(arg & 3) as usize]),
         15 => Ev::Aprs(arg & 2 != 0),
         16 | 17 => Ev::KeyUp([Key::Ptt, Key::Beacon, Key::Crossband, Key::Satellite][(arg >> 1 & 3) as usize], chip),
         18 => Ev::Tone([Tone::Burst, Tone::Dtmf, Tone::Mic, Tone::EndTone, Tone::SynthFsk, Tone::FskFrame][(arg as usize >> 1) % 6]),
