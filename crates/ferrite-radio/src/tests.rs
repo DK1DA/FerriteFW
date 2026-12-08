@@ -715,7 +715,8 @@ fn dcs_rx_polarity_is_stocks() {
 }
 
 /// TONE-10.4, TONE-19.3 (decision 141): a keyed tone sequence (end tone, CW ID) starts silent: the tone off, REG_40 at
-/// the tones' 0x43C (top four bits kept), then tone transmit through stock's REG_30 step; the caller then waits
+/// the tones' 0x43C (top four bits kept), then tone transmit in one REG_30 write (TX-46, ferrite#354: not through
+/// stock's 0x0200 step, which drops the chip out of transmit with the PA biased); the caller then waits
 /// `TONE_LEAD_MS` for the generator to settle. The end puts the tone off and REG_40 back to stock's 0x50A.
 #[test]
 fn keyed_tone_sequence_lead_in_and_deviation() {
@@ -724,11 +725,11 @@ fn keyed_tone_sequence_lead_in_and_deviation() {
     let n0 = b.release().writes.len();
     let mut b = bk();
     b.write(reg::DEVIATION, 0x350A);
-    chip::tones_begin(&mut b, false);
+    chip::tones_begin(&mut b);
     let bus = b.release();
     assert_eq!(
         bus.writes[n0..],
-        [(reg::TONE, 0), (reg::DEVIATION, 0x343C), (reg::POWER, 0x0200), (reg::POWER, 0xC3FA)],
+        [(reg::TONE, 0), (reg::DEVIATION, 0x343C), (reg::POWER, 0xC3FA)],
         "silent, the tones' REG_40, then tone transmit"
     );
     assert_eq!(ferrite_core::tonegen::TONE_LEAD_MS, 200, "past the swell's 90 % at about 190 ms");
@@ -905,11 +906,12 @@ fn any_wrong_read_back_refuses() {
 
 /// TONE-13, TONE-19.1, TONE-19.3, DTMF-7, DTMF-8, DTMF-11: while keyed a tone burst or a DTMF symbol (A-D too) switches
 /// REG_30 to tone transmit (stock's mode 4, the microphone off) with the sidetone as asked and the tones' REG_40;
-/// letting go returns to the microphone with its read-back and stock's REG_40.
+/// letting go returns to the microphone with its read-back and stock's REG_40. Each switch is one REG_30 write, not
+/// stock's 0x0200-or-0 step (TX-46, ferrite#354).
 #[test]
 fn keyed_tones_switch_the_source() {
     let mut b = bk();
-    assert_eq!(chip::keyed_tone(&mut b, Some(1750), None, true, false), (true, true));
+    assert_eq!(chip::keyed_tone(&mut b, Some(1750), None, true), (true, true));
     let bus = b.release();
     let tone = bus.last(reg::POWER).unwrap();
     assert_ne!(tone, chip::REG30_TX_MIC, "tone transmit, not the microphone");
@@ -920,7 +922,7 @@ fn keyed_tones_switch_the_source() {
     assert_eq!(bus.last(reg::DEVIATION).map(|v| v & 0xFFF), Some(bk4829::tx::TONE_DEVIATION), "TONE-19: the tones' REG_40");
     for d in ['5', 'A', 'D', '#'] {
         let mut b = bk();
-        assert_eq!(chip::keyed_tone(&mut b, None, Some(d), false, false), (true, true), "{d}");
+        assert_eq!(chip::keyed_tone(&mut b, None, Some(d), false), (true, true), "{d}");
         let bus = b.release();
         assert_eq!(bus.last(reg::POWER), Some(tone));
         assert_eq!(bus.last(reg::TONE), Some(0xC5C5));
@@ -928,13 +930,13 @@ fn keyed_tones_switch_the_source() {
         assert_eq!((bus.last(reg::TONE1_FREQ), bus.last(reg::TONE2_FREQ)), (Some(bk4829::tone_word(pair.0)), Some(bk4829::tone_word(pair.1))));
     }
     let mut b = bk();
-    assert_eq!(chip::keyed_tone(&mut b, None, None, false, true), (false, true));
+    assert_eq!(chip::keyed_tone(&mut b, None, None, false), (false, true));
     let bus = b.release();
     assert_eq!((bus.last(reg::TONE), bus.last(reg::POWER)), (Some(0), Some(chip::REG30_TX_MIC)));
     assert_eq!(bus.last(reg::DEVIATION).map(|v| v & 0xFFF), Some(bk4829::tx::TX_DEVIATION), "REG_40 back to stock's 0x50A");
     assert_eq!(bus.last(reg::AF_OUT), Some(0x6142), "back to the key-up's AF route (F14)");
     let n = bus.writes.len();
-    assert_eq!(bus.writes[n - 2..], [(reg::POWER, 0), (reg::POWER, chip::REG30_TX_MIC)], "narrow: through 0, as stock (F3)");
+    assert_eq!(bus.writes[n - 2..], [(reg::AF_OUT, 0x6142), (reg::POWER, chip::REG30_TX_MIC)], "straight back, no step (TX-46, ferrite#354)");
 }
 
 /// TONE-6, TONE-8 (tail elimination at the unkey): no tone sends the 55 Hz tail, DCS the 134.4 Hz turn-off code
