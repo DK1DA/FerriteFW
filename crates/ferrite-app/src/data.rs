@@ -257,6 +257,8 @@ pub struct PhonePos {
     pub alt_m: Option<i16>,
     pub acc_m: u16,
     pub age_s: u16,
+    /// LINK-72.1 (decision 549): sent with `SEND`: APRS beacons may send it.
+    pub send: bool,
 }
 
 /// The latest fix (GPS-2): consumers see its age.
@@ -272,8 +274,11 @@ pub struct Fix {
     pub age_s: u16,
     /// UTC seconds of the day.
     pub utc_s: u32,
-    /// GPS-3.1 (decision 388): the phone's position (LINK-72), not the radio's own: used here, never beaconed.
+    /// GPS-3.1 (decision 388): the phone's position (LINK-72), not the radio's own: used here, beaconed only with
+    /// [`Fix::phone_send`].
     pub phone: bool,
+    /// LINK-72.1 (decision 549): the phone's position sent with `SEND`: APRS beacons send it (Follow the phone).
+    pub phone_send: bool,
 }
 
 /// A satellite in view.
@@ -679,8 +684,13 @@ pub trait Data {
         None
     }
     /// GPS-3.1 (LINK-72): the phone's position, as the link's `POSITION` gives it: used while fresh when the radio
-    /// has no fix of its own (never beaconed). A store without GPS data ignores it.
+    /// has no fix of its own (beaconed only when sent so, LINK-72.1). A store without GPS data ignores it.
     fn phone_position(&self, _p: PhonePos) {}
+    /// LINK-72.1 (decision 549): a fresh phone position beacons may send is there, whether or not the radio has a
+    /// fix of its own (GPS-1.5: then APRS doesn't need the module, so Auto can let it sleep).
+    fn phone_send(&self) -> bool {
+        false
+    }
     fn sats(&self) -> u8 {
         0
     }

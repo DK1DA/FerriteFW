@@ -170,10 +170,15 @@ pub mod msg {
     /// callsign).
     pub const BEACON: u8 = 0x36;
     /// The phone's position (LINK-72, decision 388): latitude, longitude (i32 each, 1e-7 degree), altitude (i16,
-    /// metres; 0x7FFF unknown), accuracy (u16, metres), age (u16, seconds when sent). The radio uses it while fresh
-    /// when it has no fix of its own (GPS-3.1), for Nearby, distances and the map; never on air. 14 bytes, else
-    /// `bad argument`; out of range `invalid`.
+    /// metres; 0x7FFF unknown), accuracy (u16, metres), age (u16, seconds when sent), then (LINK-72.1, decision 549)
+    /// an optional flags byte: [`phone_pos::SEND`]. The radio uses it while fresh when it has no fix of its own
+    /// (GPS-3.1), for Nearby, distances and the map; on air only with `SEND`. 14 or 15 bytes, else `bad argument`
+    /// (firmware before 0.9.12 takes 14 only); out of range `invalid`.
     pub const PHONE_POS: u8 = 0x37;
+    /// The fixed position (LINK-76, decision 549; MENU 0 6 9, GPS-3): 0 clears it; 1, latitude, longitude (i32 each,
+    /// 1e-7 degree), altitude (i16, metres; 0x7FFF keeps the radio's) sets it, as the menu's editor does: saved with
+    /// the settings. Out of range `invalid`; any other length `bad argument`.
+    pub const FIXED_POS: u8 = 0x38;
     /// Events this session wants pushed (LINK-46): a [`super::event`] mask (0 ends them), then optionally the UI's
     /// least gap in 100 ms units and flags ([`super::event::RENEW`]). Answer: the mask, the Live View dictionary's
     /// version, the next UI sequence number.
@@ -320,6 +325,13 @@ pub mod ssb {
 
 /// `HELLO`'s capability byte, after the build (LINK-35.2): only what differs by build or by session (decision 385;
 /// everything else in the protocol every radio has).
+/// `PHONE_POS`'s flags byte (LINK-72.1).
+pub mod phone_pos {
+    /// The phone's position may go out in APRS beacons (Ferrite Pocket's Follow the phone): while fresh it stands in
+    /// for a fix there too, ahead of the fixed position, and GPS on Auto doesn't wake for beacons (GPS-1.5).
+    pub const SEND: u8 = 1;
+}
+
 pub mod caps {
     /// This session's frames are compressed from the `HELLO` answer on (LINK-51): set only when the `HELLO` asked
     /// (bit 0 of its first reserved byte) and the radio's one compression block was free.
