@@ -8,3 +8,4 @@ Everyone below agreed to the contributor agreement in [CLA.md](CLA.md), which co
 | Josh Samuelson | [samuelson](https://github.com/samuelson) | Nov 21, 2026 | 1 | [ferrite#34](https://github.com/FerriteFW/ferrite/issues/34#issuecomment-7075326925) |
 | doccodyblue (DG7LAN) | [doccodyblue](https://github.com/doccodyblue) | Nov 25, 2026 | 1 | [ferrite#237](https://github.com/FerriteFW/ferrite/pull/237) |
 | Chandler Fields | [whoschandler](https://github.com/whoschandler) | Dec 6, 2026 | 1 | [ferrite#34](https://github.com/FerriteFW/ferrite/issues/34#issuecomment-7470251352) |
+| BD7PCO | [AxisRay](https://github.com/AxisRay) | Dec 7, 2026 | 1 | [ferrite#34](https://github.com/FerriteFW/ferrite/issues/34#issuecomment-7508042743) |
