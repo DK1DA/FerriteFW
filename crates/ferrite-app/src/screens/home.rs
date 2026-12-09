@@ -1003,7 +1003,10 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
     }
     // HOME-15.3: muted while receiving is "Muted" with the RX tag beside it, and the border of any receive
     let rxm = state == "RX muted";
-    let border = if state == "TX" { RED } else if big { BLUE } else if state == "RX" || rxm { GREEN } else { LINE };
+    // DEC-6.1.1 (Discord report, Dec 4, 2026): DTMF heard (DEC-6.1) or a tone hint (TSRCH-13) takes the state word
+    // while the slot still receives; the green border stays with the open squelch
+    let rx = state == "RX" || rxm || matches!(state, "DTMF" | "heard") && lv.squelch_open;
+    let border = if state == "TX" { RED } else if big { BLUE } else if rx { GREEN } else { LINE };
     let aprs = app.aprs_slot(s);
     let geom = Mix::new().h(&s).h(&y).h(&h).h(&kind).get() | 1;
     let drawn_before = app.drawn.hash[R_FRAME + p] != 0;
