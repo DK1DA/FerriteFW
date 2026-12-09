@@ -132,6 +132,17 @@ fn level(f: f32) -> u8 {
     clamp_u8((f - BLACK_HZ as f32) * 255.0 / (WHITE_HZ - BLACK_HZ) as f32)
 }
 
+/// SSTV-2.5: a sample at the sync's 1200 Hz, for a mode picked by hand until it locks: below black (1500) and no
+/// lower than 900. An open squelch's noise, de-emphasized by the receiver, reads mostly low: as "below black" alone
+/// a picked mode locked onto it (Dec 8, 2026, black: 4-line pictures of nothing). Once locked, anything below black
+/// counts, which keeps a noisy sync.
+fn is_sync(f: f32) -> bool {
+    f < (SYNC_HZ + BLACK_HZ) as f32 / 2.0 && f > SYNC_LOW_HZ
+}
+
+/// [`is_sync`]'s floor: 300 Hz under the sync, as far as black is above it.
+const SYNC_LOW_HZ: f32 = (SYNC_HZ - (BLACK_HZ - SYNC_HZ)) as f32;
+
 fn near(f: f32, hz: u16, tol: f32) -> bool {
     crate::math::abs(f - hz as f32) < tol
 }
@@ -243,6 +254,11 @@ struct Img {
     /// the header's tones in a sync window) it gives no lines and gives way to a header (SSTV-2.5).
     forced: bool,
 }
+
+/// SSTV-2.2: syncs fitted before the line period follows them: three, so a sender's clock off by a percent (1.5 ms
+/// a Robot 36 frame) is followed before its sync leaves the window (four let +0.8 % walk out of it; two fitted a
+/// noisy picture's sync times badly: Dec 8, 2026).
+const FIT_MIN: f32 = 3.0;
 
 /// SSTV-2.7: syncs missed in a row, the line timing known, before the next one is looked for anywhere.
 const RESYNC_MISSES: u16 = 2;
@@ -419,7 +435,7 @@ impl Decoder {
                 }
             }
             let (at, len) = i.mode.sync();
-            let low = f < (SYNC_HZ + BLACK_HZ) as f32 / 2.0;
+            let low = is_sync(f);
             if low {
                 i.hunt = Some(run + 1);
             } else if run as f32 >= 0.7 * len as f32 * i.per_us {
@@ -484,7 +500,10 @@ impl Decoder {
                 self.acc.n[s][x] = self.acc.n[s][x].saturating_add(1);
             }
         }
-        if rel >= i.win.0 && rel < i.win.1 && f < (SYNC_HZ + BLACK_HZ) as f32 / 2.0 {
+        // a mode picked by hand, before it is locked, takes only a true sync (noise reads low); after that, anything
+        // below black, which keeps a noisy sync
+        let sync = if i.forced && i.fit.n < 2.0 { is_sync(f) } else { f < (SYNC_HZ + BLACK_HZ) as f32 / 2.0 };
+        if rel >= i.win.0 && rel < i.win.1 && sync {
             i.sync_n += 1;
             i.sync_sum += rel;
         }
@@ -555,7 +574,7 @@ impl Decoder {
         }
         // where the next frame starts: from the fit, or one period on
         let centre = (at as f32 + len as f32 / 2.0) * self.rate as f32 / 1e6;
-        let rel_next = if i.fit.n >= 4.0 {
+        let rel_next = if i.fit.n >= FIT_MIN {
             let (mut b, a) = i.fit.line();
             if crate::math::abs(b) > 0.015 * nominal {
                 b = 0.0;
@@ -565,8 +584,11 @@ impl Decoder {
             i.per_us = period / i.mode.frame_us() as f32;
             nominal * next as f32 + a + b * next as f32 - centre * period / nominal
         } else if i.fit.n >= 1.0 {
-            // too few to fit: the mean deviation, the nominal period
-            nominal * next as f32 + i.fit.my - centre
+            // too few to fit: the point seen, at the period already known (nominal at first; after a resync the
+            // slant fitted before it, SSTV-2.7)
+            let b = i.period - nominal;
+            let a = i.fit.my - b * i.fit.mx;
+            nominal * next as f32 + a + b * next as f32 - centre * i.period / nominal
         } else {
             rel_start + i.period
         };

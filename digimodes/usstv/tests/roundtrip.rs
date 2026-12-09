@@ -383,3 +383,33 @@ fn forced_mode_then_vis() {
         assert!(mean < 12.0, "{}: mean {mean}", m.name);
     }
 }
+
+/// SSTV-2.5: a mode picked by hand on an open squelch: a receiver's noise, de-emphasized (mostly low pitches),
+/// gives no lines, and the picture after it comes in whole (black, Dec 8, 2026: 4-line pictures of nothing).
+#[test]
+fn picked_mode_ignores_open_squelch_noise() {
+    for &m in MODES.iter() {
+        for seed in 1..=4u32 {
+            // white noise through two one-pole low-passes near 300 Hz: an FM receiver's open squelch, de-emphasized
+            let mut nz = Noise(seed * 7919);
+            let (mut a, mut b) = (0.0f32, 0.0f32);
+            let k = 1.0 - (-2.0 * core::f32::consts::PI * 300.0 / 24_000.0).exp();
+            let mut audio: Vec<i16> = (0..24_000 * 4)
+                .map(|_| {
+                    a += k * (nz.next() * 30_000.0 - a);
+                    b += k * (a - b);
+                    (b * 3.0).clamp(-32767.0, 32767.0) as i16
+                })
+                .collect();
+            let n0 = audio.len();
+            audio.extend(air(m, 24_000, 300.0, true));
+            let mut d = Decoder::new(24_000);
+            let mut got = Got::default();
+            d.force(m, &mut got);
+            d.feed(&audio[..n0], &mut got);
+            assert_eq!(got.lines.len(), 0, "{} seed {seed}: lines from noise", m.name);
+            d.feed(&audio[n0..], &mut got);
+            assert_eq!(got.ended.last(), Some(&(true, m.lines as usize)), "{} seed {seed}: {:?}", m.name, got.ended);
+        }
+    }
+}
