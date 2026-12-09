@@ -1107,6 +1107,30 @@ fn recent_channels() {
     assert_eq!(t.s.recent(10), None);
 }
 
+/// CHAN-11 (ferrite#494): ◀▶ on home passes over a zone not shown on home (the sample's zone 6), and stops on it
+/// again once it is shown.
+#[test]
+fn hidden_zone_left_out_of_left_and_right() {
+    use crate::data::{Data, Op};
+    let mut t = T::new();
+
+    t.tap(Key::VfoMem);
+    let hidden = 5;
+    assert!(!t.s.zone_cfg(hidden).shown && t.s.zone_len(hidden) > 0, "the sample's zone 6: hidden, with channels");
+    let visit = |t: &mut T| {
+        let mut seen = std::vec::Vec::new();
+        for _ in 0..20 {
+            t.tap(Key::Right);
+            seen.push(t.app.slot(0).zone);
+        }
+        seen
+    };
+    assert!(!visit(&mut t).contains(&hidden), "hidden: never reached");
+    let cfg = crate::data::ZoneCfg { shown: true, ..t.s.zone_cfg(hidden) };
+    assert!(t.s.request(Op::Zone(hidden, cfg)));
+    assert!(visit(&mut t).contains(&hidden), "shown: reached");
+}
+
 /// DTMF-12: # names a DTMF memory (up to 10 characters); clearing the memory clears its name.
 #[test]
 fn dtmf_memory_names() {
