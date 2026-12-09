@@ -176,7 +176,7 @@ persist!(Settings {
     scope_dwell, scope_trig, scope_line, scope_wf, scope_mode, term_colour,
     aprs_mode, predictive,
     lpm, lpm_below, spare_tokens, backlight, keypad_light, leds, auto_off, auto_lock, dtmf_sidetone, arrival_tone,
-} bits { show_hidden, chan_only, cable_log, aprs_fixed, scan_tx, acars_text, pocsag_named } then { pon, pon_text, tone_level, scan_resume, scan_prio, tail_mode, tail_phase, end_tone, dtmf_ms, dtmf_delay, cw_id, gps, gps_rxtx, arrival, kiss_port, pocsag_on, pocsag_freq, pocsag_cap, popups, key_beep, beep_vol, alert_tones, vox, vox_level, vox_tail, fm_sleep, brightness, brightness_night, tx_light, wake_on, spare_temp, mic_gain, tx_timeout, menu_timeout, pause_time, spare_lock, busy_default, smeter_dbm, ch_display, scan_down, scan_return_hit, msg_vol, mcu_fixed, sq_chip_old, aprs_mute, dtmf_rx, aprs_share, local, sat_min_el, decode_log, sq_soft, tracker, kiss_via, mic_v2, pocsag_fast, acars_freq, resume_tool, theme_color, air_freq });
+} bits { show_hidden, chan_only, cable_log, aprs_fixed, scan_tx, acars_text, pocsag_named } then { pon, pon_text, tone_level, scan_resume, scan_prio, tail_mode, tail_phase, end_tone, dtmf_ms, dtmf_delay, cw_id, gps, gps_rxtx, arrival, kiss_port, pocsag_on, pocsag_freq, pocsag_cap, popups, key_beep, beep_vol, alert_tones, vox, vox_level, vox_tail, fm_sleep, brightness, brightness_night, tx_light, wake_on, spare_temp, mic_gain, tx_timeout, menu_timeout, pause_time, spare_lock, busy_default, smeter_dbm, ch_display, scan_down, scan_return_hit, msg_vol, mcu_fixed, sq_chip_old, aprs_mute, dtmf_rx, aprs_share, local, sat_min_el, decode_log, sq_soft, tracker, kiss_via, mic_v2, pocsag_fast, acars_freq, resume_tool, theme_color, air_freq, email_more });
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
@@ -363,8 +363,55 @@ mod tests {
     /// (APRS-56), a byte each; then 0 9 5's squelch again at the end (SQL-18.3, SQL-18.7: the old byte is ignored);
     /// then 0 5 3's Tracker and 0 5 8's KISS port (APRS-29.2, KISS-6.1), 0.9.6's mark (VOX-15.1), 0 4 2 5's speed
     /// (DEC-23), the ACARS frequency (ACARS-3) and the tool to reopen (BOOT-19); then 0 7 1 2's colour (DISP-18.2); then 0 7 3 4's airband
-    /// display (VFO-18.3), last.
-    const AFTER_SPARE: usize = 28;
+    /// display (VFO-18.3); then the e-mail's characters 21 to 40 (SETUP-11, ferrite#378), last.
+    const AFTER_SPARE: usize = 28 + EMAIL_MORE;
+
+    /// The bytes of the e-mail's rest at the record's end (SETUP-11, ferrite#378).
+    const EMAIL_MORE: usize = 20;
+
+    /// SETUP-11, ferrite#378: a record from before the e-mail's rest (it ends at 0 7 3 4's byte) loads the owner
+    /// card's name, phone and e-mail unchanged, a 20-character e-mail too; a 40-character e-mail round-trips, its
+    /// first 20 where the e-mail always was.
+    #[test]
+    fn setup_11_old_owner_card_loads_and_a_40_character_email_round_trips() {
+        let mut a = Settings::DEFAULT;
+        a.set_owner_line(0, b"Sam Fernandez Junior");
+        a.set_owner_line(1, b"+1 604 555 0142");
+        a.set_owner_line(2, b"va7fer@example.org12"); // 20: the most a 0.9.9 radio held
+        let mut v = Vec2(std::vec::Vec::new());
+        a.save(&mut v);
+        let old = &v.0[..v.0.len() - EMAIL_MORE]; // as the firmware before this saved it
+        let mut b = Settings::DEFAULT;
+        b.load(&mut SliceSource(old));
+        assert_eq!(b, a, "the old record's card loads unchanged");
+        for i in 0..3 {
+            assert_eq!(b.owner_line(i), a.owner_line(i));
+        }
+        assert_eq!(b.owner_line(2).as_bytes(), b"va7fer@example.org12");
+
+        let long = b"firstname.lastname@mail.example-club.org"; // 40
+        assert_eq!(long.len(), 40);
+        a.set_owner_line(2, long);
+        let mut w = Vec2(std::vec::Vec::new());
+        a.save(&mut w);
+        assert_eq!(w.0.len(), v.0.len(), "the same length: the rest has its bytes either way");
+        assert_eq!(w.0[..old.len()].iter().zip(old).filter(|(x, y)| x != y).count(), 20, "only the e-mail's first 20 changed in place");
+        let mut c = Settings::DEFAULT;
+        c.load(&mut SliceSource(&w.0));
+        assert_eq!(c.owner_line(2).as_bytes(), long);
+        assert_eq!(c.owner_line(0).as_bytes(), b"Sam Fernandez Junior");
+        // the firmware before this reads the first 20 of it
+        let mut d = Settings::DEFAULT;
+        d.load(&mut SliceSource(&w.0[..old.len()]));
+        assert_eq!(d.owner_line(2).as_bytes(), &long[..20]);
+        // a shorter e-mail written over the long one leaves nothing of it behind
+        c.set_owner_line(2, b"a@b.ca");
+        assert_eq!((c.owner_line(2).as_bytes(), c.email_more), (&b"a@b.ca"[..], Text::EMPTY));
+        c.set_owner_line(2, &[b'x'; 50]);
+        assert_eq!(c.owner_line(2).len(), 40, "cut at 40");
+        c.set_owner_line(0, &[b'x'; 30]);
+        assert_eq!(c.owner_line(0).len(), 20, "the name stays 20");
+    }
 
     /// APRS-29.2, KISS-6.1: 0 5 3's Tracker and 0 5 8's KISS port are saved; a record from before them (0.9.5) loads
     /// with Tracker off and the port Bluetooth, so no radio starts beaconing on its own after the update.
@@ -377,7 +424,7 @@ mod tests {
         b.load(&mut SliceSource(&v.0));
         assert_eq!((b.tracker, b.kiss_via, b.aprs_select()), (true, 1, 1));
         let mut old = Settings::DEFAULT;
-        old.load(&mut SliceSource(&v.0[..v.0.len() - 8])); // 0.9.5's: no Tracker, KISS port, 0.9.6 mark, 0 4 2 5, ACARS frequency, tool, colour or airband display
+        old.load(&mut SliceSource(&v.0[..v.0.len() - 8 - EMAIL_MORE])); // 0.9.5's: no Tracker, KISS port, 0.9.6 mark, 0 4 2 5, ACARS frequency, tool, colour, airband display or e-mail's rest
         assert_eq!((old.tracker, old.kiss_via, old.aprs_select()), (false, 2, 0));
     }
 
@@ -442,7 +489,7 @@ mod tests {
         b.load(&mut SliceSource(&v.0));
         assert!(b.air_freq, "saved and loaded");
         let mut old = Settings::DEFAULT;
-        old.load(&mut SliceSource(&v.0[..v.0.len() - 1])); // before 0 7 3 4's byte
+        old.load(&mut SliceSource(&v.0[..v.0.len() - 1 - EMAIL_MORE])); // before 0 7 3 4's byte
         assert!(!old.air_freq, "an older record shows the channel names");
         assert_eq!(old.theme_color, 2, "the settings before it load as saved");
     }
@@ -457,11 +504,11 @@ mod tests {
         b.load(&mut SliceSource(&v.0));
         assert_eq!((b.theme, b.theme_color), (ferrite_ui::theme::COLOR, 5), "saved and loaded");
         let mut old = Settings { theme_color: 3, ..Settings::DEFAULT };
-        old.load(&mut SliceSource(&v.0[..v.0.len() - 2])); // before 0 7 1 2's byte
+        old.load(&mut SliceSource(&v.0[..v.0.len() - 2 - EMAIL_MORE])); // before 0 7 1 2's byte
         assert_eq!(old.theme_color, 3, "an older record leaves the colour as it was (Phosphor, the default, at power-on)");
         assert_eq!(old.theme, ferrite_ui::theme::COLOR, "the settings before it load as saved");
         let mut fresh = Settings::DEFAULT;
-        fresh.load(&mut SliceSource(&v.0[..v.0.len() - 2]));
+        fresh.load(&mut SliceSource(&v.0[..v.0.len() - 2 - EMAIL_MORE]));
         assert_eq!(fresh.theme_color, 0, "from the defaults: Phosphor");
         let mut b = Settings { theme_color: crate::settings::COLORS.len() as u8, ..Settings::DEFAULT };
         b.sanitize();
@@ -479,7 +526,7 @@ mod tests {
             a.save(&mut v);
             let mut b = Settings::DEFAULT;
             b.mic_v2 = false; // as the store's loader sets it
-            b.load(&mut SliceSource(&v.0[..v.0.len() - 6])); // before `mic_v2`, 0 4 2 5's speed, the ACARS frequency, the resumed tool, the colour and the airband display
+            b.load(&mut SliceSource(&v.0[..v.0.len() - 6 - EMAIL_MORE])); // before `mic_v2`, 0 4 2 5's speed, the ACARS frequency, the resumed tool, the colour, the airband display and the e-mail's rest
             b.mic_upgrade();
             assert_eq!((b.mic_gain, b.mic_v2), (want, true), "old record at {stored}");
         }

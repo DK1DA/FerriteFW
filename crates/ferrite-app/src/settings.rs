@@ -143,7 +143,9 @@ pub struct Settings {
     /// 0 8 6 1, capitals (SETUP-12).
     pub callsign: Text<10>,
     /// The owner card (SETUP-11): name, phone, e-mail. Entered on the radio only in setup page 4, then edited
-    /// in the web app only; shown at boot when [`Settings::boot_card`] is on.
+    /// in the web app only; shown at boot when [`Settings::boot_card`] is on. The e-mail goes on in
+    /// [`Settings::email_more`]: read and change the lines with [`Settings::owner_line`] and
+    /// [`Settings::set_owner_line`].
     pub owner: [Text<20>; 3],
     /// 0 7 3 3: the boot screen is the owner card (BOOT_SCREENS[1]), not the logo.
     pub boot_card: bool,
@@ -390,7 +392,13 @@ pub struct Settings {
     /// instead of the ICAO channel name (118.010, VFO-18.2). Stored at the record's end: an older record reads
     /// false, the names.
     pub air_freq: bool,
+    /// SETUP-11 (ferrite#378): the e-mail's characters 21 to 40, used only while `owner[2]` is full. Stored at the
+    /// record's end, so an older record's card loads unchanged (this reads empty).
+    pub email_more: Text<20>,
 }
+
+/// SETUP-11 (ferrite#378): the owner card's lines' most characters (bytes): name, phone, e-mail.
+pub const OWNER_MAX: [usize; 3] = [20, 20, 40];
 
 /// 0 7 9's choices, seconds (0 never; MENU-28) and names. 30 s by default.
 pub const MENU_TIMEOUTS_S: [u8; 6] = [0, 10, 20, 30, 45, 60];
@@ -645,6 +653,7 @@ impl Settings {
         resume_tool: 0,
         theme_color: 0,
         air_freq: false,
+        email_more: Text::EMPTY,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's
@@ -808,7 +817,40 @@ impl Settings {
     pub fn boot_owner(&self) -> Option<Owner<'_>> {
         let [name, phone, email] = &self.owner;
         let any = !self.callsign.is_empty() || self.owner.iter().any(|t| !t.is_empty());
-        (self.boot_card && any).then(|| Owner { name: name.as_bytes(), phone: phone.as_bytes(), email: email.as_bytes() })
+        (self.boot_card && any).then(|| Owner {
+            name: name.as_bytes(),
+            phone: phone.as_bytes(),
+            email: email.as_bytes(),
+            email_more: self.email_more_bytes(),
+        })
+    }
+
+    /// The e-mail's part past `owner[2]`: empty unless that is full.
+    fn email_more_bytes(&self) -> &[u8] {
+        if self.owner[2].len() == OWNER_MAX[0] { self.email_more.as_bytes() } else { b"" }
+    }
+
+    /// Owner card line `i` (0 name, 1 phone, 2 e-mail) whole (SETUP-11).
+    pub fn owner_line(&self, i: usize) -> Text<40> {
+        let i = i % 3;
+        let mut t = Text::EMPTY;
+        let head = self.owner[i].as_bytes();
+        t.0[..head.len()].copy_from_slice(head);
+        if i == 2 {
+            let more = self.email_more_bytes();
+            t.0[head.len()..head.len() + more.len()].copy_from_slice(more);
+        }
+        t
+    }
+
+    /// Owner card line `i` set to `v`, cut at [`OWNER_MAX`]; the e-mail past 20 characters goes in
+    /// [`Settings::email_more`] (SETUP-11, ferrite#378).
+    pub fn set_owner_line(&mut self, i: usize, v: &[u8]) {
+        let i = i % 3;
+        self.owner[i].set(v);
+        if i == 2 {
+            self.email_more.set(v.get(OWNER_MAX[0]..).unwrap_or(b""));
+        }
     }
 
     /// SAME alerts are on: the setting, in a region that has them.

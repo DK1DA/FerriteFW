@@ -189,11 +189,11 @@ impl Setup {
                 true
             }
             (false, false) => app.set.callsign.push(c),
-            (true, true) => {
-                app.set.owner[self.row as usize % 3].set_last(c);
+            (true, true) => owner_edit(app, self.row, &|t| {
+                t.set_last(c);
                 true
-            }
-            (true, false) => app.set.owner[self.row as usize % 3].push(c),
+            }),
+            (true, false) => owner_edit(app, self.row, &|t| t.push(c)),
         };
         if ok {
             self.with(app, |s| (s.tap_key, s.tap_n, s.tap_at) = (d + 1, n, now));
@@ -203,7 +203,10 @@ impl Setup {
     fn delete(self, app: &mut App) {
         match self.ask() {
             Ask::Callsign => app.set.callsign.pop(),
-            Ask::Owner => app.set.owner[self.row as usize % 3].pop(),
+            Ask::Owner => _ = owner_edit(app, self.row, &|t| {
+                t.pop();
+                true
+            }),
             _ => {}
         }
         self.with(app, |s| s.tap_key = 0);
@@ -286,7 +289,7 @@ impl View for Setup {
             (Key::Digit(d), Short) if text => self.tap(app, d),
             // KEY-12: * (marked _) is the space on the owner card (a callsign has none, SETUP-12).
             (Key::Star, Short) if ask == Ask::Owner => {
-                let _ = app.set.owner[self.row as usize % 3].push(b' ');
+                let _ = owner_edit(app, self.row, &|t| t.push(b' '));
                 self.with(app, |s| s.tap_key = 0);
             }
             (Key::Hash, Short) if text => {
@@ -399,11 +402,11 @@ impl View for Setup {
                 }
             }
             Ask::Owner => {
-                for i in 0..3 {
-                    let v = app.set.owner[i];
+                for (i, name) in OWNER.iter().enumerate() {
+                    let v = app.set.owner_line(i);
                     let f = self.row as usize == i;
                     if app.dirty(R_ROW + i, Mix::new().h(&v).h(&f).get()) {
-                        text_box(lcd, 112 + 42 * i as i32, 38, OWNER[i].as_bytes(), v.as_bytes(), f, false);
+                        text_box(lcd, 112 + 42 * i as i32, 38, name.as_bytes(), v.as_bytes(), f, false);
                     }
                 }
                 let mode = self.flags & (LOWER | DIGITS);
@@ -542,7 +545,7 @@ impl Setup {
             }
             Ask::Owner => {
                 for (i, name) in OWNER.iter().enumerate() {
-                    row(name.as_bytes(), app.set.owner[i].as_bytes(), self.row as usize == i);
+                    row(name.as_bytes(), app.set.owner_line(i).as_bytes(), self.row as usize == i);
                 }
             }
             Ask::Time => {
@@ -588,13 +591,39 @@ fn choice(lcd: &mut impl Panel, y: i32, h: i32, name: &[u8], note: &[u8], sel: b
 }
 
 /// A text field in a box: label above, the text with a cursor when focused (SetupCall); `big` for the callsign.
+/// Owner card line `row` changed by `f` on its whole text, kept when it still fits the line's length (SETUP-11:
+/// 40 for the e-mail, ferrite#378); false when `f` refused or it would not fit.
+#[inline(never)]
+fn owner_edit(app: &mut App, row: u8, f: &dyn Fn(&mut Text<40>) -> bool) -> bool {
+    let i = row as usize % 3;
+    let mut t = app.set.owner_line(i);
+    let ok = f(&mut t) && t.len() <= crate::settings::OWNER_MAX[i];
+    if ok {
+        app.set.set_owner_line(i, t.as_bytes());
+    }
+    ok
+}
+
+/// A text too wide for `w`: its end, so the cursor and what was typed last show (a 40-character e-mail).
+fn fit_end<'a>(s: &'a [u8], f: &ferrite_ui::font4::Font4, w: i32) -> &'a [u8] {
+    let mut start = 0;
+    while start < s.len() && ferrite_ui::gfx::text4_width(&s[start..], f) > w {
+        start += 1;
+        while start < s.len() && s[start] & 0xC0 == 0x80 {
+            start += 1;
+        }
+    }
+    &s[start..]
+}
+
 fn text_box(lcd: &mut impl Panel, y: i32, h: i32, label: &[u8], text: &[u8], focused: bool, big: bool) {
     let edge = if focused { BLUE } else { LINE };
     ferrite_ui::canvas::banded(lcd, 0, y - 1, 240, h + 2, BG, |lcd| {
         lcd.frame_r(10, y, 220, h, 2, edge);
         lcd.text4_rows(18, y + 14, label, &UI_12, SUB, BG, y + 1, y + 18);
         let (f, base) = if big { (&UI_15B, y + 37) } else { (&UI_12, y + 30) };
-        let tw = lcd.text4_rows(18, base, w::fit(text, f, 196), f, TEXT, BG, y + 18, y + h - 1);
+        let shown = if focused { fit_end(text, f, 190) } else { w::fit(text, f, 196) }; // room for the cursor
+        let tw = lcd.text4_rows(18, base, shown, f, TEXT, BG, y + 18, y + h - 1);
         if focused {
             let ch = if big { 16 } else { 13 };
             lcd.fill(19 + tw, base - ch + 2, if big { 6 } else { 5 }, ch, TEXT);

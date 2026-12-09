@@ -44,6 +44,21 @@ pub fn fit<'a>(s: &'a [u8], f: &Font4, w: i32) -> &'a [u8] {
     &s[..end]
 }
 
+/// A line too long for `w` split in two for two lines (an e-mail, SETUP-11): before its '@' when both parts fit,
+/// else where the first line is full; the second is cut to `w` too. Short enough: the line and nothing.
+pub fn two_lines<'a>(s: &'a [u8], f: &Font4, w: i32) -> (&'a [u8], &'a [u8]) {
+    let first = fit(s, f, w);
+    if first.len() == s.len() {
+        return (s, b"");
+    }
+    let at = s.iter().rposition(|&c| c == b'@').filter(|&i| i > 0 && i <= first.len());
+    let cut = match at {
+        Some(i) if text4_width(&s[i..], f) <= w => i,
+        _ => first.len(),
+    };
+    (&s[..cut], fit(&s[cut..], f, w))
+}
+
 /// [`fit`] inside a widget: the text the caller gave is cut, which [`crate::clipcheck`] notes (a deliberate cut is
 /// fitted by the caller first).
 fn cut<'a>(s: &'a [u8], f: &Font4, w: i32) -> &'a [u8] {
