@@ -1603,6 +1603,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::PosEntry(_) => "PosEntry",
         Screen::SameCodes(_) => "SameCodes",
         Screen::AutoReply(_) => "AutoReply",
+        Screen::SmartBeacon(_) => "SmartBeacon",
         Screen::Dtmf(_) => "Dtmf",
         Screen::Sat(s) => screens::sat::page_id(&s),
     }

@@ -1131,7 +1131,10 @@ def parse_message(b):
 def aprs_cfg(rec):
     """LINK-43: the APRS record."""
     f5k, beacon, power, path, digi, after, ssid = struct.unpack("<HBBBBBB", rec[:8])
-    return {"freq_mhz": f5k * 0.005 if f5k else "region's", "beacon_mode": beacon & 0x7F, "beacon_paused": bool(beacon & 0x80),
+    if len(rec) > 129:  # APRS-15.4 (0.9.12): the frequency's top byte (70 cm), then smart beaconing (APRS-24.2)
+        f5k |= rec[129] << 16
+    sb = {"smart_preset": ["walking", "cycling", "driving", "custom"][rec[130] & 3], "smart_custom": list(rec[131:138])} if len(rec) >= 138 else {}
+    return sb | {"freq_mhz": f5k * 0.005 if f5k else "region's", "beacon_mode": beacon & 0x7F, "beacon_paused": bool(beacon & 0x80),
             "power": ["low", "mid", "high"][power], "path": path, "digipeater": bool(digi & 1), "digi_mycall": bool(digi & 2),
             "digi_wait_s": digi >> 4 & 7, "beacon_after_voice": bool(after), "ssid": ssid,
             "custom_path": rec[8:24].split(b"\x00")[0].decode("ascii", "replace"),

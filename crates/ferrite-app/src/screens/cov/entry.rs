@@ -65,7 +65,7 @@ fn aprs_frequency_setting() {
     entry::open_setting(&mut t.app, FreqSet::Aprs);
     t.draw();
     t.shows("APRS frequency, MHz");
-    t.shows("64-300 MHz, 5k");
+    t.shows("64-300, 430-440 MHz"); // APRS-15.4
     t.shows("144.390");
     t.reads("hints \"#\" \"Region default\" \"OK\" \"Go\"");
     t.tap(Key::Hash);

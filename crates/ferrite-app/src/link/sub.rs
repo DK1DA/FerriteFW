@@ -11,7 +11,7 @@
 //!   `HELLO`, a new connection) or when the session has sent nothing for [`ev::QUIET_MS`].
 
 use super::{Out, Session, Window};
-use crate::aprs::{path_ok, region_freq, AprsCfg, BEACON_MODES, COMMENT_LEN, CUSTOM_LEN, F_MAX, F_MIN};
+use crate::aprs::{path_ok, region_freq, AprsCfg, BEACON_MODES, COMMENT_LEN, CUSTOM_LEN};
 use crate::chan::ChannelStore;
 use crate::data::{Draft, Message, MsgState, Op, Station};
 use crate::persist::Sink as PSink;
@@ -28,9 +28,14 @@ use ferrite_ui::text::Buf;
 /// comment (APRS-50), ambiguity (APRS-51), Mic-E (APRS-52) and telemetry (APRS-54): every MENU 0 5 value, so
 /// Console needs no terminal for them; then (0.8.2) auto reply (APRS-57): on and the delay, the pattern, the
 /// reply, at [`APRS_REPLY_AT`]; then (0.8.5) the beacon text rate (APRS-50.1, 0 5 6 5: 0 all, 1 every 2nd, 2 every 4th,
-/// 3 every 8th) at [`APRS_TEXT_AT`]; then (0.9.6) message retries (APRS-13.6) at [`APRS_RETRIES_AT`]. A shorter
-/// record (Console before them) keeps the radio's values past its end.
-pub const APRS_REC: usize = APRS_RETRIES_AT + 1;
+/// 3 every 8th) at [`APRS_TEXT_AT`]; then (0.9.6) message retries (APRS-13.6) at [`APRS_RETRIES_AT`]; then (0.9.12)
+/// the frequency's top byte (APRS-15.4: 70 cm's 5 kHz steps pass 16 bits) and SmartBeaconing's preset and seven
+/// Custom values (APRS-24.2) at [`APRS_F_HI_AT`]. A shorter record (Console before them) keeps the radio's values
+/// past its end; without the top byte, the frequency is the 16 bits as before.
+pub const APRS_REC: usize = APRS_F_HI_AT + 2 + crate::aprs::SB_N;
+/// APRS-15.4, APRS-24.2: the frequency's top byte, then the preset (0 Walking, 1 Cycling, 2 Driving, 3 Custom) and
+/// the Custom values in [`crate::aprs::SB_LIMITS`]' order and units. The record before them ends here.
+pub const APRS_F_HI_AT: usize = APRS_RETRIES_AT + 1;
 /// APRS-13.6: message retries (0 off - 4), after the text rate. A record without it keeps the radio's.
 pub const APRS_RETRIES_AT: usize = APRS_TEXT_AT + 1;
 /// APRS-50.1: where the beacon text rate is in the record (the record before it ends here).
@@ -657,7 +662,7 @@ pub(super) fn msg_read<S: ChannelStore>(app: &mut App, st: &S, p: &[u8], o: &mut
 /// settings in their stored order, without the quick messages.
 pub(super) fn aprs_record(app: &App, w: &mut Window) {
     let c = app.aprs_cfg();
-    w.put(&c.f5k.to_le_bytes());
+    w.put(&(c.f5k as u16).to_le_bytes());
     w.put(&[c.beacon, c.power, c.path, c.digi, c.after_voice as u8, c.ssid]);
     w.put(&c.custom);
     w.put(&[c.fx25, c.sound, c.symbol, c.txdelay, c.tx_level]);
@@ -668,13 +673,15 @@ pub(super) fn aprs_record(app: &App, w: &mut Window) {
     w.put(&c.reply_text);
     w.put(&[c.text_every]); // APRS-50.1
     w.put(&[c.retries]); // APRS-13.6
+    w.put(&[(c.f5k >> 16) as u8, c.sb_preset]); // APRS-15.4, APRS-24.2
+    w.put(&c.sb);
 }
 
 /// A whole APRS record written (LINK-43): checked as MENU 0 5's editors check each value, then kept as they keep
 /// it (written back at the next tick, slot C retuned when it is the APRS slot). Nothing changes if any value is
 /// refused.
 pub(super) fn aprs_apply(app: &mut App, rec: &[u8], o: &mut Out) -> Status {
-    if rec.len() != APRS_REC && rec.len() != APRS_RETRIES_AT && rec.len() != APRS_TEXT_AT && rec.len() != APRS_REPLY_AT && rec.len() != APRS_V1 && rec.len() != APRS_V1 - 1 {
+    if rec.len() != APRS_REC && rec.len() != APRS_F_HI_AT && rec.len() != APRS_RETRIES_AT && rec.len() != APRS_TEXT_AT && rec.len() != APRS_REPLY_AT && rec.len() != APRS_V1 && rec.len() != APRS_V1 - 1 {
         return Status::BadArg;
     }
     let invalid = |o: &mut Out, why: &str| {
@@ -687,7 +694,7 @@ pub(super) fn aprs_apply(app: &mut App, rec: &[u8], o: &mut Out) -> Status {
     if custom[n..].iter().any(|&b| b != 0) || n > 0 && !path_ok(&custom[..n]) {
         return invalid(o, "custom path: one or two entries like WIDE2-2");
     }
-    let mut c = AprsCfg { f5k: u16::from_le_bytes([rec[0], rec[1]]), beacon: rec[2], power: rec[3], path: rec[4], digi: rec[5], after_voice: rec[6] == 1, custom, ssid: rec[7], fx25: rec.get(8 + CUSTOM_LEN).copied().unwrap_or(app.aprs_cfg().fx25), ..*app.aprs_cfg() };
+    let mut c = AprsCfg { f5k: u16::from_le_bytes([rec[0], rec[1]]) as u32, beacon: rec[2], power: rec[3], path: rec[4], digi: rec[5], after_voice: rec[6] == 1, custom, ssid: rec[7], fx25: rec.get(8 + CUSTOM_LEN).copied().unwrap_or(app.aprs_cfg().fx25), ..*app.aprs_cfg() };
     if rec.len() >= APRS_REPLY_AT {
         let t = &rec[APRS_V1..APRS_REPLY_AT];
         let (head, tail) = t.split_at(4);
@@ -710,8 +717,21 @@ pub(super) fn aprs_apply(app: &mut App, rec: &[u8], o: &mut Out) -> Status {
             return invalid(o, "ambiguity, Mic-E or telemetry out of range");
         }
     }
-    // APRS-50.1: the beacon text rate, as 0 5 6 5 steps it
+    // APRS-15.4, APRS-24.2: the frequency's top byte; the preset and the Custom values as 0 5 6 6's page keeps them
+    if rec.len() < APRS_REC && c.f5k == app.aprs_cfg().f5k & 0xFFFF {
+        c.f5k = app.aprs_cfg().f5k; // a Console before the top byte, writing back the frequency it read: kept whole
+    }
     if rec.len() == APRS_REC {
+        c.f5k |= (rec[APRS_F_HI_AT] as u32) << 16;
+        let sb = &rec[APRS_F_HI_AT + 2..];
+        if rec[APRS_F_HI_AT + 1] > crate::aprs::SB_CUSTOM || !AprsCfg::sb_ok(sb) {
+            return invalid(o, "smart beaconing: preset 0-3; each value in range, the slow speed under the fast");
+        }
+        c.sb_preset = rec[APRS_F_HI_AT + 1];
+        c.sb.copy_from_slice(sb);
+    }
+    // APRS-50.1: the beacon text rate, as 0 5 6 5 steps it
+    if rec.len() >= APRS_F_HI_AT {
         if rec[APRS_RETRIES_AT] > crate::aprs::RETRIES_DEFAULT {
             return invalid(o, "message retries: 0-4");
         }
@@ -748,9 +768,9 @@ pub(super) fn aprs_apply(app: &mut App, rec: &[u8], o: &mut Out) -> Status {
         c.reply_text.copy_from_slice(text);
     }
     if c.f5k != 0 {
-        let f = c.f5k as u32 * 500;
-        if !(F_MIN..=F_MAX).contains(&f) {
-            return invalid(o, "frequency: APRS takes 64-300 MHz");
+        let f = c.f5k * 500;
+        if !crate::aprs::freq_ok(f) {
+            return invalid(o, "frequency: APRS takes 64-300 or 430-440 MHz");
         }
         if f == region_freq(app.set.region()) {
             c.f5k = 0; // the region's, kept as such (0 5 4)

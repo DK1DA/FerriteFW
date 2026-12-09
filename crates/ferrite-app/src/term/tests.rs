@@ -2785,7 +2785,7 @@ fn set_frequency_settings() {
     assert!(r.bottom().contains("0 5 4 Frequency: 145.495"), "{}", r.bottom());
     assert_eq!(r.app.aprs_freq(), ferrite_core::freq::mhz(145) + 49_500);
     r.cmd("set 0 5 4 446.000");
-    assert!(r.bottom().contains("APRS takes 64-300 MHz"), "{}", r.bottom());
+    assert!(r.bottom().contains("APRS takes 64-300 or 430-440 MHz"), "{}", r.bottom()); // APRS-15.4
     assert_eq!(r.app.aprs_freq(), ferrite_core::freq::mhz(145) + 49_500, "a refusal changes nothing");
     r.cmd("set 0 4 2 3 439.9875");
     assert!(r.bottom().contains("0 4 2 3 Frequency: 439.987"), "{}", r.bottom());
