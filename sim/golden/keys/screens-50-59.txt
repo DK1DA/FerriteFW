@@ -111,7 +111,7 @@ HASH       -> =
 1          -> =
 2          -> Key test
 3          -> Shortcut map
-4          -> = | toast "No item" "with that number"
+4          -> =
 5          -> = | toast "No item" "with that number"
 6          -> = | toast "No item" "with that number"
 7          -> = | toast "No item" "with that number"

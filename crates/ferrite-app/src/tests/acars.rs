@@ -7,7 +7,7 @@ use crate::screens::acars::Acars;
 use crate::term::cmd::Line;
 use std::string::String;
 
-/// An app on the sample records (ten ACARS messages), kept for the whole test.
+/// An app on the sample records (eleven ACARS messages), kept for the whole test.
 struct A {
     app: App,
     s: Sample,
@@ -81,7 +81,7 @@ fn the_menu_path_opens_the_list() {
     let s = a.acars();
     assert!(!s.detail && !s.strip && s.cur.sel == 0);
     a.render();
-    assert!(a.line().starts_with("acars page=\"list\" n=10 sel=0 freq=\"131.550\" strip=0 airlines=0"), "{}", a.line());
+    assert!(a.line().starts_with("acars page=\"list\" n=11 sel=0 freq=\"131.550\" strip=0 airlines=0"), "{}", a.line());
     a.tap(Key::Exit);
     assert!(!matches!(a.app.screen(), Screen::Acars(_)));
 }
@@ -326,6 +326,34 @@ fn ok_opens_a_message_and_arrows_step() {
     assert!(!s.detail && s.cur.sel == 8);
 }
 
+/// ACARS-7.1: a ground station's squitter (ferrite#401's) shows its airport codes, not an airline; one whose text
+/// doesn't decode shows none, rather than wrong ones.
+#[test]
+fn acars_7_1_a_squitter_shows_its_airport() {
+    let mut a = A::new();
+    a.app.open(crate::screens::nav::Dest::Acars);
+    let mut b = [0u8; 256];
+    for (k, text) in [&b"02XSDTMEDLW05131N00737EV136975/"[..], b"02XSDTM EDLW05131N"].into_iter().enumerate() {
+        let f = ferrite_core::acars::Fields { mode: b'2', reg: b"", ack: ferrite_core::acars::NAK, label: *b"SQ", block: b'A' + k as u8, msgno: b"", flight: b"", text, more: false };
+        let n = ferrite_core::acars::encode(&f, &mut b);
+        a.app.acars_heard(&a.s, &b[..n - 1]);
+    }
+    a.render();
+    a.tap(Key::Down);
+    a.tap(Key::Menu);
+    a.render();
+    assert!(a.line().contains("label=\"SQ\" up=1") && a.line().contains("airport=\"DTM EDLW\""), "{}", a.line());
+    a.tap(Key::Left);
+    a.render();
+    assert!(a.line().contains("airport=\"-\""), "{}", a.line());
+    // the sample's squitter, the oldest: ▲ from the newest wraps to it
+    a.tap(Key::Exit);
+    a.tap(Key::Up);
+    a.tap(Key::Menu);
+    a.render();
+    assert!(a.line().contains("airport=\"YVR CYVR\""), "{}", a.line());
+}
+
 /// ACARS-7: ▲▼ scroll a long text a line at a time and stop at its end; the next message starts at the top.
 #[test]
 fn a_long_text_scrolls() {
@@ -454,7 +482,7 @@ fn star_hides_the_messages_without_text() {
     let mut a = A::new();
     a.app.open(crate::screens::nav::Dest::Acars);
     a.render();
-    assert!(a.line().contains("n=10 sel=0") && a.line().contains("text=0"), "{}", a.line());
+    assert!(a.line().contains("n=11 sel=0") && a.line().contains("text=0"), "{}", a.line());
     a.tap(Key::Star);
     assert!(a.app.set.acars_text);
     a.render();
@@ -471,7 +499,7 @@ fn star_hides_the_messages_without_text() {
     }
     seen.sort_unstable();
     seen.dedup();
-    assert_eq!(seen.len(), 8, "eight of the ten have text: {seen:?}");
+    assert_eq!(seen.len(), 9, "nine of the eleven have text: {seen:?}");
     a.tap(Key::Star);
     assert!(!a.app.set.acars_text);
     assert_eq!(a.acars().cur.sel, 0);

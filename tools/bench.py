@@ -168,7 +168,7 @@ DEFAULTS = {
     "duty": {"max_burst_s": 5.0, "rest_factor": 2.0, "window_s": 300.0, "window_frac": 0.25, "unkey_tail_s": 0.5,
              "exceptions": ["suite", "timeout"], "probes_rest": False},
     # --sweep: many values of one thing, a short key-up each on `mhz` (an approved test frequency), the SDR around
-    # each (lead_s before the key-up, tail_s after KEY off: the end tone and the 400 ms hold). Captures are kept
+    # each (lead_s before the key-up, tail_s after KEY off: the end tone and the carrier hold). Captures are kept
     # only for items that fail unless keep_captures. `only`: a list of item labels to run (a partial sweep).
     "sweeps": {
         "mhz": 145.495, "lead_s": 1.0, "tail_s": 1.5, "keep_captures": False,
@@ -185,10 +185,11 @@ DEFAULTS = {
             520.0, 900.0]},
         # each end tone (0 8 4) on a real unkey, wide and NFM: steps, levels (TONE-19.4), lead-in, hold
         "endtones": {"key_s": 1.5, "modes": ["fm", "nfm"], "extra_tail_s": 0.5, "level_tol": 0.12,
-                     # TX-47.2: 400 ms hold, PA drive 0, then the 100 ms unkey wait before the chip leaves transmit.
-                     # On tx-dry the PA drive is 0 throughout, so the SDR sees the chip's leak to the chip's exit:
-                     # 500 ms (measured 0.495-0.505 s on all 10 end tones, Oct 14, 2026).
-                     "hold_s": 0.50, "hold_tol_s": 0.05},
+                     # TX-47.2, TX-47.7: with tail elimination off a 100 ms hold, PA drive 0, then the 100 ms unkey
+                     # wait before the chip leaves transmit. On tx-dry the PA drive is 0 throughout, so the SDR sees
+                     # the chip's leak to the chip's exit: 200 ms (500 ms with the old 400 ms hold, measured
+                     # 0.495-0.505 s on all 10 end tones, Oct 14, 2026).
+                     "hold_s": 0.20, "hold_tol_s": 0.05},
         # Subtone level (0 8 8 1) Low, Normal, High on a CTCSS tone and a DCS code (TONE-16)
         "sublevel": {"key_s": 2.0, "tones": ["100.0", "D023N"], "min_step": 0.05},
         # `txtest afsk data LEVEL` at each level (TERM-33.6): deviation in proportion up to 100 %, rising above
@@ -2584,11 +2585,11 @@ class FakeRadio:
         self._check()
         if self.key:
             k, t = self.key, self.clock.time()
-            # TX-47: a let-go unkey plays the end tone (a voice key-up, after a 200 ms lead-in), then holds 400 ms
+            # TX-47: a let-go unkey plays the end tone (a voice key-up, after a 200 ms lead-in), then holds 100 ms (TX-47.7)
             seq = 0.0
             if k["kind"] == "carrier" and k["sig"]["endtone"] != "Off":
                 seq = 0.2 + sum(ms for _, ms in dict(END_TONES)[dict(ENDTONE_SETTINGS)[k["sig"]["endtone"]]]) / 1000
-            hold = 0.0 if k["kind"] == "suite" else seq + 0.5  # TX-47.2 on tx-dry: 400 ms hold + 100 ms unkey wait
+            hold = 0.0 if k["kind"] == "suite" else seq + 0.2  # TX-47.2, TX-47.7 on tx-dry: 100 ms hold (tail off) + 100 ms unkey wait
             self.carriers.append((k["on"], t + hold, k["mhz"], k["kind"], dict(k["sig"], t_off=t)))
             self.key = None
         return True

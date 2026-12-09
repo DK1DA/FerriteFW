@@ -280,10 +280,17 @@ impl Acars {
         };
         let now_s = app.now / 1000;
         let age = now_s.wrapping_sub(m.at_s);
-        let air = airline(st, self.air, &m);
+        // ACARS-7.1: a ground station's squitter names an airport, not an airline
+        let is_sq = m.label == *b"SQ";
+        let sq = if is_sq { ferrite_core::acars::squitter(text) } else { None };
+        let air = if is_sq { None } else { airline(st, self.air, &m) };
         let lab = label(m.label);
-        // the heading: the flight (or the aircraft), the airline and aircraft, the label's chip
-        let title = if m.flight().is_empty() { m.reg() } else { m.flight() };
+        // the heading: the flight (or the aircraft; a squitter's airport), the airline and aircraft, the label's chip
+        let title = match &sq {
+            Some(s) => &s.icao[..],
+            None if m.flight().is_empty() => m.reg(),
+            None => m.flight(),
+        };
         let mut who = Buf::<48>::new();
         match air {
             Some(a) => who.push(a.name()),
@@ -310,25 +317,59 @@ impl Acars {
         }
         // the rows: label, value, colour (each a line, two for a long airline name)
         let mut rows: [(&[u8], Buf<40>, u16); 5] = Default::default();
-        // Airline: its name and ICAO code, else the code as sent
-        let b = &mut rows[0].1;
-        match (air, m.airline()) {
-            (Some(a), _) => {
-                let _ = uwrite!(b, "{} \u{b7} {}", Txt(a.name()), Txt(a.icao()));
+        let mut names = [&b"Airline"[..], b"From", b"Message", b"Heard", b"Check"];
+        if let Some(s) = &sq {
+            // ACARS-7.1: Airport (IATA and ICAO), Station (the provider and where it is), and the other frequency
+            // it names (else the rest of its text)
+            names[..3].copy_from_slice(&[b"Airport", b"Station", if s.vhf.is_some() || s.rest.is_empty() { b"Also on" } else { b"More" }]);
+            let _ = uwrite!(rows[0].1, "{} \u{b7} {}", Txt(&s.iata), Txt(&s.icao));
+            let b = &mut rows[1].1;
+            b.push(&s.provider);
+            if let Some((lat, lon)) = s.pos {
+                // whole degrees and minutes: 51°31'N 7°37'E
+                for (k, (v, h)) in [(lat, if lat < 0 { 'S' } else { 'N' }), (lon, if lon < 0 { 'W' } else { 'E' })].into_iter().enumerate() {
+                    let (d, m) = (v.unsigned_abs() / 60, v.unsigned_abs() % 60);
+                    let _ = uwrite!(b, "{}{}\u{b0}{}{}'{}", if k == 0 { " \u{b7} " } else { " " }, d, m / 10, m % 10, h);
+                }
             }
-            (None, Some(c)) => {
-                let _ = uwrite!(b, "{} (not in the table)", Txt(&c));
+            let b = &mut rows[2].1;
+            match s.vhf {
+                Some(k) => {
+                    let mut f = Buf::<16>::new();
+                    mhz_text(k * 100, &mut f);
+                    let _ = uwrite!(b, "{} MHz", Txt(f.as_bytes()));
+                }
+                None if s.rest.is_empty() => b.set(b"-"),
+                // its first line, on one line of the row
+                None => b.push(w::fit(s.rest.split(|&c| c < b' ').next().unwrap_or_default(), &UI_12, 232 - w::KV_DETAIL.vx as i32)),
             }
-            (None, None) => b.set(b"-"),
-        }
-        // From: the aircraft or a ground station, and the (first) block
-        let _ = uwrite!(rows[1].1, "{} \u{b7} block {}", if m.up() { "ground" } else { "aircraft" }, m.block as char);
-        // Message: its number (downlinks) and the blocks joined
-        let b = &mut rows[2].1;
-        let no = ferrite_core::acars::field(&m.msgno);
-        b.set(if no.is_empty() { b"-" } else { no });
-        if m.blocks > 1 {
-            let _ = uwrite!(b, " \u{b7} {} blocks", m.blocks);
+        } else {
+            if is_sq {
+                // ACARS-7.1: a squitter not decoded: no airline, no codes
+                names[0] = b"Airport";
+                rows[0].1.set(b"-");
+            } else {
+                // Airline: its name and ICAO code, else the code as sent
+                let b = &mut rows[0].1;
+                match (air, m.airline()) {
+                    (Some(a), _) => {
+                        let _ = uwrite!(b, "{} \u{b7} {}", Txt(a.name()), Txt(a.icao()));
+                    }
+                    (None, Some(c)) => {
+                        let _ = uwrite!(b, "{} (not in the table)", Txt(&c));
+                    }
+                    (None, None) => b.set(b"-"),
+                }
+            }
+            // From: the aircraft or a ground station, and the (first) block
+            let _ = uwrite!(rows[1].1, "{} \u{b7} block {}", if m.up() { "ground" } else { "aircraft" }, m.block as char);
+            // Message: its number (downlinks) and the blocks joined
+            let b = &mut rows[2].1;
+            let no = ferrite_core::acars::field(&m.msgno);
+            b.set(if no.is_empty() { b"-" } else { no });
+            if m.blocks > 1 {
+                let _ = uwrite!(b, " \u{b7} {} blocks", m.blocks);
+            }
         }
         // Heard: the clock time (else how long ago) and the frequency
         let (mut when, mut f) = (Buf::<12>::new(), Buf::<16>::new());
@@ -363,7 +404,7 @@ impl Acars {
         if m.ack != NAK {
             let _ = uwrite!(b, " \u{b7} ack {}", m.ack as char);
         }
-        for (k, l) in [&b"Airline"[..], b"From", b"Message", b"Heard", b"Check"].into_iter().enumerate() {
+        for (k, l) in names.into_iter().enumerate() {
             rows[k].0 = l;
             if k < 4 {
                 rows[k].2 = TEXT;

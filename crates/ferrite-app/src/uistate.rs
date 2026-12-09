@@ -1006,7 +1006,8 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
 /// ACARS (chapter 27b, ACARS-9): `acars page=list n=10 sel=0 freq=131.550 [slot=A] [scan=131.725] strip=0 airlines=10 text=0 radio=1` (text:
 /// only messages with text listed, ACARS-4.2; slot: on the active slot's frequency, ACARS-3.1; scan: a scan on that frequency, ACARS-12; radio: the decoder listening on the frequency, ACARS-11); on a
 /// message's page also its fields: ` flight="AC0115" reg="C-FIUA" label="H1" up=0 crc=1 blocks=2 data=0 line=0`
-/// (data: a data report, ACARS-4.3).
+/// (data: a data report, ACARS-4.3), and on a ground station's squitter ` airport="YVR CYVR"` (ACARS-7.1: the
+/// IATA and ICAO codes; `-` when its text doesn't decode).
 fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars, d: &mut Desc) {
     let Some(l) = d.ln() else { return };
     let live = cx.store.data().acars();
@@ -1035,7 +1036,8 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
     }
     kn(l, "text", app.set.acars_text as u32);
     kn(l, "radio", app.acars_decoding(cx.live) as u32);
-    if let Some((m, _)) = live.filter(|_| s.detail).and_then(|a| a.get(s.cur.sel, &mut [])) {
+    let mut t = [0u8; 32];
+    if let Some((m, n)) = live.filter(|_| s.detail).and_then(|a| a.get(s.cur.sel, &mut t)) {
         kq(l, "flight", m.flight());
         kq(l, "reg", m.reg());
         kq(l, "label", &ferrite_core::acars::label_text(m.label));
@@ -1044,6 +1046,18 @@ fn acars_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::acars::Acars
         kn(l, "blocks", m.blocks as u32);
         kn(l, "data", m.is_data() as u32);
         kn(l, "line", s.line as u32);
+        if m.label == *b"SQ" {
+            let mut b = Buf::<8>::new();
+            match ferrite_core::acars::squitter(&t[..n.min(t.len())]) {
+                Some(q) => {
+                    b.push(&q.iata);
+                    b.push(b" ");
+                    b.push(&q.icao);
+                }
+                None => b.set(b"-"),
+            }
+            kq(l, "airport", b.as_bytes());
+        }
     }
 }
 
