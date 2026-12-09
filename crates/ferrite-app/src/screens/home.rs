@@ -1355,7 +1355,11 @@ pub(crate) fn group(app: &mut App, d: i32, store: &impl ChannelStore) {
         };
         for _ in 0..ring {
             r = (r + d).rem_euclid(ring);
-            if first_slot_channel(app, store, zone(r)).is_some() {
+            // CHAN-11 (ferrite#494): a zone not marked "Shown on home" is passed over; Local and the implicit zone
+            // have no such setting
+            let z = zone(r);
+            let shown = z == LOCAL || z == crate::chan::NO_ZONE || store.data().zone_cfg(z).shown;
+            if shown && first_slot_channel(app, store, z).is_some() {
                 break;
             }
         }
