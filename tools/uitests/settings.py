@@ -73,7 +73,7 @@ def walk(t, paths):
         if u.id != "Group":
             # A tool's own settings (0 2 6 x, FM broadcast): its number opens the tool; hold MENU there has them.
             # 0 5 9 9 opens auto reply's own page (APRS-57); 0 7 5 7 the talk permit's editor (TONE-21).
-            t.check(u.id in ("Fm", "Scope", "Hf", "AutoReply", "Permit"), f"{path} {name}: a group or its tool's screen", u.id)
+            t.check(u.id in ("Fm", "Scope", "Hf", "AutoReply", "SmartBeacon", "Permit"), f"{path} {name}: a group or its tool's screen", u.id)
             via.append(f"{path} {name} ({u.id})")
             continue
         t.eq(u.sel and u.sel["name"], name, f"{path}: the row is {name}")

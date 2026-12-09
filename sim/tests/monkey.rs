@@ -375,6 +375,31 @@ fn found_home_card_mark_after_crossband() {
     ]);
 }
 
+/// Seed 3004 once the smart beacon page (A16c) joined the jump list: the Zone editor opened over the Zones list
+/// (its page changed) drew its rows beside the list's scroll cue, cleared with the page but still counted as on the
+/// screen, so 3 px of cue stayed down the right edge (DISP-31). Upstream: the same steps fail on main.
+#[test]
+fn found_zone_editor_scrollbar_after_power_cycle() {
+    use ferrite_sim::simcore::Event as E;
+    let zones = jump_names().position(|n| n == "C11 Zones").expect("C11");
+    let editor = jump_names().position(|n| n == "A12 Zone editor").expect("A12");
+    found(&[Event(E::PowerSwitch), Wait(1500), Event(E::PowerSwitch), Wait(4000), Jump(zones), Jump(editor)]);
+}
+
+/// Seed 3001 once the smart beacon page (A16c) joined the jump list (shrunk from the sampled check by hand): Event
+/// detail goes from a POCSAG page (four rows) to an APRS message (three) and back; the page's Heard row, unchanged,
+/// wasn't drawn again and the message's text stayed in its place (DISP-31). Upstream: the same steps fail on main.
+#[test]
+fn found_event_detail_after_alert() {
+    use ferrite_sim::simcore::Event as E;
+    let detail = jump_names().position(|n| n == "C2 Event detail").expect("C2");
+    found(&[
+        Event(E::PowerSwitch), Wait(700), Carriers(0b010), Event(E::Alert), Event(E::PowerSwitch), Jump(detail), Knob(-1), Knob(1),
+        Tap(Key::Up), Tap(Key::Side(1)),
+    ]);
+}
+
+
 /// ferrite#508: an open APRS station ages past a minute between clock minutes; its "N min ago" and Message line
 /// are redrawn (DISP-31).
 #[test]

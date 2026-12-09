@@ -311,6 +311,9 @@ impl App {
         }
         lcd.fill(0, w::SBAR_H, 240, w::HINT_Y - w::SBAR_H, BG);
         self.drawn.hash[R_HINT + 1..R_PAGE].fill(0);
+        // DISP-31: the scroll cue went with the fill; kept as drawn, the next page's rows drew their part of a cue
+        // that wasn't there (the Zones list's cue beside the Zone editor's rows)
+        self.drawn.hash[R_SCROLL] = 0;
         true
     }
 

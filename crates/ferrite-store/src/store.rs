@@ -161,9 +161,13 @@ const APRS_MIC_E: usize = APRS_AMBIG + 1;
 const APRS_REPLY: usize = APRS_MIC_E + 1;
 const APRS_REPLY_TO: usize = APRS_REPLY + 1;
 const APRS_REPLY_TEXT: usize = APRS_REPLY_TO + ferrite_app::aprs::REPLY_TO_LEN;
-const APRS_RETRIES: usize = APRS_REPLY_TEXT + ferrite_app::aprs::REPLY_TEXT_LEN;
 /// APRS-13.6: message retries, 0-4 (a record without it: the default, 4).
-const APRS_PAYLOAD: usize = APRS_RETRIES + 1;
+const APRS_RETRIES: usize = APRS_REPLY_TEXT + ferrite_app::aprs::REPLY_TEXT_LEN;
+/// APRS-15.4: the frequency's top byte (70 cm's 5 kHz steps pass 16 bits; a record without it: 0, as before).
+const APRS_F_HI: usize = APRS_RETRIES + 1;
+/// APRS-24.2: SmartBeaconing's preset, then the Custom values (a record without them: Walking, its values).
+const APRS_SB: usize = APRS_F_HI + 1;
+const APRS_PAYLOAD: usize = APRS_SB + 1 + ferrite_app::aprs::SB_N;
 const APRS_COPIES: [u32; 2] = [APRS.start, APRS.start + SECTOR];
 const _: () = assert!(APRS.end - APRS.start >= 2 * SECTOR);
 /// APRS-32: the stored messages [`FlashStore::message_heard`] looks through, newest first.
@@ -416,7 +420,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         if let Some(c) = settings::latest_of(&self.f, APRS_COPIES, APRS_PAYLOAD)? {
             let mut b = [0u8; 4];
             self.f.raw_read(c.at, &mut b)?;
-            let mut cfg = AprsCfg { f5k: crate::u16_at(&b, 0), beacon: b[2], power: b[3].min(2), ..AprsCfg::DEFAULT };
+            let mut cfg = AprsCfg { f5k: crate::u16_at(&b, 0) as u32, beacon: b[2], power: b[3].min(2), ..AprsCfg::DEFAULT };
             if c.len as usize > APRS_FX25 {
                 let mut x = [0u8; 1];
                 self.f.raw_read(c.at + APRS_FX25 as u32, &mut x)?;
@@ -432,6 +436,28 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 }
             }
             if c.len as usize >= APRS_PAYLOAD {
+                // APRS-24.2: the preset, and the Custom values only when all of them check
+                let mut x = [0u8; 1 + ferrite_app::aprs::SB_N];
+                self.f.raw_read(c.at + APRS_SB as u32, &mut x)?;
+                if x[0] <= ferrite_app::aprs::SB_CUSTOM {
+                    cfg.sb_preset = x[0];
+                }
+                if AprsCfg::sb_ok(&x[1..]) {
+                    cfg.sb.copy_from_slice(&x[1..]);
+                }
+            }
+            if c.len as usize > APRS_F_HI {
+                // APRS-15.4: 70 cm's top byte; a frequency that doesn't check reads as the region's
+                let mut x = [0u8; 1];
+                self.f.raw_read(c.at + APRS_F_HI as u32, &mut x)?;
+                if x[0] != 0 && x[0] != 0xFF {
+                    cfg.f5k |= (x[0] as u32) << 16;
+                    if !ferrite_app::aprs::freq_ok(cfg.f5k * 500) {
+                        cfg.f5k = 0;
+                    }
+                }
+            }
+            if c.len as usize > APRS_RETRIES {
                 // APRS-13.6: message retries, only in range
                 let mut x = [0u8; 1];
                 self.f.raw_read(c.at + APRS_RETRIES as u32, &mut x)?;
@@ -2045,7 +2071,8 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
     async fn aprs_save(&self, q: Option<(u8, Option<Buf<67>>)>) -> Result {
         let mut p = [0xFFu8; APRS_PAYLOAD];
         let c = self.aprs.get();
-        p[..2].copy_from_slice(&c.f5k.to_le_bytes());
+        p[..2].copy_from_slice(&(c.f5k as u16).to_le_bytes());
+        p[APRS_F_HI] = (c.f5k >> 16) as u8; // APRS-15.4
         (p[2], p[3]) = (c.beacon, c.power);
         (p[APRS_MORE], p[APRS_MORE + 1], p[APRS_MORE + 2], p[APRS_MORE + 3]) = (c.path, c.digi, c.after_voice as u8 | (c.telemetry as u8) << 1 | (c.text_every & 3) << 2, c.ssid);
         p[APRS_PATH..APRS_FX25].copy_from_slice(&c.custom);
@@ -2059,6 +2086,8 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         p[APRS_REPLY_TO..APRS_REPLY_TEXT].copy_from_slice(&c.reply_to);
         p[APRS_REPLY_TEXT..APRS_RETRIES].copy_from_slice(&c.reply_text);
         p[APRS_RETRIES] = c.retries;
+        p[APRS_SB] = c.sb_preset; // APRS-24.2
+        p[APRS_SB + 1..APRS_PAYLOAD].copy_from_slice(&c.sb);
         for i in 0..ferrite_app::words::QUICK {
             let t = match q {
                 Some((k, t)) if k as usize == i => t,
@@ -2868,7 +2897,7 @@ mod tests {
         comment[..7].copy_from_slice(b"On foot");
         let mut custom = [0u8; ferrite_app::aprs::CUSTOM_LEN];
         custom[..7].copy_from_slice(b"WIDE2-2");
-        AprsCfg { f5k: 28_878, beacon: 3, power: 1, path: ferrite_app::aprs::PATH_CUSTOM, digi: 0x23, after_voice: true, custom, ssid: 9, fx25: 32, sound: 3, symbol: 4, txdelay: 45, tx_level: 2, comment, ambiguity: 3, mic_e: 5, telemetry: true, text_every: 2, reply: 0x21, reply_to: *b"VE7*\0\0\0\0\0", reply_text: reply_text(), retries: 1 }
+        AprsCfg { f5k: 28_878, beacon: 3, power: 1, path: ferrite_app::aprs::PATH_CUSTOM, digi: 0x23, after_voice: true, custom, ssid: 9, fx25: 32, sound: 3, symbol: 4, txdelay: 45, tx_level: 2, comment, ambiguity: 3, mic_e: 5, telemetry: true, text_every: 2, reply: 0x21, reply_to: *b"VE7*\0\0\0\0\0", reply_text: reply_text(), retries: 1, sb_preset: ferrite_app::aprs::SB_CUSTOM, sb: [4, 15, 60, 9, 20, 60, 25] }
     }
 
     fn reply_text() -> [u8; ferrite_app::aprs::REPLY_TEXT_LEN] {
@@ -2905,7 +2934,7 @@ mod tests {
         assert_eq!(p.len(), APRS_PAYLOAD);
         assert!(mounted_with(&p) == full, "a whole record reads back");
         let d = AprsCfg::DEFAULT;
-        for len in [APRS_MORE, APRS_PATH, APRS_FX25, APRS_SOUND, APRS_SYMBOL, APRS_COMMENT, APRS_MIC_E, APRS_REPLY, APRS_RETRIES] {
+        for len in [APRS_MORE, APRS_PATH, APRS_FX25, APRS_SOUND, APRS_SYMBOL, APRS_COMMENT, APRS_MIC_E, APRS_REPLY, APRS_RETRIES, APRS_F_HI, APRS_SB] {
             let c = mounted_with(&p[..len]);
             let pick = |kept: bool, f: &dyn Fn(&AprsCfg) -> u32| if kept { f(&full) } else { f(&d) };
             assert_eq!((c.f5k, c.beacon, c.power), (full.f5k, full.beacon, full.power), "{len}: the first settings");
@@ -2923,8 +2952,41 @@ mod tests {
             assert_eq!(c.mic_e as u32, pick(len >= APRS_REPLY, &|x| x.mic_e as u32), "{len}: Mic-E");
             let reply = if len >= APRS_RETRIES { (full.reply, full.reply_to, full.reply_text) } else { (d.reply, d.reply_to, d.reply_text) };
             assert!((c.reply, c.reply_to, c.reply_text) == reply, "{len}: auto reply (APRS-57)");
-            assert_eq!(c.retries, d.retries, "{len}: message retries (APRS-13.6): the default, 4");
+            assert_eq!(c.retries, if len > APRS_RETRIES { full.retries } else { d.retries }, "{len}: message retries (APRS-13.6)");
+            assert_eq!((c.sb_preset, c.sb), (d.sb_preset, d.sb), "{len}: smart beaconing (APRS-24.2): Walking");
         }
+    }
+
+    /// APRS-24.2: the preset and the Custom values are kept; Custom values that don't check (out of range, the slow
+    /// speed not under the fast) read as Walking's, and a preset past Custom as Walking.
+    #[test]
+    fn aprs_record_keeps_smart_beaconing() {
+        use ferrite_app::aprs::{SB_CUSTOM, SB_PRESETS};
+        let full = full_cfg();
+        let c = mounted_with(&aprs_payload(full));
+        assert_eq!((c.sb_preset, c.sb), (SB_CUSTOM, full.sb));
+        let c = mounted_with(&aprs_payload(AprsCfg { sb_preset: 2, ..full }));
+        assert_eq!((c.sb_preset, c.sb, c.smart_beacon().fast_speed), (2, full.sb, 100), "Driving, the Custom values kept");
+        let mut p = aprs_payload(full);
+        p[APRS_SB] = 4;
+        p[APRS_SB + 1] = 61; // slow speed over 60
+        let c = mounted_with(&p);
+        assert_eq!((c.sb_preset, c.sb), (0, SB_PRESETS[0]));
+        p[APRS_SB + 1] = 60; // the slow speed at the fast (60)
+        assert_eq!(mounted_with(&p).sb, SB_PRESETS[0]);
+    }
+
+    /// APRS-15.4: a 70 cm frequency (437.825, 432.500 MHz) is kept whole: its top byte after the rest; a top byte
+    /// that makes no frequency APRS takes reads as the region's.
+    #[test]
+    fn aprs_record_keeps_70cm() {
+        for f5k in [87_565, 86_500] {
+            let c = mounted_with(&aprs_payload(AprsCfg { f5k, ..full_cfg() }));
+            assert_eq!(c.f5k, f5k);
+        }
+        let mut p = aprs_payload(full_cfg());
+        p[APRS_F_HI] = 1; // 28_878 + 65_536: 472.07 MHz
+        assert_eq!(mounted_with(&p).f5k, 0);
     }
 
     /// A record whose later bytes are out of range (a damaged record, or a value a newer build added) reads each of

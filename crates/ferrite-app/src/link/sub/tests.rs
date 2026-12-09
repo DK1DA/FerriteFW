@@ -179,9 +179,9 @@ fn aprs_settings_record() {
     b[t] = 4;
     assert_eq!(pc.aprs_write(&b).0, Status::Invalid as u8, "text rate past every 8th");
     b[t] = 2;
-    // APRS-13.6 (0.9.6): message retries, the record's last byte; a record without it (0.9.5's Console) keeps them
+    // APRS-13.6 (0.9.6): message retries; a record without it (0.9.5's Console) keeps them
     let r = crate::link::APRS_RETRIES_AT;
-    assert_eq!((r, b.len()), (t + 1, r + 1));
+    assert_eq!((r, crate::link::APRS_F_HI_AT), (t + 1, r + 1));
     assert_eq!(b[r], crate::aprs::RETRIES_DEFAULT, "four by default");
     b[r] = 0; // off: sent once
     assert_eq!(pc.aprs_write(&b).0, 0);
@@ -192,6 +192,37 @@ fn aprs_settings_record() {
     assert_eq!((pc.app.aprs_cfg().text_every, pc.app.aprs_cfg().retries), (1, 0), "its text rate taken, the retries kept");
     b[r] = 5;
     assert_eq!(pc.aprs_write(&b).0, Status::Invalid as u8, "retries past 4");
+}
+
+/// LINK-43, APRS-15.4, APRS-24.2 (0.9.12): the frequency's top byte (70 cm), then SmartBeaconing's preset and
+/// Custom values, checked as 0 5 4 and 0 5 6 6 check them. A record from before them keeps the radio's values, and
+/// writing back the 16 bits it read keeps a 70 cm frequency whole.
+#[test]
+fn aprs_record_70cm_and_smart_beaconing() {
+    let mut pc = Pc::new(true);
+    let h = crate::link::APRS_F_HI_AT;
+    let mut b = pc.aprs_rec();
+    assert_eq!(b.len(), h + 2 + crate::aprs::SB_N);
+    assert_eq!((b[h], b[h + 1], &b[h + 2..]), (0, 0, &crate::aprs::SB_PRESETS[0][..]), "the region's, Walking");
+    // 437.825 MHz: 87_565 in 5 kHz steps, the top byte 1
+    let f5k = 43_782_500u32 / 500;
+    b[..2].copy_from_slice(&(f5k as u16).to_le_bytes());
+    b[h] = (f5k >> 16) as u8;
+    (b[h + 1], b[h + 2], b[h + 4]) = (crate::aprs::SB_CUSTOM, 6, 80); // Custom: slow 6 km/h, fast 80 km/h
+    assert_eq!(pc.aprs_write(&b).0, 0);
+    let c = *pc.app.aprs_cfg();
+    assert_eq!((pc.app.aprs_freq(), c.sb_preset, c.smart_beacon().slow_speed, c.smart_beacon().fast_speed), (43_782_500, 3, 6, 80));
+    assert_eq!(pc.aprs_rec(), b);
+    // a Console from before writes back what it read: the frequency is kept whole
+    assert_eq!(pc.aprs_write(&b[..h]).0, 0);
+    assert_eq!((pc.app.aprs_freq(), pc.app.aprs_cfg().sb_preset), (43_782_500, 3));
+    // refused: the slow speed not under the fast, a preset past Custom, 470 MHz
+    for (at, v) in [(h + 2, 80), (h + 1, 4), (h, 2)] {
+        let mut x = b.clone();
+        x[at] = v;
+        assert_eq!(pc.aprs_write(&x).0, Status::Invalid as u8, "byte {at} = {v}");
+        assert_eq!(pc.aprs_rec(), b, "unchanged");
+    }
 }
 
 /// LINK-44: the heard list and the messages read in answers that hold whole records, from any index.

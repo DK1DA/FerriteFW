@@ -343,9 +343,7 @@ impl View for Setup {
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let (page, ask) = (self.page, self.ask());
         let single = self.flags & SINGLE != 0;
-        if app.new_page(lcd, Mix::new().h(&page).get()) {
-            app.forget(R_SCROLL, 1); // the region page's cue: drawn again on a return
-        }
+        app.new_page(lcd, Mix::new().h(&page).get()); // the region page's cue too: drawn again on a return
         // Top bar: "Setup 2 of 8" and eight dashes, the pages so far in blue.
         if app.dirty(R_LINE, Mix::new().h(&page).h(&single).get()) {
             ferrite_ui::canvas::banded(lcd, 0, 0, 240, 19, BG, |lcd| {

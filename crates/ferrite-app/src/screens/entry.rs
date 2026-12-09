@@ -115,7 +115,7 @@ impl FreqSet {
     /// What it takes, for the entry's row.
     pub fn takes(self) -> &'static str {
         match self {
-            FreqSet::Aprs => "64-300 MHz, 5k",
+            FreqSet::Aprs => "64-300, 430-440 MHz",
             FreqSet::Pager => "136-520 MHz",
             FreqSet::RangeStart(_) | FreqSet::RangeEnd(_) => "18-1300 MHz",
         }

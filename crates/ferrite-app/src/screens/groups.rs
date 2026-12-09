@@ -216,6 +216,7 @@ pub(crate) const SUBS: [((u8, u8), &[Entry]); 23] = [
         Entry(concat!("Power|Low|", txtc!("Beacon and message power."))),
         Entry(concat!("Telemetry|Off|", txtc!("Battery, temperature, power in the comment."))),
         Entry(concat!("Text rate|All|", txtc!("How often timed beacons carry your beacon text."))),
+        Entry(concat!("Smart beacon|Walking|", txtc!("Walking, cycling, driving, or your own speeds, rates and turns. OK opens it."))),
     ]),
     ((5, 7), &[
         Entry(concat!("Digipeat|Off|", txtc!("Relay others' packets."))),
@@ -513,7 +514,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 110 + cfg!(feature = "bench") as usize] = [
+static SETTINGS: [Setting; 111 + cfg!(feature = "bench") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -553,6 +554,7 @@ static SETTINGS: [Setting; 110 + cfg!(feature = "bench") as usize] = [
     field!([5, 6, 3], special),
     field!([5, 6, 4], special), // APRS-54: telemetry
     field!([5, 6, 5], special), // APRS-50.1: the beacon text's rate
+    field!([5, 6, 6], special), // APRS-24.2: smart beaconing's preset; its values on its page
     field!([5, 7, 1], special),
     field!([5, 7, 2], special),
     field!([5, 7, 3], special),
@@ -905,6 +907,11 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             pick(b, &crate::aprs::TEXT_EVERY, app.aprs_cfg().text_every);
             app.aprs_cfg().text_every != 0
         }
+        // APRS-24.2: the preset; its values are on its page
+        [5, 6, 6] => {
+            pick(b, &crate::aprs::SB_NAMES, app.aprs_cfg().sb_preset);
+            app.aprs_cfg().sb_preset != 0
+        }
         // The group rows show their setting too (APRS-26).
         [5, 9, 1] => {
             b.set(app.aprs_cfg().path_name());
@@ -1152,6 +1159,7 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
         [5, 6, 2] => app.edit_aprs(d, |c, _| c.after_voice = !c.after_voice),
         [5, 6, 4] => app.edit_aprs(d, |c, _| c.telemetry = !c.telemetry),
         [5, 6, 5] => app.edit_aprs(d, |c, d| c.text_every = cycle(c.text_every, d, 4)),
+        [5, 6, 6] => app.edit_aprs(d, |c, d| c.sb_preset = cycle(c.sb_preset, d, crate::aprs::SB_NAMES.len())), // APRS-24.2
         [5, 9, 1] => app.edit_aprs(d, |c, d| c.path = c.path_step(d)),
         [5, 7, 1] => app.edit_aprs(d, |c, _| c.digi ^= crate::aprs::DIGI_ON),
         [5, 7, 2] => app.edit_aprs(d, |c, _| c.digi ^= crate::aprs::DIGI_MYCALL),
@@ -1254,6 +1262,7 @@ pub(crate) fn reset(app: &mut App, p: &[u8]) {
         [5, 6, 2] => app.edit_aprs(0, |c, _| c.after_voice = false),
         [5, 6, 4] => app.edit_aprs(0, |c, _| c.telemetry = false),
         [5, 6, 5] => app.edit_aprs(0, |c, _| c.text_every = 0),
+        [5, 6, 6] => app.edit_aprs(0, |c, _| c.sb_preset = 0), // APRS-24.2: Walking; the Custom values kept
         [5, 9, 1] => app.edit_aprs(0, |c, _| c.path = crate::aprs::PATH_DEFAULT),
         [5, 7, 1] => app.edit_aprs(0, |c, _| c.digi &= !crate::aprs::DIGI_ON),
         [5, 7, 2] => app.edit_aprs(0, |c, _| c.digi &= !crate::aprs::DIGI_MYCALL),
