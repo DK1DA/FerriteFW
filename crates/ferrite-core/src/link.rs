@@ -447,11 +447,15 @@ pub mod state {
     pub const PART_RADIO: u8 = 1;
     pub const PART_SLOT: u8 = 2;
     pub const PART_ALL: u8 = 0x0F;
-    /// The radio's flags: transmitting, Dry TX on (MENU 0 8 8 5), the keys locked, the battery low.
+    /// The radio's flags: transmitting, Dry TX on (MENU 0 8 8 5), the keys locked, the battery low; then (LINK-67.2,
+    /// 0.9.12) what holds slot C when it isn't APRS mode or Tracker: Pager (DEC-20) or KISS (KISS-10). Slot C's
+    /// [`APRS`] flag says it is held at all.
     pub const TX: u8 = 1;
     pub const DRY: u8 = 2;
     pub const LOCKED: u8 = 4;
     pub const BATTERY_LOW: u8 = 8;
+    pub const C_PAGER: u8 = 16;
+    pub const C_KISS: u8 = 32;
     /// A slot's flags.
     pub const ON_CHANNEL: u8 = 1;
     pub const SCANNING: u8 = 2;
