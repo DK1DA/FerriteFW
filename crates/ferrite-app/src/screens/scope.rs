@@ -4,7 +4,9 @@
 //! type it, OK tunes the active slot to the marker, MENU opens the scope options (MENU 0 3 1).
 //!
 //! Bars are redrawn 40 px at a time when their levels change (SCOPE-7). The waterfall keeps no history in
-//! RAM (SCOPE-6): each sweep paints one row into a 12-row band that wraps, a dark line marking the newest.
+//! RAM (SCOPE-6): each sweep paints one row into a band that wraps, a dark line marking the newest. With the
+//! waterfall on, the graph is drawn shorter ([`Layout`]) to give the waterfall 26 rows; the bar and trigger
+//! heights are still counted on the full graph ([`bar_h`], [`line_h`]), so the trigger doesn't move.
 //! (The ST7789 hardware scroll is the radio's later refinement.)
 
 use super::activity::Mode;
@@ -35,11 +37,48 @@ const H: i32 = BASE - TOP;
 const PX_PER_DB: i32 = 2;
 /// Bars redraw in six 40 px groups (SCOPE-7).
 const GROUPS: usize = 6;
-/// Waterfall rows, the marker box, the info line.
-const WF_Y: i32 = 184;
-const WF_ROWS: i32 = 12;
+/// The marker box, the info line.
 const BOX_Y: i32 = 224;
 const INFO_Y: i32 = 272;
+/// Each waterfall row's height.
+const WF_ROW_H: i32 = 3;
+/// With the waterfall on: the graph's base and the waterfall's top. The graph keeps 72 px (36 dB at full scale),
+/// the waterfall gets 26 rows of 3 px, down to just above the marker box.
+const WF_BASE: i32 = 122;
+const WF_Y: i32 = WF_BASE + 22;
+
+/// Where the graph and the waterfall sit: the graph full height without the waterfall, shorter with it.
+#[derive(Clone, Copy)]
+struct Layout {
+    /// The graph's base (the bars stand on it) and its drawn height.
+    base: i32,
+    h: i32,
+    /// The waterfall's top and rows (0 none).
+    wf_y: i32,
+    wf_rows: i32,
+}
+
+impl Layout {
+    fn of(wf: bool) -> Layout {
+        if wf {
+            Layout { base: WF_BASE, h: WF_BASE - TOP, wf_y: WF_Y, wf_rows: (BOX_Y - 2 - WF_Y) / WF_ROW_H }
+        } else {
+            Layout { base: BASE, h: H, wf_y: 0, wf_rows: 0 }
+        }
+    }
+
+    /// A height counted on the full graph ([`bar_h`], [`line_h`]) as drawn.
+    fn px(self, h: i32) -> i32 {
+        if h <= 0 { 0 } else { (h * self.h / H).max(1) }
+    }
+}
+
+/// The waterfall's rows (y0..y1) while it is on: history a fresh repaint can't have (DISP-31, SCOPE-6.2).
+pub(crate) fn history_rows(app: &App) -> Option<(i32, i32)> {
+    let l = Layout::of(app.set.scope_wf);
+    (l.wf_rows > 0).then_some((l.wf_y, l.wf_y + l.wf_rows * WF_ROW_H))
+}
+
 /// A trigger listen that hears nothing within this gives up and sweeps again (SCOPE-10).
 const TRIGGER_WAIT_MS: u32 = 2000;
 
@@ -319,8 +358,15 @@ impl View for Scope {
         let bw = (240 / n as i32).max(1);
         let (floor, pk) = floor_peak(&bars[..n]);
         let line = app.set.scope_line;
+        let wf = app.set.scope_wf;
+        let lay = Layout::of(wf);
+        let base = lay.base;
+        // The waterfall turned on or off moves the graph: everything between the header and the box is redrawn.
+        if app.dirty(9, Mix::new().h(&wf).get()) {
+            lcd.fill(0, 41, 240, BOX_Y - 41, BG);
+        }
         // Header: band, centre; the MHz labels under the graph (SCOPE-2).
-        if app.dirty(1, Mix::new().h(&centre).h(&n).h(&step).get()) {
+        if app.dirty(1, Mix::new().h(&centre).h(&n).h(&step).h(&wf).get()) {
             w::field(lcd, 8, 80, 21, 39, 34, band_name(centre).as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Left) });
             let fq = w::freq3(centre);
             let fw = text4_width(fq.as_bytes(), &UI_12B);
@@ -329,11 +375,11 @@ impl View for Scope {
             lcd.fill(0, 40, 240, 1, LINE);
             let lo = w::freq3(bar_freq(centre, step, n, 0));
             let hi = w::freq3(bar_freq(centre, step, n, n as i32 - 1));
-            lcd.fill(0, BASE, 240, 1, LINE);
+            lcd.fill(0, base, 240, 1, LINE);
             // Inside the 8 px side margins (DISP-2).
-            w::field(lcd, 8, 74, BASE + 2, BASE + 18, BASE + 14, lo.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Left) });
-            w::field(lcd, 82, 76, BASE + 2, BASE + 18, BASE + 14, fq.as_bytes(), const { &w::st(&UI_12, BLUE, BG, Align::Center) });
-            w::field(lcd, 158, 74, BASE + 2, BASE + 18, BASE + 14, hi.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Right) });
+            w::field(lcd, 8, 74, base + 2, base + 18, base + 14, lo.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Left) });
+            w::field(lcd, 82, 76, base + 2, base + 18, base + 14, fq.as_bytes(), const { &w::st(&UI_12, BLUE, BG, Align::Center) });
+            w::field(lcd, 158, 74, base + 2, base + 18, base + 14, hi.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Right) });
         }
         // Bars, 40 px at a time (SCOPE-7): blank bars grey, the centre line blue, the marker amber, the bar being
         // listened to green, bars over the trigger red (SCOPE-8), the trigger line dashed red.
@@ -344,6 +390,7 @@ impl View for Scope {
         };
         let per = (40 / bw) as usize;
         let lh = line_h(line);
+        let (gh, lpx) = (lay.h, lay.px(lh));
         for g in 0..GROUPS {
             let (a, b) = (g * per, ((g + 1) * per).min(n));
             if a >= n {
@@ -357,21 +404,21 @@ impl View for Scope {
             let r = &bars[a..b];
             let has_m = (a..b).contains(&m).then_some(m);
             let has_l = heard.filter(|&i| (a as i32..b as i32).contains(&i));
-            if !app.dirty(2 + g, Mix::new().h(&r).h(&floor).h(&line).h(&has_m).h(&has_l).h(&n).get()) {
+            if !app.dirty(2 + g, Mix::new().h(&r).h(&floor).h(&line).h(&has_m).h(&has_l).h(&n).h(&wf).get()) {
                 continue;
             }
             let x0 = g as i32 * 40;
             // The group drawn off-screen and sent once (DISP-25): blanking it before the bars flickered on the radio.
-            ferrite_ui::canvas::banded(lcd, x0, TOP - 8, 40, H + 8, BG, |lcd| {
+            ferrite_ui::canvas::banded(lcd, x0, TOP - 8, 40, gh + 8, BG, |lcd| {
                 for (k, &v) in r.iter().enumerate() {
                     let i = a + k;
                     let bx = x0 + k as i32 * bw;
                     if v == 0 {
-                        lcd.fill(bx, TOP, bw, H, SURFACE); // SCOPE-5: the other chip or relay state
+                        lcd.fill(bx, TOP, bw, gh, SURFACE); // SCOPE-5: the other chip or relay state
                         continue;
                     }
                     if i == n / 2 {
-                        lcd.fill(bx + bw / 2, TOP, 1, H, BLUE);
+                        lcd.fill(bx + bw / 2, TOP, 1, gh, BLUE);
                     }
                     let h = bar_h(v, floor);
                     let c = if i == m {
@@ -383,7 +430,8 @@ impl View for Scope {
                     } else {
                         rgb565(0x4D, 0x80, 0xC0)
                     };
-                    lcd.fill(bx, BASE - h, if bw >= 4 { bw - 1 } else { bw }, h, c);
+                    let hp = lay.px(h);
+                    lcd.fill(bx, base - hp, if bw >= 4 { bw - 1 } else { bw }, hp, c);
                 }
                 if let Some(i) = has_m {
                     let cx = x0 + (i - a) as i32 * bw + bw / 2;
@@ -392,26 +440,22 @@ impl View for Scope {
                 if lh > 0 {
                     let mut x = x0;
                     while x < x0 + 40 {
-                        lcd.fill(x, BASE - lh, 3, 1, RED);
+                        lcd.fill(x, base - lpx, 3, 1, RED);
                         x += 5;
                     }
                 }
             });
         }
-        // Waterfall (0 3 1 5): one row per sweep, wrapping; the next row's place shows dark.
-        let wf = app.set.scope_wf;
-        if app.dirty(10, Mix::new().h(&wf).h(&wf.then_some(sweeps)).get()) {
-            if wf {
-                let row = (sweeps as i32) % WF_ROWS;
-                let y = WF_Y + row * 3;
-                for (i, &v) in bars[..n].iter().enumerate() {
-                    lcd.fill(i as i32 * bw, y, bw, 3, heat(v));
-                }
-                let ny = WF_Y + ((row + 1) % WF_ROWS) * 3;
-                lcd.fill(0, ny, 240, 3, BG);
-            } else {
-                lcd.fill(0, WF_Y, 240, WF_ROWS * 3, BG);
+        // Waterfall (0 3 1 5): one row per sweep, wrapping; the next row's place shows dark. Off, its band is
+        // the graph's (cleared above when it was turned off).
+        if wf && app.dirty(10, Mix::new().h(&sweeps).get()) {
+            let row = (sweeps as i32) % lay.wf_rows;
+            let y = lay.wf_y + row * WF_ROW_H;
+            for (i, &v) in bars[..n].iter().enumerate() {
+                lcd.fill(i as i32 * bw, y, bw, WF_ROW_H, heat(v));
             }
+            let ny = lay.wf_y + ((row + 1) % lay.wf_rows) * WF_ROW_H;
+            lcd.fill(0, ny, 240, WF_ROW_H, BG);
         }
         // The marker box: the marker (or what is being listened to) and its level; the strongest under it.
         let (label, lab_c, f, lv) = match self.listen {
@@ -516,9 +560,19 @@ pub fn strip(app: &mut App, lcd: &mut impl Panel, region: usize, y: i32, h: i32,
     }
     let Some(clear) = app.dirty_shape(region, Mix::new().h(&bars).h(&centre).get(), true) else { return };
     if clear {
-        lcd.fill(0, y, 240, h + 18, BG);
-        lcd.fill(X0, y + h, 224, 1, LINE);
+        // Off-screen, sent once: blanked on the panel first, the axis flickered as the strip came back after
+        // being off (DISP-25, MODE-5.2).
+        ferrite_ui::canvas::banded(lcd, 0, y, 240, h + 18, BG, |b| {
+            b.fill(X0, y + h, 224, 1, LINE);
+            strip_body(b, y, h, centre, step, bars);
+        });
+    } else {
+        strip_body(lcd, y, h, centre, step, bars);
     }
+}
+
+/// The strip's bars and labels (as [`strip`] draws them, on the panel or off-screen).
+fn strip_body(lcd: &mut impl Panel, y: i32, h: i32, centre: Freq10, step: u16, bars: &[u8]) {
     for (i, &v) in bars.iter().enumerate() {
         let bx = X0 + i as i32 * 4;
         let bh = parts::level_h(v, h).max(2);
@@ -546,14 +600,17 @@ pub fn strip_off(app: &mut App, lcd: &mut impl Panel, region: usize, y: i32, h: 
     if app.dirty_shape(region, Mix::new().h(&y).h(&h).h(&note).get(), false).is_none() {
         return;
     }
-    lcd.fill(0, y, 240, h + 18, BG);
-    lcd.fill(X0, y, 224, 1, LINE);
-    lcd.fill(X0, y + h, 224, 1, LINE);
-    lcd.fill(X0, y + 1, 1, h - 1, LINE);
-    lcd.fill(X0 + 223, y + 1, 1, h - 1, LINE);
-    if !note.is_empty() {
-        w::field(lcd, X0 + 1, 222, y + 1, y + h, y + h / 2 + 6, note, const { &w::st(&UI_12, SUB, BG, Align::Center) });
-    }
+    // Off-screen, sent once: a blank before the frame and the note showed as flicker (DISP-25), seen once a scan
+    // turned the strip off under live updates (MODE-5.2).
+    ferrite_ui::canvas::banded(lcd, 0, y, 240, h + 18, BG, |b| {
+        b.fill(X0, y, 224, 1, LINE);
+        b.fill(X0, y + h, 224, 1, LINE);
+        b.fill(X0, y + 1, 1, h - 1, LINE);
+        b.fill(X0 + 223, y + 1, 1, h - 1, LINE);
+        if !note.is_empty() {
+            w::field(b, X0 + 1, 222, y + 1, y + h, y + h / 2 + 6, note, const { &w::st(&UI_12, SUB, BG, Align::Center) });
+        }
+    });
 }
 
 #[cfg(test)]

@@ -757,16 +757,16 @@ impl Sim {
         let mut bk = self.bk(n, Writer::Of(Use::Tx));
         match t {
             Tone::Burst => {
-                chip::keyed_tone(&mut bk, Some(1750), None, true, false);
+                chip::keyed_tone(&mut bk, Some(1750), None, true);
             }
             Tone::Dtmf => {
-                chip::keyed_tone(&mut bk, None, Some('5'), true, false);
+                chip::keyed_tone(&mut bk, None, Some('5'), true);
             }
             Tone::Mic => {
-                chip::keyed_tone(&mut bk, None, None, true, false);
+                chip::keyed_tone(&mut bk, None, None, true);
             }
             Tone::EndTone => {
-                chip::tones_begin(&mut bk, false);
+                chip::tones_begin(&mut bk);
                 bk.tone_tx(1000);
                 bk.tone_tx(0);
                 bk.tone_tx(1300);
@@ -1228,7 +1228,7 @@ pub fn event(b: u8, arg: u8) -> Ev {
         9..=11 => Ev::Tune { chip, slot: if arg & 6 == 6 { None } else { Some(slot) }, wx: arg & 8 != 0, kind: arg >> 4 },
         12 => Ev::Dtmf(arg & 1 != 0),
         13 => Ev::Same(arg & 1 != 0),
-        14 => Ev::Pager([0, 1200, 2400, 0][(arg & 3) as usize]),
+        14 => Ev::Pager([0, 1200, 2400, 512][(arg & 3) as usize]),
         15 => Ev::Aprs(arg & 2 != 0),
         16 | 17 => Ev::KeyUp([Key::Ptt, Key::Beacon, Key::Crossband, Key::Satellite][(arg >> 1 & 3) as usize], chip),
         18 => Ev::Tone([Tone::Burst, Tone::Dtmf, Tone::Mic, Tone::EndTone, Tone::SynthFsk, Tone::FskFrame][(arg as usize >> 1) % 6]),
@@ -1345,7 +1345,7 @@ impl Hw for SimHw<'_> {
     async fn end_tone(&mut self) {
         if let Some(n) = self.tx {
             let mut bk = self.bk(n);
-            chip::tones_begin(&mut bk, false);
+            chip::tones_begin(&mut bk);
             bk.tone_tx(1000);
             bk.tone_tx(1300);
             chip::tones_end(&mut bk);

@@ -875,10 +875,11 @@ def tone_word(t):
 # transmits like any band since Oct 21, 2026 (TX-9, TX-10: as stock).
 TX_HF = [(18.068, 18.168), (21.0, 21.45), (24.89, 24.99), (28.0, 29.7)]
 TX_BANDS = {"US": [(144, 148), (222, 225), (420, 450)], "CA": [(144, 148), (219, 225), (430, 450)],
-            "AU": [(144, 148), (420, 450)], "NZ": [(144, 148), (430, 440)], "ITU": [(144, 146), (430, 440)]}
+            "AU": [(144, 148), (420, 450)], "NZ": [(144, 148), (430, 440)], "ITU": [(144, 146), (430, 440)],
+            "CN": [(144, 148), (430, 440)], "LA": [(144, 148), (220, 225), (430, 440)]}
 REGIONS = {0: ("no region set", "ITU"), 1: ("the US", "US"), 2: ("Canada", "CA"), 3: ("the UK", "ITU"),
            4: ("Europe", "ITU"), 5: ("Australia", "AU"), 6: ("New Zealand", "NZ"), 7: ("Japan", "ITU"),
-           8: ("this region", "ITU")}
+           8: ("this region", "ITU"), 9: ("China", "CN"), 10: ("Latin America", "LA"), 11: ("the Philippines", "ITU")}
 
 
 def region_of(byte):
@@ -897,7 +898,8 @@ def tx_expect(mhz, region_byte):
     if mhz10(406.0) - m <= f <= mhz10(406.1) + m or abs(f - mhz10(243.0)) <= m or abs(f - mhz10(121.5)) <= m:
         return "emergency"
     plan = region_of(region_byte)[1]
-    six = (50, 54) if plan in ("US", "CA", "AU", "NZ") or region_byte == 7 else (50, 52)  # 6 m: 50-54 in Japan too
+    # 6 m: 50-54 in Japan and the Philippines too
+    six = (50, 54) if plan in ("US", "CA", "AU", "NZ", "CN", "LA") or region_byte in (7, 11) else (50, 52)
     if not any(r(lo, hi) for lo, hi in TX_BANDS[plan] + TX_HF + [six]):
         return "band plan"
     return None

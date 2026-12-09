@@ -67,19 +67,30 @@ impl<const N: usize> Text<N> {
 }
 
 /// Regions (0 9 4).
-pub const REGION_LIST: [&str; 8] =
-    ["United States", "Canada", "United Kingdom", "Europe", "Australia", "New Zealand", "Japan", "Other"];
+pub const REGION_LIST: [&str; 11] = [
+    "United States",
+    "Canada",
+    "United Kingdom",
+    "Europe",
+    "Australia",
+    "New Zealand",
+    "Japan",
+    "Other",
+    "China",
+    "Latin America",
+    "Philippines",
+];
 
 /// The regions as the lists show them: Canada first, then by name, Other last (Alex, Nov 9, 2026). Each entry is
 /// the stored value (1 + its index in [`REGION_LIST`]), so the order changes nothing saved.
-pub const REGION_ORDER: [u8; 8] = [2, 5, 4, 7, 6, 3, 1, 8];
+pub const REGION_ORDER: [u8; 11] = [2, 5, 9, 4, 7, 10, 6, 11, 3, 1, 8];
 
 /// The stored region shown at `row` of the lists ([`REGION_ORDER`]).
 pub fn region_at(row: u8) -> u8 {
     REGION_ORDER[row as usize % REGION_ORDER.len()]
 }
 
-/// The list row of a stored region (1-8); 0 for one not set.
+/// The list row of a stored region (1-11); 0 for one not set.
 pub fn region_row(region: u8) -> u8 {
     REGION_ORDER.iter().position(|&r| r == region).unwrap_or(0) as u8
 }
@@ -104,7 +115,7 @@ pub const LAYOUTS: [&str; 3] = ["Watch", "Single + scope", "Watch + activity"];
 pub const THEMES: [&str; 5] = ["Dark", "Daylight", "Night red", "Cyberpunk", "Colour"];
 const _: () = assert!(THEMES.len() as u8 == ferrite_ui::theme::COLOR + 1);
 /// 0 7 1 2's choices (DISP-18.2): the Colour theme's colours, in [`ferrite_ui::theme::COLORS`]' order.
-pub const COLORS: [&str; 9] = ["Phosphor", "Amber", "Aurora", "Ice", "Plasma", "Neon", "Xenon", "Sodium", "Radium"];
+pub const COLORS: [&str; 10] = ["Phosphor", "Amber", "Aurora", "Ice", "Plasma", "Neon", "Xenon", "Sodium", "Radium", "Ultraviolet"];
 const _: () = assert!(COLORS.len() == ferrite_ui::theme::COLORS.len());
 pub const PIN_MODES: [&str; 3] = ["Off", "At power on", "Power on + unlock"];
 pub const ON_OFF: [&str; 2] = ["Off", "On"];
@@ -112,6 +123,8 @@ pub const ON_OFF: [&str; 2] = ["Off", "On"];
 pub const POWER_ON: [&str; 3] = ["Off", "Callsign", "Text"];
 /// Boot screen (0 7 3 3).
 pub const BOOT_SCREENS: [&str; 2] = ["Logo", "Owner card"];
+/// 0 7 3 4 (VFO-18.3): how the airband's 8.33 kHz channels show: by ICAO channel name, or by frequency.
+pub const AIR_833: [&str; 2] = ["ICAO name", "Frequency"];
 /// The cable port (0 9 2 3, TERM-2): auto picks from the first bytes; the others force one.
 pub const CABLE_PORTS: [&str; 3] = ["Auto", "Link", "Terminal"]; // KISS on the cable is 0 5 8 alone (decision 386)
 /// 0 5 8's values (KISS-6): which port is the KISS TNC.
@@ -119,7 +132,7 @@ pub const KISS_PORTS: [&str; 3] = ["Off", "Cable", "Bluetooth"];
 /// 0 5 3's values (APRS-29.2): what slot C does for APRS. Off, Tracker (beacons only), On (APRS mode), KISS (a TNC
 /// for an app, on 0 5 8's port).
 /// 0 4 2 5 (DEC-23): the speeds the chip's modem receives.
-pub const PAGER_SPEEDS: [&str; 2] = ["1200", "2400"];
+pub const PAGER_SPEEDS: [&str; 3] = ["1200", "2400", "512"];
 pub const APRS_MODES: [&str; 5] = ["Off", "Tracker", "On", "KISS", "Pager"];
 /// DEC-20: 0 5 3's values as Pager's toast names what it turned off.
 pub const APRS_WAS: [&str; 5] = ["", "Tracker", "APRS", "KISS", ""];
@@ -141,7 +154,9 @@ pub struct Settings {
     /// 0 8 6 1, capitals (SETUP-12).
     pub callsign: Text<10>,
     /// The owner card (SETUP-11): name, phone, e-mail. Entered on the radio only in setup page 4, then edited
-    /// in the web app only; shown at boot when [`Settings::boot_card`] is on.
+    /// in the web app only; shown at boot when [`Settings::boot_card`] is on. The e-mail goes on in
+    /// [`Settings::email_more`]: read and change the lines with [`Settings::owner_line`] and
+    /// [`Settings::set_owner_line`].
     pub owner: [Text<20>; 3],
     /// 0 7 3 3: the boot screen is the owner card (BOOT_SCREENS[1]), not the logo.
     pub boot_card: bool,
@@ -185,7 +200,7 @@ pub struct Settings {
     pub pocsag_on: bool,
     pub pocsag_freq: Freq10,
     pub pocsag_cap: u32,
-    /// 0 4 2 5 (DEC-23): the pager speed, an index into [`PAGER_SPEEDS`] (1200, DAPNET's, or 2400).
+    /// 0 4 2 5 (DEC-23): the pager speed, an index into [`PAGER_SPEEDS`] (1200, DAPNET's, 2400 or 512).
     pub pocsag_fast: u8,
     /// 0 4 4 (DEC-7): a toast for each decoder hit (pages and the other decoders); off, they only go to the
     /// event log and the inbox count.
@@ -384,6 +399,13 @@ pub struct Settings {
     /// 0 7 1 2 (DISP-18.2): the Colour theme's colour, an index into [`COLORS`]. Stored at the record's end: an
     /// older record reads 0, Terminal.
     pub theme_color: u8,
+    /// 0 7 3 4 (VFO-18.3): on the airband with the 8.33 kHz step, show and type the frequency itself (118.008 33)
+    /// instead of the ICAO channel name (118.010, VFO-18.2). Stored at the record's end: an older record reads
+    /// false, the names.
+    pub air_freq: bool,
+    /// SETUP-11 (ferrite#378): the e-mail's characters 21 to 40, used only while `owner[2]` is full. Stored at the
+    /// record's end, so an older record's card loads unchanged (this reads empty).
+    pub email_more: Text<20>,
     /// 0 7 5 7 (TONE-21): talk permit on (# in its editor); the sequence is kept while it is off.
     pub permit_on: bool,
     /// 0 7 5 7 (TONE-21): the talk permit sequence, step by step: pitch (Hz; 0 a silence) and length (ms; 0 ends it).
@@ -391,6 +413,9 @@ pub struct Settings {
     pub permit_hz: [u16; ferrite_core::permit::SLOTS],
     pub permit_ms: [u16; ferrite_core::permit::SLOTS],
 }
+
+/// SETUP-11 (ferrite#378): the owner card's lines' most characters (bytes): name, phone, e-mail.
+pub const OWNER_MAX: [usize; 3] = [20, 20, 40];
 
 /// 0 7 9's choices, seconds (0 never; MENU-28) and names. 30 s by default.
 pub const MENU_TIMEOUTS_S: [u8; 6] = [0, 10, 20, 30, 45, 60];
@@ -586,7 +611,7 @@ impl Settings {
         scope_dwell: 100, // 10 ms a point, stock's (V0.27 0x08023808: one 10 ms tick between tune and RSSI)
         scope_trig: 0,
         scope_line: 0,
-        scope_wf: false,
+        scope_wf: true,
         scope_mode: 0,
         term_colour: false,
         aprs_mode: false,
@@ -644,6 +669,8 @@ impl Settings {
         kiss_via: 2,
         resume_tool: 0,
         theme_color: 0,
+        air_freq: false,
+        email_more: Text::EMPTY,
         permit_on: false,
         permit_hz: [1200, 0, 1800, 0, 0, 0],
         permit_ms: [60, 20, 80, 0, 0, 0],
@@ -768,7 +795,7 @@ impl Settings {
     /// The region's name, or "Not set".
     pub fn region_name(&self) -> &'static str {
         match self.region {
-            1..=8 => REGION_LIST[self.region as usize - 1],
+            1..=11 => REGION_LIST[self.region as usize - 1],
             _ => "Not set",
         }
     }
@@ -826,7 +853,40 @@ impl Settings {
     pub fn boot_owner(&self) -> Option<Owner<'_>> {
         let [name, phone, email] = &self.owner;
         let any = !self.callsign.is_empty() || self.owner.iter().any(|t| !t.is_empty());
-        (self.boot_card && any).then(|| Owner { name: name.as_bytes(), phone: phone.as_bytes(), email: email.as_bytes() })
+        (self.boot_card && any).then(|| Owner {
+            name: name.as_bytes(),
+            phone: phone.as_bytes(),
+            email: email.as_bytes(),
+            email_more: self.email_more_bytes(),
+        })
+    }
+
+    /// The e-mail's part past `owner[2]`: empty unless that is full.
+    fn email_more_bytes(&self) -> &[u8] {
+        if self.owner[2].len() == OWNER_MAX[0] { self.email_more.as_bytes() } else { b"" }
+    }
+
+    /// Owner card line `i` (0 name, 1 phone, 2 e-mail) whole (SETUP-11).
+    pub fn owner_line(&self, i: usize) -> Text<40> {
+        let i = i % 3;
+        let mut t = Text::EMPTY;
+        let head = self.owner[i].as_bytes();
+        t.0[..head.len()].copy_from_slice(head);
+        if i == 2 {
+            let more = self.email_more_bytes();
+            t.0[head.len()..head.len() + more.len()].copy_from_slice(more);
+        }
+        t
+    }
+
+    /// Owner card line `i` set to `v`, cut at [`OWNER_MAX`]; the e-mail past 20 characters goes in
+    /// [`Settings::email_more`] (SETUP-11, ferrite#378).
+    pub fn set_owner_line(&mut self, i: usize, v: &[u8]) {
+        let i = i % 3;
+        self.owner[i].set(v);
+        if i == 2 {
+            self.email_more.set(v.get(OWNER_MAX[0]..).unwrap_or(b""));
+        }
     }
 
     /// SAME alerts are on: the setting, in a region that has them.

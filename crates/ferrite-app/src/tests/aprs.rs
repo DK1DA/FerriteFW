@@ -87,7 +87,7 @@ fn aprs_mode_takes_slot_c() {
     assert!(c.contains(&RadioCmd::SlotParam { slot: 2, param: Param::Mode, value: 0 }), "FM");
     assert_eq!(a.app.slot(APRS_SLOT).freq(), own, "C's own VFO is kept aside");
     // The region's frequency, and 0 5 4 over it.
-    for (r, f) in [(Region::Uk, 14_480_000), (Region::Australia, 14_517_500), (Region::NewZealand, 14_457_500), (Region::Japan, 14_464_000)] {
+    for (r, f) in [(Region::Uk, 14_480_000), (Region::Australia, 14_517_500), (Region::NewZealand, 14_457_500), (Region::Japan, 14_464_000), (Region::LatinAmerica, 14_439_000), (Region::Philippines, 14_439_000)] {
         a.app.set.set_region(Some(r));
         assert_eq!(a.app.aprs_freq(), f);
     }
@@ -314,7 +314,7 @@ fn beacon_modes_in_order() {
 }
 
 fn fix(lat: i32, speed_kmh: u16, heading: u16) -> Option<Fix> {
-    Some(Fix { pos: Pos { lat, lon: -794_000_000 }, three_d: true, alt_m: 0, speed_kmh, heading, hdop_x10: 9, used: 8, age_s: 1, utc_s: 0, phone: false })
+    Some(Fix { pos: Pos { lat, lon: -794_000_000 }, three_d: true, alt_m: 0, speed_kmh, heading, hdop_x10: 9, used: 8, age_s: 1, utc_s: 0, phone: false, phone_send: false })
 }
 
 /// APRS-24: smart beacons on the one curve (decision 271): parked 30 min, a walk every 500 m, 10 km/h on 3 min.

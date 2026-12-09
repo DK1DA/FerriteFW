@@ -317,6 +317,12 @@ pub struct App {
     inbox: u8,
     /// DEC-22, INBOX-3.1: unread pages, which count in the mail badge beside the messages ([`App::badge`]).
     pub(crate) pages_unread: u8,
+    /// CHAN-11.1: the channel last used in each of the most recent zones, newest first: (zone, place, channel
+    /// number), the number u16::MAX for none ([`screens::home::ZONE_LAST`]).
+    pub(crate) zone_last: [(crate::chan::ZoneId, u16, u16); screens::home::ZONE_LAST],
+    /// INBOX-6.2: the inbox's pages (DEC-22) counted at a data version: (version, pages, unread pages), so a
+    /// frame or a key looks through the log once per change, not once per row.
+    pub(crate) msg_pages: (u32, u16, u16),
     /// DEC-20.1: the pages heard since power-on and the newest one's capcode and time (ms), for C's pager card
     /// (RAM: the small card is drawn every frame and never reads the store, PWR-26.13).
     pub(crate) pages_boot: u16,
@@ -485,6 +491,8 @@ pub struct App {
     /// The zones page's Nearby row (CHAN-29): the nearest positioned channel, found again only when the fix moved
     /// about 100 m or the channels changed. 12 bytes.
     pub(crate) near: screens::zones::NearCache,
+    /// The active channel's place on home (HOME-19), found again only when the fix, the channel or a record changed.
+    pub(crate) place: screens::home::PlaceCache,
     /// The S-meter's held peak ([`screens::home::MeterPeak`]).
     meter_peak: screens::home::MeterPeak,
     /// The Nearby view's rows (CHAN-15).
@@ -538,6 +546,8 @@ impl App {
             group_rows: [0; screens::groups::MEMO_BYTES],
             inbox: 0,
             pages_unread: 0,
+            zone_last: [(0, 0, u16::MAX); screens::home::ZONE_LAST],
+            msg_pages: (u32::MAX, 0, 0),
             pages_boot: 0,
             last_page: (0, 0),
             last_page_name: Buf::new(),
@@ -617,6 +627,7 @@ impl App {
             contact_call: Buf::new(),
             back: [None; BACK_DEPTH],
             near: screens::zones::NearCache::NONE,
+            place: screens::home::PlaceCache::NONE,
             meter_peak: screens::home::MeterPeak::NONE,
             near_list: screens::zones::NearList::NONE,
             view_count: (0, 0),
@@ -974,6 +985,11 @@ impl App {
         match self.zat(store, zone, pos) {
             Some(c) if c.hf_mode_only() => screens::hf::recall(self, &c), // CHAN-26: HF mode's, not a slot's
             Some(c) => {
+                // CHAN-11.1: a slot moved to another zone leaves its channel there remembered
+                let old = self.slots[slot as usize % SLOTS];
+                if let Some(o) = old.ch.filter(|_| old.zone != zone) {
+                    self.remember_zone(old.zone, old.pos, o.num);
+                }
                 let s = &mut self.slots[slot as usize % SLOTS];
                 (s.zone, s.pos, s.ch, s.vfo_mode) = (zone, pos, Some(c), false);
                 self.send_slot(slot);
@@ -1940,7 +1956,7 @@ impl App {
         use ferrite_core::msg::SiOpts;
         use ferrite_core::txplan::Region;
         let r = self.set.region();
-        let americas = matches!(r, Some(Region::Us | Region::Canada));
+        let americas = r.is_some_and(Region::americas);
         let mut flags = (self.set.fm_step.min(2)) << 4;
         if !americas {
             flags |= SiOpts::DEEMPH_50 | SiOpts::MW_9K;
@@ -2159,10 +2175,15 @@ impl App {
     /// APRS-31: the position a beacon sends: the fixed one (0 6 9) when 0 5 5 4 says so and one is set, else `gps`
     /// (the receiver's fix, which already falls back to the fixed position without one, GPS-3).
     pub fn beacon_fix(&self, gps: Option<data::Fix>) -> Option<data::Fix> {
-        // GPS-3.1 (decision 388): the phone's position is never beaconed: the fixed position, or none
+        // APRS-31: the source Fixed sends the fixed position, fix or not
+        // LINK-72.1 (decision 549): a phone position sent with SEND goes out as it is (Follow the phone)
+        if !(self.set.aprs_fixed && self.set.fixed_on) && gps.is_some_and(|f| f.phone && f.phone_send) {
+            return gps;
+        }
+        // GPS-3.1 (decision 388): another phone position is never beaconed: the fixed position, or none
         if self.set.aprs_fixed && self.set.fixed_on || gps.is_some_and(|f| f.phone) && self.set.fixed_on {
             let s = &self.set;
-            return Some(data::Fix { pos: s.fixed, three_d: false, alt_m: s.fixed_alt as i32, speed_kmh: 0, heading: 0, hdop_x10: 0, used: 0, age_s: gpsdata::FIXED_AGE, utc_s: 0, phone: false });
+            return Some(data::Fix { pos: s.fixed, three_d: false, alt_m: s.fixed_alt as i32, speed_kmh: 0, heading: 0, hdop_x10: 0, used: 0, age_s: gpsdata::FIXED_AGE, utc_s: 0, phone: false, phone_send: false });
         }
         gps.filter(|f| !f.phone)
     }
@@ -2205,7 +2226,7 @@ impl App {
             }
             _ => {
                 let rx = self.slots[a as usize].freq();
-                let shift = crate::slot::band_shift(band_near(rx), self.set.region());
+                let shift = crate::slot::shift_at(rx, self.set.region());
                 let on_ch = self.slots[a as usize].on_channel();
                 let mut v = item.get(self.slots[a as usize].cfg()).0 + d;
                 if item == Item::Mode && on_ch && d.abs() == 1 {

@@ -346,7 +346,7 @@ impl Sample {
             heard_cleared: Cell::new(false),
             malformed: Cell::new((0, "")),
             version: Cell::new(1),
-            fix: Cell::new(Some(Fix { pos: HERE, three_d: true, alt_m: 74, speed_kmh: 0, heading: 0, hdop_x10: 9, used: 9, age_s: 1, utc_s: 18 * 3600 + 32 * 60 + 5, phone: false })),
+            fix: Cell::new(Some(Fix { pos: HERE, three_d: true, alt_m: 74, speed_kmh: 0, heading: 0, hdop_x10: 9, used: 9, age_s: 1, utc_s: 18 * 3600 + 32 * 60 + 5, phone: false, phone_send: false })),
             call: Cell::new(Some(txt("VA7FER-9"))),
             pos_set: core::array::from_fn(|_| Cell::new(None)),
             no_positions: Cell::new(false),
@@ -582,12 +582,12 @@ impl Data for Sample {
         if i < n {
             let mut text = Buf::<64>::from(b"*7");
             text.push(&[b'0' + ((n - 1 - i) % 10) as u8, b'#']);
-            return Some(Event { src: Src::Dtmf, ago_s: 0, freq: mhz(146) + 52_000, slot: 0, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::new(), text });
+            return Some(Event { part: 0, src: Src::Dtmf, ago_s: 0, freq: mhz(146) + 52_000, slot: 0, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::new(), text });
         }
         let i = i - n;
         let (src, ago_s, freq, slot, unread, id, x, y, pos, name, text) = EVENTS[i as usize];
         let unread = unread && self.events_read.get() & 1 << i == 0;
-        Some(Event { src, ago_s, freq, slot, unread, id, x, y, pos, name: txt(name), text: txt(text) })
+        Some(Event { part: 0, src, ago_s, freq, slot, unread, id, x, y, pos, name: txt(name), text: txt(text) })
     }
 
     fn stations(&self) -> u16 {
@@ -773,6 +773,14 @@ impl Data for Sample {
                 let pages = EVENTS.iter().enumerate().filter(|(_, e)| e.0 == Src::Pocsag).fold(0u32, |m, (i, _)| m | 1 << i);
                 self.events_read.set(self.events_read.get() | pages);
                 (0..self.sent_n()).for_each(|i| self.aprs.read(i));
+                true
+            }
+            Op::MessagesReadFrom(from) => {
+                for i in 0..self.messages() {
+                    if self.message(i).is_some_and(|m| m.inbound && m.state == MsgState::Unread && m.peer.as_bytes().eq_ignore_ascii_case(from.as_bytes())) {
+                        self.request(Op::MessageRead(i));
+                    }
+                }
                 true
             }
             Op::DeleteMessage(i) => match i.checked_sub(self.sent_n()) {

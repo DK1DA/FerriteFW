@@ -12,7 +12,7 @@
 //! - **LEDs:** red while transmitting, green while a slot receives; while the screen is dark, a heartbeat in the
 //!   battery's colour (green above 80 %, yellow = both between the low warning and 80 %, red at or below it):
 //!   one short flash every 5 s, or a double flash every 2 s while a message or alert is unread. A big link transfer
-//!   (Console reading or writing records) flashes green while it runs and for a moment after (DISP-30).
+//!   is tracked (the update's busy note) but lights nothing; only the stock restore flashes green (DISP-30).
 
 use crate::settings::{AUTO_LOCK_TIMES, AUTO_OFF_TIMES, BACKLIGHT_TIMES};
 use crate::App;
@@ -124,8 +124,8 @@ impl App {
         w
     }
 
-    /// DISP-30: a frame of a big link transfer (records read or written) came now: the LED flashes green while they
-    /// come and for [`XFER_LINGER_MS`] after the last.
+    /// DISP-30: a frame of a big link transfer (records read or written) came now: [`Self::transferring`] holds for
+    /// [`XFER_LINGER_MS`] after the last (the LED stays as it was, decision 537).
     pub(crate) fn link_transfer(&mut self, now: u32) {
         self.xfer = now;
         self.lit |= XFER;
@@ -154,13 +154,8 @@ impl App {
             // SQL-13.1: a carrier lights it, not level 0's always-open or monitor
             return Leds { green: true, ..Leds::default() };
         }
-        // DISP-30: a big link transfer flashes green, lit screen or dark, over the heartbeat; the flash ends
-        // XFER_LINGER_MS after the last frame (next_ms brings the tick back for it).
-        if self.transferring() {
-            let (green, next) = xfer_flash(self.now);
-            let left = XFER_LINGER_MS - self.xfer_ago();
-            return Leds { red: false, green, next_ms: next.min(left).max(1) };
-        }
+        // DISP-30 (decision 537): a link transfer lights nothing. Pocket's catch-up after power-on looked like a
+        // fault; only the stock restore, which has its own screen, still flashes (`firmware/src/tasks/restore.rs`).
         if mode < 2 || !self.dark() {
             return Leds::default();
         }

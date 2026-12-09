@@ -274,10 +274,10 @@ fn auto_starts_on_enter_with_the_banner() {
     assert_eq!(r.term.page(), Page::Splash);
     assert!(r.vt.asked_size, "asks the terminal's size (TERM-15)");
     let top = r.vt.line(0);
-    assert!(top.starts_with(" Ferrite 0.9.10") && top.contains("RT-950 Pro") && top.contains("cable 115200"), "{top}");
+    assert!(top.starts_with(" Ferrite 0.9.11") && top.contains("RT-950 Pro") && top.contains("cable 115200"), "{top}");
     assert!(top.ends_with("14:32"), "the clock at the far right: {top}");
     assert!(r.vt.rev[0].iter().all(|&v| v), "the top line is reverse video, full width");
-    assert!(r.vt.has("FERRITE 0.9.10 - free firmware for the RT-950 Pro"));
+    assert!(r.vt.has("FERRITE 0.9.11 - free firmware for the RT-950 Pro"));
     assert!(r.vt.has("Press Enter for the menu, ? for help"));
     assert!(r.vt.line(23).contains("Enter Menu"), "keys on the bottom line");
     // No ASCII art: nothing but the banner's three lines in the body.
@@ -984,7 +984,7 @@ fn command_lists() {
 fn dump_format() {
     let r = Rig::main();
     let d = dump(&r.app, &r.store, &r.dev);
-    assert_eq!(d[0], "# Ferrite dump v1, firmware 0.9.10");
+    assert_eq!(d[0], "# Ferrite dump v1, firmware 0.9.11");
     for l in [
         "set 0 7 1 1 Dark                  # Theme",
         "set 0 7 1 2 Phosphor              # Colour",
@@ -2888,7 +2888,7 @@ fn command_answers_golden() {
         "set 0 6 9 FN25", "set 0 6 9 45.5 -75.6", "set 0 6 9 north", "set 0 6 9 none", "set 0 7 7 1", "set 0 7 7 x",
         "set 0 7 2 10", "set 0 1 1 Off", "set", "set x",
         "ch", "ch 12", "ch 999", "ch 4001", "ch x", "ch 12 power high", "ch 12 power ultra", "ch 12 tone 100.0",
-        "ch 12 tone 300.0", "ch 12 tone D023I", "ch 12 tone D028N", "ch 12 tone=D023N", "ch 12 rx 700", "ch 12 rx 7", "ch 12 rx 27.185",
+        "ch 12 tone 300.0", "ch 12 tone D023I", "ch 12 tone D028N", "ch 12 tone=D023N", "ch 12 rx 700", "ch 12 rx 7", "ch 12 rx 63", "ch 12 rx 27.185", "ch 12 rx 443.475",
         "ch 12 mode usb", "ch 12 mode am", "ch 12 zone 9", "ch 12 zone 1", "ch 12 \"Name", "ch 12 name \"New one\"",
         "ch 12 name \"Club \\\"north\\\"\"", "ch 12 offset +0.6", "ch 12 offset x", "ch 12 offset off", "ch 12 tx 147.0",
         "ch 12 step 12.5", "ch 12 step 7", "ch 12 squelch 6", "ch 12 squelch 99", "ch 12 squelch global",

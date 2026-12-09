@@ -1044,7 +1044,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         }
         // INBOX-3.1: the mail badge counts unread messages to us; the log keeps its own unread count.
         let mail = (0..self.messages()).filter(|&i| self.message(i).is_some_and(|m| m.inbound && m.state == MsgState::Unread)).count();
-        app.set_inbox(mail as u16, (0..self.events.len()).filter(|&i| self.event(i).is_some_and(|e| e.unread)).count() as u16);
+        app.set_inbox(mail as u16, (0..self.events.len()).filter(|&i| self.event_head(i).is_some_and(|h| h.unread)).count() as u16); // INBOX-6.2: heads only
         // DEC-22: unread pages count in the badge too
         let pages = (0..self.events.len()).filter(|&i| self.event(i).is_some_and(|e| e.unread && e.src == ferrite_app::data::Src::Pocsag)).count();
         app.set_pages_unread(pages as u16);
@@ -1760,7 +1760,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Op::Dtmf(i, _) | Op::DtmfName(i, _) => i < DTMF_MEMS,
             Op::AcarsOwn(_) => true,
             Op::PagerName(i, _) => i < ferrite_app::pager::NAMES,
-            Op::Wipe | Op::ReadAll | Op::ClearLog | Op::MessagesReadAll | Op::ClearMessages | Op::ClearHeard | Op::AcceptCal => true,
+            Op::Wipe | Op::ReadAll | Op::ClearLog | Op::MessagesReadAll | Op::MessagesReadFrom(_) | Op::ClearMessages | Op::ClearHeard | Op::AcceptCal => true,
             Op::Quick(i, _) => (i as usize) < ferrite_app::words::QUICK,
             _ => return self.sat_accepts(op),
         })
@@ -1851,18 +1851,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Op::ClearHeard => self.heard.clear(&self.f).await, // APRS-4: the stored rows too
             // APRS-46, INBOX-7.1: each unread message to us read, and its log entry (among the last 64) with it.
             Op::MessagesReadAll => {
-                for i in 0..self.messages() {
-                    let Some(m) = self.message(i).filter(|m| m.inbound && m.state == MsgState::Unread) else { continue };
-                    if let Some(seq) = self.msg_seq(i) {
-                        self.msgs.mark(&self.f, seq, 10, 0).await?;
-                    }
-                    let entry = (0..self.events.len().min(64)).find(|&j| {
-                        self.event(j).is_some_and(|e| e.unread && e.src == Src::Aprs && e.name.as_bytes() == m.peer.as_bytes() && e.text.as_bytes() == m.text.as_bytes())
-                    });
-                    if let Some(seq) = entry.and_then(|j| self.events.seq(j)) {
-                        self.events.mark(&self.f, seq, 10, 0).await?;
-                    }
-                }
+                self.messages_read(None).await?;
                 // DEC-22: the pages shown among the messages are read with them
                 for j in 0..self.events.len() {
                     if self.event(j).is_some_and(|e| e.unread && e.src == Src::Pocsag) {
@@ -1873,6 +1862,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 }
                 Ok(())
             }
+            Op::MessagesReadFrom(from) => self.messages_read(Some(from.as_bytes())).await, // LINK-52.1
             Op::ClearMessages => {
                 self.msgs_gone.set([0; MSGS_GONE_WORDS]);
                 self.msgs.clear(&self.f).await
@@ -2010,6 +2000,24 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             g[k / 32] &= !(1 << (k % 32));
         }
         self.msgs_gone.set(g);
+    }
+
+    /// APRS-46, LINK-52.1, INBOX-7.1: each unread message to us (from this station, any case, when given) read, and
+    /// its log entry (among the last 64) with it.
+    async fn messages_read(&self, from: Option<&[u8]>) -> Result {
+        for i in 0..self.messages() {
+            let Some(m) = self.message(i).filter(|m| m.inbound && m.state == MsgState::Unread && from.is_none_or(|f| m.peer.as_bytes().eq_ignore_ascii_case(f))) else { continue };
+            if let Some(seq) = self.msg_seq(i) {
+                self.msgs.mark(&self.f, seq, 10, 0).await?;
+            }
+            let entry = (0..self.events.len().min(64)).find(|&j| {
+                self.event(j).is_some_and(|e| e.unread && e.src == Src::Aprs && e.name.as_bytes() == m.peer.as_bytes() && e.text.as_bytes() == m.text.as_bytes())
+            });
+            if let Some(seq) = entry.and_then(|j| self.events.seq(j)) {
+                self.events.mark(&self.f, seq, 10, 0).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Message `i` as the list counts them (newest first, deleted ones skipped): its seq.
@@ -2269,7 +2277,7 @@ fn key(b: &[u8; CH_LEN]) -> ZoneId {
 pub fn default_presets(r: Region) -> impl Iterator<Item = RangePreset> {
     use Region::*;
     let na = matches!(r, Us | Canada);
-    let wide2m = matches!(r, Us | Canada | Australia | NewZealand);
+    let wide2m = matches!(r, Us | Canada | LatinAmerica | Australia | NewZealand | China);
     let wide70 = matches!(r, Us | Canada | Australia);
     let eu = matches!(r, Uk | Europe);
     // name, start, end (10 Hz), step, mode, narrow
@@ -2499,6 +2507,11 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
     }
     fn event_seq(&self, i: u16) -> Option<u32> {
         self.events.seq(i)
+    }
+    fn event_head(&self, i: u16) -> Option<ferrite_app::data::EventHead> {
+        let b = self.events.head(&self.f, i)?;
+        let src = ferrite_app::data::Src::ALL[(b[11] as usize).min(ferrite_app::data::Src::ALL.len() - 1)];
+        Some(ferrite_app::data::EventHead { src, part: logs::part(b[logs::EV_FLAGS]) & 3 != 0, unread: b[10] == 0xFF })
     }
     fn acars(&self) -> Option<&ferrite_app::acars::AcarsLive> {
         self.extra.acars()

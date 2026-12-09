@@ -346,7 +346,8 @@ pub static SAME_FSK: Fsk = Fsk {
 };
 
 /// The SAME modem listening for a burst's sync word.
-/// DEC-23: the FSK modem for POCSAG at `baud` (1200 or 2400): FSK 1.2K or 2.4K receive (stock's REG_58 and REG_5C
+/// DEC-23: the FSK modem for POCSAG at `baud` (1200, 2400, or 512 on the 1.2K mode, DEC-23.2: the rate word is the
+/// modem's bit clock, so the same formula sets it): FSK 1.2K or 2.4K receive (stock's REG_58 and REG_5C
 /// for FSK, the chip's CRC off), POCSAG's sync codeword as the 4-byte sync word, up to 30 batches a frame.
 pub fn pager_fsk(baud: u16) -> Fsk {
     use ferrite_core::pagerrx as p;
@@ -538,10 +539,12 @@ pub fn key_mic<B: Bus>(bk: &mut Bk4829<B>, high: bool, want: &TxExpect) -> Resul
 
 /// While keyed (TONE-13, DTMF-7, DTMF-11): the tone burst or a DTMF symbol on the keyed chip, as stock sends any
 /// internal tone: the generator set, REG_30 to tone transmit (the microphone off) and the sidetone as asked; both
-/// None goes back to the microphone with the key-up's AF route (REG_47 0x6142, F14). `narrow`: the keyed slot's
-/// bandwidth, for stock's REG_30 step (F3). Returns (a tone is sending, the microphone read-back is good).
+/// None goes back to the microphone with the key-up's AF route (REG_47 0x6142, F14). REG_30 switches straight
+/// between 0xC1FE and 0xC3FA ([`Bk4829::tx_source`], TX-46): stock's 0x0200-or-0 step between them takes the chip
+/// out of transmit for 50 us with the PA still biased (ferrite#354). Returns (a tone is sending, the microphone
+/// read-back is good).
 #[cfg(feature = "tx")]
-pub fn keyed_tone<B: Bus>(bk: &mut Bk4829<B>, hz: Option<u16>, dtmf: Option<char>, heard: bool, narrow: bool) -> (bool, bool) {
+pub fn keyed_tone<B: Bus>(bk: &mut Bk4829<B>, hz: Option<u16>, dtmf: Option<char>, heard: bool) -> (bool, bool) {
     use bk4829::tx::Source;
     let sending = match (hz, dtmf) {
         (Some(hz), _) => {
@@ -553,14 +556,14 @@ pub fn keyed_tone<B: Bus>(bk: &mut Bk4829<B>, hz: Option<u16>, dtmf: Option<char
     };
     if sending {
         bk.tone_deviation(true); // TONE-19: the tones' REG_40 while they play
-        bk.tx_on(Source::Tones, !narrow);
+        bk.tx_source(Source::Tones);
         bk.sidetone(heard);
         return (true, true);
     }
     bk.tone_tx(0);
     bk.tone_deviation(false);
     bk.af_out(AfOut::Normal);
-    bk.tx_on(Source::Mic, !narrow);
+    bk.tx_source(Source::Mic);
     (false, bk.read(0x30) == REG30_TX_MIC)
 }
 
@@ -575,14 +578,16 @@ pub fn mic_off<B: Bus>(bk: &mut Bk4829<B>, narrow: bool) {
 }
 
 /// The generator's silent lead-in before a keyed tone sequence (TONE-10, TONE-19): the tone off, the tones' REG_40,
-/// then tone transmit (REG_30 through stock's step, the microphone off). The first tone after entering tone transmit
-/// swells (time constant about 80 ms, 90 % at about 190 ms; measured Oct 13, 2026), so the caller waits
+/// then tone transmit (REG_30 straight from 0xC1FE to 0xC3FA, [`Bk4829::tx_source`], TX-46; the microphone off).
+/// Not through stock's 0x0200-or-0 step: at the end tone that step dropped the chip out of transmit with the UHF PA
+/// still at High's bias and shut a radio off (ferrite#354). The first tone after entering tone transmit swells (time
+/// constant about 80 ms, 90 % at about 190 ms; measured Oct 13, 2026), so the caller waits
 /// [`ferrite_core::tonegen::TONE_LEAD_MS`] before the first step (decision 141).
 #[cfg(feature = "tx")]
-pub fn tones_begin<B: Bus>(bk: &mut Bk4829<B>, narrow: bool) {
+pub fn tones_begin<B: Bus>(bk: &mut Bk4829<B>) {
     bk.tone_tx(0);
     bk.tone_deviation(true);
-    bk.tx_on(bk4829::tx::Source::Tones, !narrow);
+    bk.tx_source(bk4829::tx::Source::Tones);
 }
 
 /// After a keyed tone sequence: the tone off and REG_40 back to the key-up's (stock's 0x50A). REG_30 stays at tone
@@ -710,7 +715,7 @@ pub fn tx_test_extra_restore<B: Bus>(bk: &mut Bk4829<B>, r: &ExtraRegs) {
 }
 
 /// TERM-33 `afsk-bk`, on the keyed chip after the key-up's plan: AFSK from the tone generator, as stock sends any
-/// internal tone while keyed (the end tone's path, [`bk4829::Bk4829::tone_tx`] after `tx_on(Tones)`): REG_30 to
+/// internal tone while keyed ([`bk4829::Bk4829::tone_tx`] after REG_30 mode 4; a bench test, Dry TX on): REG_30 to
 /// tone transmit through stock's step (0x0200 wide or 0 narrow, about 50 us, then 0xC3FA: the mic ADC off, so the
 /// mic adds nothing), then tone 1 at `hz` (REG_71), tone 2 off (REG_72 0) and REG_70 tone 1 on at `gain` (bits
 /// 14:8; tone 2 off). BD1EEA's `BK4819_AFSK_BeginTx` writes the same REG_70/71 and the same REG_30 value

@@ -1101,10 +1101,19 @@ fn hold_8_types_the_offset_amount() {
     assert!(matches!(t.app.screen(), Screen::Entry(_)), "200 MHz refused: {}", t.app.screen().name());
 }
 
-/// VFO-26, VFO-26.1: Europe's 70 cm offset is 7.6 MHz down; 2 m stays 600 kHz; the US keeps 5 MHz.
+/// VFO-26, VFO-26.1: Europe's 70 cm offset is 7.6 MHz down; 2 m stays 600 kHz; the US keeps 5 MHz. Latin America
+/// and the Philippines (decision 557) shift as the US: 600 kHz on 2 m (down below 147 MHz), 5 MHz up on 70 cm,
+/// 1 MHz down on 6 m (their 6 m is 50-54 MHz), 1.6 MHz on 1.25 m.
 #[test]
 fn region_offsets() {
-    use crate::slot::{band_shift, usual_shift, BAND_UHF, BAND_VHF};
+    use crate::slot::{band_shift, usual_shift, BAND_125M, BAND_UHF, BAND_VHF};
+    for r in [Some(Region::LatinAmerica), Some(Region::Philippines)] {
+        assert_eq!(usual_shift(14_570_000, r), -60_000, "{r:?}");
+        assert_eq!(usual_shift(14_700_000, r), 60_000, "{r:?}");
+        assert_eq!(usual_shift(43_900_000, r), 500_000, "{r:?}");
+        assert_eq!(usual_shift(5_250_000, r), -100_000, "{r:?}");
+        assert_eq!(band_shift(BAND_125M, r), 160_000, "{r:?}");
+    }
     assert_eq!(band_shift(BAND_UHF, Some(Region::Europe)), 760_000);
     assert_eq!(usual_shift(43_900_000, Some(Region::Europe)), -760_000);
     assert_eq!(band_shift(BAND_VHF, Some(Region::Europe)), 60_000);
@@ -1632,7 +1641,9 @@ fn popups_setting() {
 }
 
 /// SCOPE-7, HOME-3: the scope screen and home's scope strip redraw their bars in place (no blank first: it
-/// flickered on the radio, Oct 12, 2026) and end up exactly as a fresh full redraw, through changing sweeps.
+/// flickered on the radio, Oct 12, 2026) and end up exactly as a fresh full redraw, through changing sweeps. The
+/// scope screen's waterfall band (y 144..222, on by default) is left out: its older rows are history a fresh
+/// redraw can't have (SCOPE-6.2).
 #[test]
 fn scope_bars_redraw_in_place() {
     use ferrite_ui::fb::FrameBuffer;
@@ -1641,7 +1652,11 @@ fn scope_bars_redraw_in_place() {
         let mut fresh = FrameBuffer::new();
         t.app.redraw_all();
         t.render(&mut fresh);
+        let wf = matches!(t.app.screen(), Screen::Scope(_)) && t.app.set.scope_wf;
         for y in 0..320 {
+            if wf && (144..222).contains(&y) {
+                continue;
+            }
             for x in 0..240 {
                 assert_eq!(fb.at(x, y), fresh.at(x, y), "{what}: stale pixel at {x},{y}");
             }
@@ -1673,6 +1688,37 @@ fn leaving_the_scope_layout_stops_the_sweep() {
     t.app.set.layout = 0;
     t.wait(100);
     assert!(t.cmds().iter().any(|c| matches!(c, RadioCmd::Sweep { on: false, .. })), "back to Watch: the sweep stops");
+}
+
+/// MODE-5.2 (ferrite#104): on the single + scope layout a scan has the receiver: the strip stops while the active
+/// slot scans (a sweep is all the Radio task does, so it held the scan on one step and home's card never moved
+/// on), its box says "Scope off: scanning", and it sweeps again once the scan stops.
+#[test]
+fn scope_layout_strip_waits_for_a_scan() {
+    let mut t = ready();
+    t.app.set.layout = 1;
+    t.wait(700);
+    assert_eq!(t.app.radio.mode, Mode::Strip, "the strip sweeps");
+    t.tap(Key::Side(2));
+    assert!(t.cmds().contains(&RadioCmd::Scan { slot: 0, on: true }));
+    t.live.slots[0] = SlotLive { freq: mhz(146) + 50_000, scanning: true, ..Default::default() };
+    t.wait(100);
+    t.tap(Key::Exit);
+    assert_eq!(t.app.screen(), Screen::Home, "home, the scan going on");
+    t.wait(700);
+    assert_ne!(t.app.radio.mode, Mode::Strip, "no sweep while the slot scans");
+    assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::Sweep { on: true, .. })), "home again: the strip not started");
+    assert!(t.app.strip_blocked() && !t.app.strip_pausable());
+    // the scan moves on and the card follows it
+    t.live.slots[0].freq = mhz(146) + 94_000;
+    t.wait(100);
+    assert_eq!(t.app.shown_freq(0, &t.live), mhz(146) + 94_000);
+    assert!(!t.cmds().iter().any(|c| matches!(c, RadioCmd::Sweep { on: true, .. })), "and none started again");
+    // SIDE2 stops the scan: the strip comes back
+    t.tap(Key::Side(2));
+    t.live.slots[0] = SlotLive { freq: t.freq(), ..Default::default() };
+    t.wait(700);
+    assert_eq!(t.app.radio.mode, Mode::Strip, "the strip sweeps again");
 }
 
 /// An exclusive mode's stop command (the Radio task's side of [`App::stop_mode`]).
@@ -1868,7 +1914,8 @@ fn input_first_on_the_scope() {
     assert!(!t.cmds().contains(&RadioCmd::SweepHold), "no sweep: no hold");
     // The drawing: the scope screen, then home's strip, with bars from the Radio task.
     let dev = Device::default();
-    for (m, rows) in [(Mode::Scope, 50..162), (Mode::Strip, 200..234)] {
+    // The scope's graph stands on y 122 with the waterfall on (the default, SCOPE-6.1).
+    for (m, rows) in [(Mode::Scope, 50..122), (Mode::Strip, 200..234)] {
         let mut t = ready();
         start(&mut t, m);
         let mut bars = [0u8; ferrite_core::msg::SCOPE_BARS];
@@ -2662,9 +2709,9 @@ fn system_clock_row() {
         String::from_utf8(b.as_bytes().to_vec()).unwrap()
     };
     assert_eq!(show(&Device::default()), "Not measured", "the simulators");
-    let mut d = Device { mcu: ferrite_core::msg::McuClock { mhz: 24, switches: 1_234, held_us: 180, why: 0 }, ..Default::default() };
+    let mut d = Device { mcu: ferrite_core::msg::McuClock { mhz: 24, switches: 1_234, held_us: 180, why: 0, stuck: 0 }, ..Default::default() };
     assert_eq!(show(&d), "24 MHz \u{b7} 1,234 switches");
-    d.mcu = ferrite_core::msg::McuClock { mhz: 120, switches: 1, held_us: 180, why: 1 };
+    d.mcu = ferrite_core::msg::McuClock { mhz: 120, switches: 1, held_us: 180, why: 1, stuck: 0 };
     assert_eq!(show(&d), "120 MHz \u{b7} 1 switch");
     d.mcu.switches = 1_002_003;
     assert_eq!(show(&d), "120 MHz \u{b7} 1,002,003 switches");
@@ -2738,6 +2785,36 @@ fn card_shows_dtmf_heard() {
     t.live.slots[0].dtmf = ferrite_core::dtmfrx::Heard::NONE;
     t.wait(100);
     assert!(line_of(&t, "card A").contains("hint=\"Heard 88.5\""));
+}
+
+/// DEC-6.1.1 (Discord report, Dec 4, 2026): DTMF heard on a receiving slot takes the state word, and its card keeps
+/// the green border while the squelch is open; it goes once the carrier does.
+#[test]
+fn dtmf_heard_keeps_the_rx_border() {
+    use ferrite_ui::fb::FrameBuffer;
+    let mut t = T::new();
+    t.app.set_watch(2);
+    t.app.active = 2; // A a small card, its border showing the state
+    t.live.slots[0].squelch_open = true;
+    t.wait(100);
+    let border = |t: &mut T| {
+        let mut fb = FrameBuffer::new();
+        t.app.drawn.screen = None;
+        t.render(&mut fb);
+        let (y, h) = crate::screens::home::card(0, 2);
+        fb.px[((y + h / 2) * 240 + 6) as usize]
+    };
+    let green = ferrite_ui::gfx::GREEN;
+    assert_eq!(border(&mut t), green, "receiving: green");
+    let mut d = ferrite_core::dtmfrx::Heard::NONE;
+    d.push(4);
+    t.live.slots[0].dtmf = d;
+    t.wait(100);
+    assert!(line_of(&t, "card A").contains("hint=\"DTMF 4\""), "{}", line_of(&t, "card A"));
+    assert_eq!(border(&mut t), green, "DTMF shown while receiving: still green");
+    t.live.slots[0].squelch_open = false;
+    t.wait(100);
+    assert_ne!(border(&mut t), green, "the carrier gone: not green");
 }
 
 /// WATCH-11.2, WATCH-11.3, SBAR-17: when the relay cancels watch (the Radio task marks the watched slots that need

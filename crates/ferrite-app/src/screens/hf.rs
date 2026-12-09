@@ -25,7 +25,7 @@ use crate::{App, Screen};
 use ferrite_core::freq::{mhz, Freq10};
 use ferrite_core::keys::Key;
 use ferrite_core::msg::{LiveAll, ModeLive, RadioCmd};
-use ferrite_core::txplan::Refusal;
+use ferrite_core::txplan::{Refusal, Region};
 use ferrite_ui::assets::*;
 use ferrite_ui::gfx::*;
 use ferrite_ui::panel::Panel;
@@ -93,11 +93,14 @@ const HAM: [bool; BANDS.len()] = [
 
 /// Steps in 10 Hz: AM 1, 5, 9, 10 kHz; USB/LSB/CW 10, 50, 100 Hz, 1 kHz; chip 1 FM the home steps.
 const STEPS_AM: [u32; 4] = [100, 500, 900, 1_000];
-const STEPS_SSB: [u32; 4] = [1, 5, 10, 100];
+/// HF-12.2 (ferrite#437): 10 Hz, 100 Hz, 500 Hz, 1 kHz; the 25 Hz fine tune (BFO) does finer.
+const STEPS_SSB: [u32; 4] = [1, 10, 50, 100];
+/// The SSB steps' 100 Hz: the first step in USB, LSB and CW (HF-32.1, HF-34).
+const SSB_100HZ: u8 = 1;
 const STEPS_FM: [u32; 4] = [500, 1_000, 1_250, 2_500];
 const STEP_NAMES: [[&str; 4]; 3] = [
     ["1 kHz", "5 kHz", "9 kHz", "10 kHz"],
-    ["10 Hz", "50 Hz", "100 Hz", "1 kHz"],
+    ["10 Hz", "100 Hz", "500 Hz", "1 kHz"],
     ["5 kHz", "10 kHz", "12.5 kHz", "25 kHz"],
 ];
 /// Bandwidths: the SI4732's AM and SSB filters; chip 1 wide or narrow.
@@ -527,14 +530,16 @@ fn tune_to(app: &mut App, f: Freq10, mode: Option<u8>) {
     tune_vfo(app, f, mode, None)
 }
 
-/// A band's step the first time it is tuned (HF-34): MW 10 kHz in the Americas (region 0 US, 1 Canada) and
-/// 9 kHz elsewhere, LW 9 kHz, shortwave broadcast 5 kHz; SSB and CW bands 100 Hz (index 2).
+/// A band's step the first time it is tuned (HF-34): MW 10 kHz in the Americas (the US, Canada, Latin America)
+/// and before a region is set (`region`, the stored value, 0), 9 kHz elsewhere, LW 9 kHz, shortwave broadcast
+/// 5 kHz; SSB and CW bands 100 Hz (index 2).
 fn first_step(b: usize, region: u8) -> u8 {
+    let americas = || region == 0 || Region::ALL.get(region as usize - 1).is_some_and(|r| r.americas());
     match BANDS[b].0 {
-        "MW" if region <= 1 => 3,
+        "MW" if americas() => 3,
         "LW" | "MW" => 2,
         _ if BANDS[b].4 == AM => 1,
-        _ => 2,
+        _ => SSB_100HZ,
     }
 }
 
@@ -542,7 +547,7 @@ fn first_step(b: usize, region: u8) -> u8 {
 /// 100 Hz step (as HF-34's first step on an amateur band), and the 3 kHz filter in USB and LSB or 0.5 kHz in CW;
 /// no fine tune.
 fn ssb_defaults(mode: u8) -> (u8, u8, i16) {
-    (2, if mode == CW { 3 } else { 0 }, 0)
+    (SSB_100HZ, if mode == CW { 3 } else { 0 }, 0)
 }
 
 /// [`tune_to`], with a band's remembered step, bandwidth and fine tune (HF-27).
@@ -847,7 +852,7 @@ impl View for Hf {
                 let patch = app.radio.ssb_patch;
                 let next = (1..=MODE_ORDER.len()).map(|k| MODE_ORDER[(i + k) % MODE_ORDER.len()]).find(|&m| h.allowed(m, patch));
                 if let Some(m) = next {
-                    app.set.hf.step = if matches!(m, USB | LSB | CW) { 2 } else { app.set.hf.step };
+                    app.set.hf.step = if matches!(m, USB | LSB | CW) { SSB_100HZ } else { app.set.hf.step };
                     tune_to(app, h.freq, Some(m));
                 }
                 app.radio.hf_pick_at = app.now.max(1);
@@ -1018,7 +1023,7 @@ impl View for Hf {
                 band_strip(lcd, band_i, marker);
                 // the meter's row beside its segments, where the mode row was
                 lcd.fill(0, 158, 12, 8, BG);
-                lcd.fill(12 + w::METER_SEGS as i32 * 10, 158, 228 - w::METER_SEGS as i32 * 10, 8, BG);
+                lcd.fill(12 + w::METER_W, 158, 228 - w::METER_W, 8, BG);
             }
         }
         let lit = w::meter_level(rssi);
@@ -1152,14 +1157,14 @@ mod band_list_tests {
         h.keep_band();
         h.freq = 707_400;
         (h.mode, h.step, h.bw) = (LSB, 1, 2);
-        assert_eq!(h.side1_vfo(b("17 m"), 0), (1_812_000, USB, (2, 0, 0)), "17 m's SSB defaults: 100 Hz, 3 kHz");
+        assert_eq!(h.side1_vfo(b("17 m"), 0), (1_812_000, USB, (SSB_100HZ, 0, 0)), "17 m's SSB defaults: 100 Hz, 3 kHz");
         assert_eq!(h.side1_vfo(b("20 m"), 0), (1_420_000, USB, (3, 1, 0)));
         // never used: the band's start and SSB defaults, whatever the filter in use; CW 0.5 kHz
         let mut h = at(707_400, LSB);
         (h.step, h.bw) = (0, 2);
-        assert_eq!(h.side1_vfo(b("15 m"), 0), (2_107_400, USB, (2, 0, 0)));
+        assert_eq!(h.side1_vfo(b("15 m"), 0), (2_107_400, USB, (SSB_100HZ, 0, 0)));
         h.mode = CW;
-        assert_eq!(h.side1_vfo(b("15 m"), 0), (2_107_400, CW, (2, 3, 0)));
+        assert_eq!(h.side1_vfo(b("15 m"), 0), (2_107_400, CW, (SSB_100HZ, 3, 0)));
         // not in SSB: the band's own mode, as before
         let h = at(958_000, AM);
         assert_eq!(h.side1_vfo(b("17 m"), 0).1, FM);
@@ -1182,8 +1187,13 @@ mod band_list_tests {
         assert_eq!(khz(b("49 m"), 0), 5);
         assert_eq!(khz(b("MW"), 0), 10);
         assert_eq!(khz(b("MW"), 3), 9);
+        // stored values: 2 Canada, 10 Latin America (decision 557) take 10 kHz; 9 China, 11 the Philippines 9 kHz
+        assert_eq!([2, 10, 9, 11].map(|r| khz(b("MW"), r)), [10, 10, 9, 9]);
         assert_eq!(khz(b("LW"), 2), 9);
         assert_eq!(STEPS_SSB[first_step(b("40 m"), 0) as usize], 10);
+        // HF-12.2 (ferrite#437): the SSB steps, 500 Hz among them
+        assert_eq!(STEPS_SSB.map(|s| s * 10), [10, 100, 500, 1_000]);
+        assert_eq!(STEP_NAMES[1][2], "500 Hz");
         assert_eq!(STEPS_AM[HfMem::DEFAULT.step as usize], 500);
     }
 }

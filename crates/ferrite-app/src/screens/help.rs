@@ -79,7 +79,7 @@ pub(crate) const LEDS: [Row; 12] = [
     ("Green", "Receiving"),
     ("Red, idle", "Fault: off, then on"),
     ("", "Flashing"),
-    ("Green", "Fast: Console link"),
+    ("Green", "Fast: back to stock"),
     ("R, G, R", "Unread, every 2 s"),
     ("", "Screen dark: battery, every 5 s"),
     ("Green", "Over 80 %"),

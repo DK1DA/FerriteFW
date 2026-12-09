@@ -96,13 +96,13 @@ fn tx_49_1_transmit_recipes_in_the_model() {
     assert_eq!(chip::key_mic(&mut bk, false, &TxExpect { freq: SETUP.freq, reg3b: 0, narrow: false }), Ok(()));
     assert_eq!(b.0.mode(), ChipMode::TxMic);
     let mut bk = Bk4829::new(&mut b);
-    chip::keyed_tone(&mut bk, Some(1750), None, true, false);
+    chip::keyed_tone(&mut bk, Some(1750), None, true);
     assert_eq!((b.0.mode(), b.0.tones(), b.0.by(Group::Tone)), (ChipMode::TxTones, true, Writer::Of(Use::Tx)));
     let mut bk = Bk4829::new(&mut b);
-    chip::keyed_tone(&mut bk, None, None, true, false);
+    chip::keyed_tone(&mut bk, None, None, true);
     assert_eq!((b.0.mode(), b.0.tones()), (ChipMode::TxMic, false));
     let mut bk = Bk4829::new(&mut b);
-    chip::tones_begin(&mut bk, false);
+    chip::tones_begin(&mut bk);
     bk.tone_tx(1000);
     assert!(b.0.tones());
     let mut bk = Bk4829::new(&mut b);
@@ -593,12 +593,12 @@ fn sql_18_10_kept_chip_after_the_other_chips_key_up() {
     assert_eq!(s.regs(0).dac_offs, offs);
 }
 
-/// A recording bus of REG_30's writes alone.
-struct R30(Vec<u16>, [u16; 128]);
+/// A recording bus of REG_30's writes alone, and of the waits between writes (`tx_on`'s 50 us gap).
+struct R30(Vec<u16>, [u16; 128], usize);
 
 impl Default for R30 {
     fn default() -> Self {
-        R30(Vec::new(), [0; 128])
+        R30(Vec::new(), [0; 128], 0)
     }
 }
 
@@ -612,11 +612,15 @@ impl bk4829::Bus for R30 {
     fn read(&mut self, r: u8) -> u16 {
         self.1[r as usize & 0x7F]
     }
+    fn delay_us(&mut self, _us: u32) {
+        self.2 += 1;
+    }
 }
 
 /// TX-46, decision 494: transmit is out of the DAC guard and keeps its REG_30 steps exactly: the set-up's 0, the
-/// keying's wide step 0x0200 (0 narrow) then 0xC1FE, a tone through the step to 0xC3FA and back to 0xC1FE, the end
-/// tone's lead-in to 0xC3FA, the unkey's 0.
+/// keying's wide step 0x0200 (0 narrow) then 0xC1FE, a tone burst straight to 0xC3FA and back to 0xC1FE, the end
+/// tone's lead-in straight to 0xC3FA, the unkey's 0. Once keyed, no tone goes through the key-up's step
+/// (ferrite#354: it took the chip out of transmit with the UHF PA at High's bias and shut a radio off at the unkey).
 #[test]
 fn tx_46_key_up_and_unkey_reg30_unchanged() {
     for narrow in [false, true] {
@@ -626,12 +630,39 @@ fn tx_46_key_up_and_unkey_reg30_unchanged() {
         chip::tx_setup(&mut bk, &TxSetup { narrow, ..SETUP });
         let reg3b = bk.read(0x3B);
         assert_eq!(chip::key_mic(&mut bk, false, &TxExpect { freq: SETUP.freq, reg3b, narrow }), Ok(()));
-        chip::keyed_tone(&mut bk, Some(1750), None, true, narrow);
-        chip::keyed_tone(&mut bk, None, None, true, narrow);
-        chip::tones_begin(&mut bk, narrow);
+        chip::keyed_tone(&mut bk, Some(1750), None, true);
+        chip::keyed_tone(&mut bk, None, None, true);
+        chip::tones_begin(&mut bk);
         chip::tones_end(&mut bk);
         bk.tx_off();
-        assert_eq!(b.0, [0, step, 0xC1FE, step, 0xC3FA, step, 0xC1FE, step, 0xC3FA, 0], "narrow {narrow}");
+        assert_eq!(b.0, [0, step, 0xC1FE, 0xC3FA, 0xC1FE, 0xC3FA, 0], "narrow {narrow}");
+    }
+}
+
+/// TX-46, TONE-10, TONE-13, DTMF-7, DTMF-11 (ferrite#354): once keyed with the microphone, every source change (the
+/// tone burst, live DTMF, the end tone's lead-in) is a single REG_30 write between 0xC1FE and 0xC3FA: REG_30 never
+/// leaves transmit (0, 0x0200) and the 50 us gap of `tx_on` is never waited, until the unkey's PA output off, then 0.
+#[test]
+fn tx_46_keyed_tones_never_leave_transmit() {
+    for narrow in [false, true] {
+        let mut b = R30::default();
+        let mut bk = Bk4829::new(&mut b);
+        chip::tx_setup(&mut bk, &TxSetup { narrow, ..SETUP });
+        let reg3b = bk.read(0x3B);
+        assert_eq!(chip::key_mic(&mut bk, true, &TxExpect { freq: SETUP.freq, reg3b, narrow }), Ok(()));
+        let (keyed, waits) = (b.0.len(), b.2);
+        let mut bk = Bk4829::new(&mut b);
+        for (hz, dtmf) in [(Some(1750), None), (None, None), (None, Some('5')), (None, Some('#')), (None, Some('D')), (None, None)] {
+            chip::keyed_tone(&mut bk, hz, dtmf, true);
+        }
+        chip::tones_begin(&mut bk);
+        bk.tone_tx(1000);
+        chip::tones_end(&mut bk);
+        let unkey = b.0.len();
+        assert_eq!(b.2, waits, "narrow {narrow}: no wait while keyed");
+        Bk4829::new(&mut b).tx_off();
+        assert!(b.0[keyed..unkey].iter().all(|&v| v == 0xC1FE || v == 0xC3FA), "narrow {narrow}: {:04X?}", &b.0[keyed..unkey]);
+        assert_eq!(b.0[keyed..], [0xC3FA, 0xC1FE, 0xC3FA, 0xC3FA, 0xC3FA, 0xC1FE, 0xC3FA, 0], "narrow {narrow}");
     }
 }
 

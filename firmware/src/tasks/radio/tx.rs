@@ -95,8 +95,7 @@ impl Radio {
             self.tx.permit_cut = true;
             return;
         }
-        let narrow = self.tx.narrow;
-        let (_, mic_ok) = radio_chip::keyed_tone(&mut self.chip(n), None, None, false, narrow);
+        let (_, mic_ok) = radio_chip::keyed_tone(&mut self.chip(n), None, None, false); // REG_30 straight to the mic (TX-46)
         if !mic_ok {
             log(b"tx mic read-back failed, chip ", n as u32);
         }
@@ -469,8 +468,7 @@ impl Radio {
             return;
         }
         let heard = dtmf.is_none() || self.tx.sidetone; // DTMF-8's setting; the burst is always heard
-        let narrow = self.tx.narrow;
-        let (sending, mic_ok) = radio_chip::keyed_tone(&mut self.chip(n), hz, dtmf, heard, narrow);
+        let (sending, mic_ok) = radio_chip::keyed_tone(&mut self.chip(n), hz, dtmf, heard);
         if !mic_ok {
             log(b"tx mic read-back failed, chip ", n as u32);
         }
@@ -482,8 +480,7 @@ impl Radio {
     /// (TONE-10), then each step's tone (0 = silence) for its time; REG_40 back after.
     pub(super) async fn play_keyed(&mut self, steps: impl Iterator<Item = tonegen::Step>) {
         let Some(n) = self.tx.chip.filter(|&n| self.has(n)) else { return };
-        let narrow = self.tx.narrow;
-        radio_chip::tones_begin(&mut self.chip(n), narrow);
+        radio_chip::tones_begin(&mut self.chip(n));
         Timer::after_millis(tonegen::TONE_LEAD_MS as u64).await;
         for (hz, ms) in steps {
             self.chip(n).tone_tx(hz as u32);

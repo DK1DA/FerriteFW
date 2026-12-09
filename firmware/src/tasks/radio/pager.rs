@@ -26,8 +26,6 @@ impl PagerState {
     }
 }
 
-/// No sync for this long after a frame: the transmission ended (a batch is 453 ms at 1200 baud).
-const GAP_MS: u32 = 1200;
 
 impl Radio {
     /// DEC-23: each tick, the modem set up on slot C's chip when the owner table gives it the chip (TX-49.2: after any
@@ -52,7 +50,7 @@ impl Radio {
             }
             self.pager_end();
             (self.pager.chip, self.pager.at, self.pager.left) = (chip, at, 0);
-            self.pager.rx = PagerRx::new(baud.max(1200));
+            self.pager.rx = PagerRx::new(if baud == 0 { 1200 } else { baud });
         }
         // TX-49.2: the chip let go of (its modem off) or claimed
         let acts = self.own_step(Use::Pager, [chip == Some(0), chip == Some(1)]);
@@ -96,7 +94,7 @@ impl Radio {
         } else if self.pager.left == 0 {
             // no frame: keep the FIFO empty for the next one's sync
             radio_chip::pager_clear(&mut self.chip(n), baud);
-            if now.wrapping_sub(self.pager.last) > GAP_MS {
+            if now.wrapping_sub(self.pager.last) > ferrite_core::pagerrx::gap_ms(self.pager.rx.baud()) {
                 self.pager_end();
                 self.pager.last = now;
             }

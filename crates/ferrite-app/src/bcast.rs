@@ -60,12 +60,19 @@ impl App {
             self.out.push(RadioCmd::BcastSlot(next));
         }
         // BCR-5 (decision 352: the slot's, the FM screen's before): the sleep timer mutes the broadcast slot once
-        // its time is up (quick mute, HOME-15: never saved, so it plays again after a restart or a \* on it)
+        // its time is up (quick mute, HOME-15: never saved, so it plays again after a restart or a \* on it). The
+        // time counts only while the slot plays, from when it started: held while muted or off, so a \* plays it
+        // for the whole time again; and from when the timer was set (ferrite#495: a \* after the timer was
+        // muted again at once, and a timer set after that long listening muted at once).
         let min = crate::settings::SLEEP_TIMES[self.set.fm_sleep as usize % crate::settings::SLEEP_TIMES.len()] as u32;
-        if let Some(s) = next.filter(|&s| min != 0 && self.mute & 1 << s == 0 && self.now.wrapping_sub(self.radio.bcast_since) >= min * 60_000) {
+        let quiet = next.is_some_and(|s| (self.mute | self.off) & 1 << s != 0);
+        if quiet || self.set.fm_sleep != self.radio.sleep_seen {
+            self.radio.sleep_seen = self.set.fm_sleep;
+            self.radio.bcast_since = self.now;
+        }
+        if let Some(s) = next.filter(|_| min != 0 && !quiet && self.now.wrapping_sub(self.radio.bcast_since) >= min * 60_000) {
             self.mute |= 1 << s;
             self.send_mute();
-            self.radio.bcast_since = self.now;
             self.show_toast(b"Sleep timer", b"broadcast muted", false);
         }
         // BCR-4: radio monitor off keeps the other slots quiet while the broadcast plays (it starts, stops, or the
@@ -179,8 +186,10 @@ impl App {
     }
 
     /// MODE-5.1: Pager mode's C (DEC-20) the same as APRS's: active, the strip would leave the pager decoder nothing.
+    /// MODE-5.2 (ferrite#104): nor while the active slot scans: the sweep would hold the scan where it was, so home
+    /// showed the same channel or frequency until the scan stopped.
     pub(crate) fn strip_blocked(&self) -> bool {
-        if self.aprs_slot(self.active) || (self.active == crate::aprs::APRS_SLOT && self.pager_on()) {
+        if self.scan_mask & 1 << self.active != 0 || self.aprs_slot(self.active) || (self.active == crate::aprs::APRS_SLOT && self.pager_on()) {
             return true;
         }
         self.radio.bcast.is_some() && (self.in_bcast_band(self.active) || ferrite_core::path::Sel::rx(self.tuned_freq(self.active)).relay())

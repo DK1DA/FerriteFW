@@ -1107,6 +1107,30 @@ fn recent_channels() {
     assert_eq!(t.s.recent(10), None);
 }
 
+/// CHAN-11 (ferrite#494): ◀▶ on home passes over a zone not shown on home (the sample's zone 6), and stops on it
+/// again once it is shown.
+#[test]
+fn hidden_zone_left_out_of_left_and_right() {
+    use crate::data::{Data, Op};
+    let mut t = T::new();
+
+    t.tap(Key::VfoMem);
+    let hidden = 5;
+    assert!(!t.s.zone_cfg(hidden).shown && t.s.zone_len(hidden) > 0, "the sample's zone 6: hidden, with channels");
+    let visit = |t: &mut T| {
+        let mut seen = std::vec::Vec::new();
+        for _ in 0..20 {
+            t.tap(Key::Right);
+            seen.push(t.app.slot(0).zone);
+        }
+        seen
+    };
+    assert!(!visit(&mut t).contains(&hidden), "hidden: never reached");
+    let cfg = crate::data::ZoneCfg { shown: true, ..t.s.zone_cfg(hidden) };
+    assert!(t.s.request(Op::Zone(hidden, cfg)));
+    assert!(visit(&mut t).contains(&hidden), "shown: reached");
+}
+
 /// DTMF-12: # names a DTMF memory (up to 10 characters); clearing the memory clears its name.
 #[test]
 fn dtmf_memory_names() {
@@ -1127,6 +1151,36 @@ fn dtmf_memory_names() {
     assert!(t.s.dtmf(1).is_none() && t.s.dtmf_name(1).is_empty(), "the name goes with the memory");
     t.tap(Key::Hash);
     assert_eq!(t.name(), "DTMF memories", "an empty memory has nothing to name");
+}
+
+/// DTMF-14 (ferrite#486): a number picks a memory in the list, 0 the 10th, 1 then 0-6 the 10th to 16th
+/// (typed at any speed, MENU-5); OK opens the one picked.
+#[test]
+fn dtmf_memories_picked_by_number() {
+    let mut t = T::new();
+    t.open(Dest::DtmfMemories);
+    let cur = |t: &T| match t.app.screen() {
+        Screen::Dtmf(d) => d.cur,
+        s => panic!("{}", s.name()),
+    };
+    t.tap(Key::Digit(5));
+    assert_eq!(cur(&t), 4, "5: the 5th");
+    t.tap(Key::Digit(0));
+    assert_eq!(cur(&t), 9, "0: the 10th");
+    t.tap(Key::Digit(1));
+    assert_eq!(cur(&t), 0, "1: the 1st");
+    t.tap(Key::Digit(6));
+    assert_eq!(cur(&t), 15, "1 6: the 16th");
+    t.tap(Key::Digit(1));
+    t.tap(Key::Digit(7));
+    assert_eq!(cur(&t), 6, "1 7: no 17th, so the 7th");
+    t.tap(Key::Digit(1));
+    t.tap(Key::Down);
+    t.tap(Key::Digit(2));
+    assert_eq!(cur(&t), 1, "an arrow between: 2 is the 2nd");
+    t.tap(Key::Menu);
+    assert_eq!(t.name(), "DTMF dialer");
+    assert!(matches!(t.app.screen(), Screen::Dtmf(d) if d.cur == 1), "the one picked opens");
 }
 
 /// GPS-21: the waypoints' options add one from a grid square, typed as a callsign is (capitals, * for digits).

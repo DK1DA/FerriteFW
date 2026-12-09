@@ -925,7 +925,8 @@ impl View for Zones {
 }
 
 /// Where OK on zone `z` puts the active slot (CHAN-27, decision 178): its position in the zone. The slot's own last
-/// channel there when it was last on this zone (`zone` and `pos` stay while it is on its VFO), else the zone's first
+/// channel there when it was last on this zone (`zone` and `pos` stay while it is on its VFO), else the channel last
+/// used there (CHAN-11.1), else the zone's first
 /// channel a slot can sit on in number order (CHAN-10): listed (CHAN-24: hidden ones only with "show hidden") and
 /// not one below 18 MHz (CHAN-26). None: no such channel.
 pub(crate) fn accept_pos(app: &App, store: &impl ChannelStore, z: ZoneId) -> Option<u16> {
@@ -934,6 +935,10 @@ pub(crate) fn accept_pos(app: &App, store: &impl ChannelStore, z: ZoneId) -> Opt
     let s = app.slot(app.active);
     if s.zone == z && s.ch.is_some() && usable(s.pos) {
         return Some(s.pos);
+    }
+    // CHAN-11.1: the channel last used there by any slot
+    if let Some(p) = super::home::last_slot_channel(app, store, z).filter(|&p| usable(p)) {
+        return Some(p);
     }
     (0..app.zlen(store, z)).find(|&p| usable(p))
 }

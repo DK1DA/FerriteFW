@@ -4,6 +4,8 @@
 use super::*;
 use crate::screens::scope::{self, Scope};
 use ferrite_core::msg::{ModeLive, SCOPE_BARS};
+use crate::settings::Settings;
+use ferrite_ui::gfx::LINE;
 use ferrite_ui::text::Buf;
 
 fn open() -> T {
@@ -106,17 +108,44 @@ fn trigger_logs() {
     assert_eq!(sc(&t).listen, 0);
 }
 
-/// SCOPE-6: the waterfall paints one row a sweep in the levels' colours.
+/// SCOPE-6.1, SCOPE-6.2: the waterfall is on by default and paints one row a sweep in the levels' colours.
 #[test]
 fn waterfall_rows() {
     let mut t = open();
+    const { assert!(Settings::DEFAULT.scope_wf, "on by default") };
     t.app.set.scope_wf = true;
     sweep(&mut t, 3, 200, 1, false);
-    assert!(t.px(184, 220, scope::heat(40)) > 0, "the noise's colour");
-    assert!(t.px(184, 220, scope::heat(200)) > 0, "the peak's colour");
+    assert!(t.px(144, 222, scope::heat(40)) > 0, "the noise's colour");
+    assert!(t.px(144, 222, scope::heat(200)) > 0, "the peak's colour");
     sweep(&mut t, 3, 200, 2, false);
     let colours: std::collections::BTreeSet<u16> = (0..=255u8).step_by(8).map(scope::heat).collect();
     assert!(colours.len() >= 5, "dark blue through teal and green to amber: {colours:?}");
+}
+
+/// SCOPE-6.1: with the waterfall on the graph stands on y 122 and the waterfall has 26 rows of 3 px (144..222);
+/// off, the graph is full height (base 162) and the band is cleared; on again, the shorter graph comes back.
+/// The trigger line counts on the full graph either way (SCOPE-10).
+#[test]
+fn waterfall_layout() {
+    let mut t = open();
+    let line = |t: &T, y: i32| t.px(y, y + 1, LINE);
+    t.app.set.scope_wf = true;
+    for k in 1..=27 {
+        sweep(&mut t, 3, 200, k, false);
+    }
+    assert!(line(&t, 122) >= 200, "the graph's base line at 122");
+    assert!(t.px(216, 219, scope::heat(40)) > 0, "row 26 (the last) painted");
+    assert!(t.px(219, 222, scope::heat(40)) > 0 || t.px(144, 147, scope::heat(40)) > 0, "the band wraps");
+    assert_eq!(t.px(222, 224, scope::heat(40)), 0, "nothing under the 26th row");
+    t.app.set.scope_wf = false;
+    sweep(&mut t, 3, 200, 28, false);
+    assert!(line(&t, 162) >= 200, "off: the full graph's base at 162");
+    assert_eq!(line(&t, 122), 0, "the short graph's base cleared");
+    assert_eq!(t.px(166, 224, scope::heat(40)), 0, "the waterfall's band cleared");
+    t.app.set.scope_wf = true;
+    sweep(&mut t, 3, 200, 29, false);
+    assert!(line(&t, 122) >= 200, "on again: base at 122");
+    assert_eq!(line(&t, 162), 0, "the full graph's base cleared");
 }
 
 /// SCOPE-2: the step label, short: hundreds of kHz in M, fractions kept.

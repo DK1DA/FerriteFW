@@ -77,10 +77,13 @@ fn tone_21_edit_toggle_and_preview() {
     assert!(!matches!(t.app.screen(), Screen::Permit(_)), "BACK leaves");
 }
 
-/// TONE-21: the settings keep the sequence and its switch across a save and load; an older record keeps the defaults.
+/// TONE-21: the settings keep the sequence and its switch across a save and load; an older record (0.9.9's, ending
+/// at the e-mail's rest) keeps the defaults and loads its own fields unchanged.
 #[test]
 fn tone_21_round_trips() {
     let mut a = crate::settings::Settings::DEFAULT;
+    a.air_freq = true;
+    a.set_owner_line(2, b"firstname.lastname@mail.example-club.org");
     a.permit_on = true;
     a.permit_hz = [900, 0, 2400, 300, 0, 0];
     a.permit_ms = [40, 10, 90, 30, 0, 0];
@@ -92,6 +95,7 @@ fn tone_21_round_trips() {
     let mut old = crate::settings::Settings::DEFAULT;
     old.load(&mut SliceSource(&v.0[..v.0.len() - crate::persist::PERMIT_BYTES]));
     assert_eq!((old.permit_on, old.permit_hz), (false, crate::settings::Settings::DEFAULT.permit_hz));
+    assert_eq!((old.air_freq, old.email_more, old.owner_line(2)), (true, a.email_more, a.owner_line(2)), "the older record's own end in place");
 }
 
 /// TONE-21: the editor draws, with a status bar name.

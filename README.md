@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+<p align="center"><a href="https://discord.gg/fYygBVD2Kx"><img alt="Discord: chat with us" src="https://img.shields.io/badge/Discord-chat%20with%20us-5865F2?logo=discord&logoColor=white"></a> <a href="https://buymeacoffee.com/infamy"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black"></a></p>
+
 <p align="center"><b>Free firmware for the Radtel RT-950 Pro</b>, source public.</p>
 <p align="center"><a href="https://www.radtels.com/products/radtel-rt-950-pro-27mhz-tx-rx-10w-walkie-talkie-am-fm-usb-lsb-cw-receive-gps-aprs-wireless-bluetooth-phone-programming-noaa-two-way-radio?ref=FERRITEFW&variant=44669996794064">Get the RT-950 Pro from Radtel</a> · <a href="https://discord.gg/fYygBVD2Kx">Discord</a></p>
 
@@ -21,6 +23,8 @@
 Going back to stock: Console's Back to stock page puts your backup and the stock firmware back.
 
 Help: the [Ferrite Discord](https://discord.gg/fYygBVD2Kx). Bugs: [GitHub issues](https://github.com/FerriteFW/ferrite/issues) (see CONTRIBUTING.md for what to send).
+
+Donations aren't expected, and Ferrite stays free either way. If you want to [buy a coffee](https://buymeacoffee.com/infamy) anyway, thank you.
 
 ## What it does
 

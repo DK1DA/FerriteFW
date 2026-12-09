@@ -6,7 +6,7 @@
 //!   TransmitDay, ScopeDay). A colour that isn't a token passes through (the scope's waterfall stays dark, as drawn).
 //! - **Colour** (DISP-18.2): one colour on black, like a monochrome terminal, in the colour picked at
 //!   0 7 1 2 ([`COLORS`]: Phosphor's green, Amber's vintage CRT #FFB000, Aurora's
-//!   blue-green, Ice, Plasma's violet, Neon's pink, Xenon's white, Sodium's orange or Radium's yellow-green). Every token is that colour at a level of its own ([`mono`]): text, receive and transmit at full, the
+//!   blue-green, Ice, Plasma's violet, Neon's pink, Xenon's white, Sodium's orange, Radium's yellow-green or Ultraviolet's magenta). Every token is that colour at a level of its own ([`mono`]): text, receive and transmit at full, the
 //!   accent and the slot letters a step or two down, secondary text mid, lines dim, the ground and the cards black.
 //!   A colour that isn't a token (the scope's spectrum and waterfall) is the colour at its own brightness. As in
 //!   night red, hue can't carry meaning; DISP-10 gives every state a shape and a word. Red is left to night red.
@@ -30,7 +30,7 @@ pub const COLOR: u8 = 4;
 
 /// The Colour theme's colours (0 7 1 2), each at full level, its brightest channel at 0xFF so a level reads
 /// straight off the brightest channel ([`ink_on`]). Red is left to night red.
-pub const COLORS: [(u8, u8, u8); 9] = [
+pub const COLORS: [(u8, u8, u8); 10] = [
     (0x00, 0xFF, 0x00), // Phosphor: a green-screen terminal's phosphor
     (0xFF, 0xB0, 0x00), // Amber: a vintage CRT's #FFB000
     (0x00, 0xFF, 0xD0), // Aurora: the northern lights' blue-green
@@ -40,6 +40,7 @@ pub const COLORS: [(u8, u8, u8); 9] = [
     (0xFF, 0xFF, 0xFF), // Xenon: a xenon arc lamp's white
     (0xFF, 0x84, 0x00), // Sodium: a sodium-vapour lamp's orange
     (0xC8, 0xFF, 0x00), // Radium: an old radium dial's yellow-green
+    (0xFF, 0x68, 0xFF), // Ultraviolet: a blacklight's magenta, as deep as secondary text 4.5:1 on its panels allows (#FF00FF reaches 3.6)
 ];
 pub const TERMINAL_GREEN: u8 = 0;
 pub const AMBER_CRT: u8 = 1;

@@ -69,7 +69,9 @@ pub fn single(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
     }
     // Channel mode: the name large, the frequency small under it (HOME-4).
     let name = app.card_name(a, live, cx.store);
-    if let Some(clear) = app.dirty_shape(2, Mix::new().h(&fl).h(&name).get(), name.is_empty()) {
+    // HOME-19: the channel's distance and direction right of the small frequency (only under a name)
+    let pl = if name.is_empty() { Buf::new() } else { super::home::place(app, a, live, cx.store) };
+    if let Some(clear) = app.dirty_shape(2, Mix::new().h(&fl).h(&name).h(&pl).get(), name.is_empty()) {
         redraw_box!(clear, lcd, (8, 42, 224, 52, BG), {
             if name.is_empty() {
                 w::freq_centred(lcd, 8, 232, 88, fl, &DIG_46, &DIG_28, FREQ, SUB, BG); // HOME-3: centred
@@ -78,7 +80,8 @@ pub fn single(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
                 let nb = name.as_bytes();
                 let (font, base) = if text4_width(nb, &NAME_26) <= 224 { (&NAME_26, 70) } else { (&NAME_22, 68) };
                 w::field(lcd, 8, 224, 43, 76, base, w::fit(nb, font, 224), &w::st(font, TEXT, BG, Align::Left));
-                w::freq(lcd, 8, 232, 92, fl, &DIG_17, &DIG_17, SUB, SUB, BG);
+                let pw = super::home::place_field(lcd, 232, 78, 94, 92, pl.as_bytes(), BG);
+                w::freq(lcd, 8, 232 - pw, 92, fl, &DIG_17, &DIG_17, SUB, SUB, BG);
             }
         });
     }
@@ -208,9 +211,11 @@ pub fn single(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
     if !app.held(10) {
         if bcast || app.strip_blocked() {
             // HOME-14: the broadcast slot is active (or needs the relay); MODE-5.1: the APRS slot is, and APRS listens
-            // (DEC-20: Pager mode's C the same)
+            // (DEC-20: Pager mode's C the same); MODE-5.2: the active slot scans
             let note: &[u8] = if bcast {
                 b""
+            } else if app.scan_mask & 1 << a != 0 {
+                b"Scope off: scanning" // MODE-5.2: the scan has the receiver
             } else if app.aprs_slot(a) {
                 b"Scope off: APRS listens"
             } else if a == crate::aprs::APRS_SLOT && app.pager_on() {
@@ -360,11 +365,15 @@ pub fn activity(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>)
             card_tone(&cfg, &mut cols[1]);
             cols[2].set(super::transmit::power_name(app, s).as_bytes());
         }
-        if app.dirty(R_SUB + p, Mix::new().h(&cols).get()) {
+        // HOME-19: the channel's distance and direction between the tone and the power, where it fits
+        let pl = activity_place(app, s, live, cx.store, &cols);
+        if app.dirty(R_SUB + p, Mix::new().h(&cols).h(&pl).get()) {
             canvas::banded(lcd, 15, y + 46, 211, 15, SURFACE, |b| {
                 w::field(b, 15, 36, y + 46, y + 61, y + 58, cols[0].as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
                 w::field(b, 51, 120, y + 46, y + 61, y + 58, cols[1].as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
                 w::field(b, 156, 70, y + 46, y + 61, y + 58, cols[2].as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
+                // right-aligned 12 px short of the power, over the two fields' blank ends
+                super::home::place_field(b, 214 - text4_width(cols[2].as_bytes(), &UI_12), y + 46, y + 61, y + 58, pl.as_bytes(), SURFACE);
             });
         }
         // The last minute: a bar per 1.2 s bucket heard, newest at the right, on a dotted baseline.
@@ -383,4 +392,16 @@ pub fn activity(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>)
             });
         }
     }
+}
+
+/// HOME-19: the place on the activity layout's value line, empty where it wouldn't fit between the tone and the power
+/// (8 px clear after the tone, 12 before the power).
+pub(crate) fn activity_place(app: &mut App, s: u8, live: &LiveAll, store: &impl ChannelStore, cols: &[Buf<16>; 3]) -> Buf<12> {
+    let pl = super::home::place(app, s, live, store);
+    if place_fits(pl.as_bytes(), cols[1].as_bytes(), cols[2].as_bytes()) { pl } else { Buf::new() }
+}
+
+/// HOME-19: whether the place fits the activity layout's value line between `tone` and `power`.
+pub(crate) fn place_fits(pl: &[u8], tone: &[u8], power: &[u8]) -> bool {
+    !pl.is_empty() && text4_width(pl, &UI_12) + 8 <= 214 - text4_width(power, &UI_12) - 51 - text4_width(tone, &UI_12)
 }

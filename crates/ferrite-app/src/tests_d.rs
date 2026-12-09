@@ -741,7 +741,8 @@ fn owner_card_from_setup_to_boot() {
 }
 
 /// D13: the owner card is user data. Fields as long as Settings holds, in characters the fonts lack, stay in
-/// their 12..228 column; a failed check shows the logo screen instead (BOOT-10).
+/// their 12..228 column; a failed check shows the logo screen instead (BOOT-10). SETUP-11, ferrite#378: the
+/// 40-character e-mail takes two lines, all of it shown, inside the column and above the bottom line.
 #[test]
 fn owner_card_clips_and_yields_to_a_failure() {
     use ferrite_ui::boot::{self, BootInfo, Check, State};
@@ -750,7 +751,8 @@ fn owner_card_clips_and_yields_to_a_failure() {
     s.set_callsign(b"WWWWWWWWWWWW"); // more than Text<10> holds: cut at 10
     s.owner[0].set("\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}".as_bytes()); // 20 bytes: 10 '?'
     s.owner[1].set(&[0xFF; 20]);
-    s.owner[2].set(b"MMMMMMMMMMMMMMMMMMMMMMMMMM");
+    s.set_owner_line(2, &[b'M'; 44]); // cut at 40
+    assert_eq!(s.owner_line(2).len(), 40);
     let ok = [Check { label: "MCU", value: "", state: State::Ok }];
     let mut fb = FrameBuffer::new();
     fb.px.fill(0x1234);
@@ -760,6 +762,16 @@ fn owner_card_clips_and_yields_to_a_failure() {
             assert_eq!(fb.at(x, y), BG, "ink outside the column at {x},{y}");
         }
     }
+    assert_eq!(count_px(&fb, 194, 262, |c| c != BG), 0, "nothing between the e-mail and the bottom line");
+    // Both e-mail lines carry M's, and together all 40 of them: each M inks the same pixels.
+    let m = |y0, y1| count_px(&fb, y0, y1, |c| c != BG);
+    let (l1, l2) = (m(160, 177), m(177, 194));
+    assert!(l1 > 0 && l2 > 0, "two e-mail lines: {l1}, {l2}");
+    let mut one = FrameBuffer::new();
+    let o = ferrite_ui::boot::Owner { name: b"", phone: b"x", email: b"M", email_more: b"" };
+    boot::draw(&mut one, &BootInfo { version: "v0.1.0", callsign: None, line: None, owner: Some(o), checks: &ok, note: None });
+    let per = count_px(&one, 160, 177, |c| c != BG);
+    assert_eq!(l1 + l2, 40 * per, "all 40 characters drawn");
     assert!(count_px(&fb, 80, 96, |c| c != BG) > 100, "the unknown characters drew as '?'");
     let fail = [Check { label: "MCU", value: "", state: State::Fail }];
     boot::draw(&mut fb, &BootInfo { version: "v0.1.0", callsign: s.boot_callsign(), line: s.boot_line(), owner: s.boot_owner(), checks: &fail, note: None });

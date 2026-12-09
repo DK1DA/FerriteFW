@@ -44,6 +44,21 @@ pub fn fit<'a>(s: &'a [u8], f: &Font4, w: i32) -> &'a [u8] {
     &s[..end]
 }
 
+/// A line too long for `w` split in two for two lines (an e-mail, SETUP-11): before its '@' when both parts fit,
+/// else where the first line is full; the second is cut to `w` too. Short enough: the line and nothing.
+pub fn two_lines<'a>(s: &'a [u8], f: &Font4, w: i32) -> (&'a [u8], &'a [u8]) {
+    let first = fit(s, f, w);
+    if first.len() == s.len() {
+        return (s, b"");
+    }
+    let at = s.iter().rposition(|&c| c == b'@').filter(|&i| i > 0 && i <= first.len());
+    let cut = match at {
+        Some(i) if text4_width(&s[i..], f) <= w => i,
+        _ => first.len(),
+    };
+    (&s[..cut], fit(&s[cut..], f, w))
+}
+
 /// [`fit`] inside a widget: the text the caller gave is cut, which [`crate::clipcheck`] notes (a deliberate cut is
 /// fitted by the caller first).
 fn cut<'a>(s: &'a [u8], f: &Font4, w: i32) -> &'a [u8] {
@@ -286,6 +301,9 @@ pub fn freq3(f: Freq10) -> Buf<12> {
 /// The S-meter: 20 segments 8 px wide on a 10 px pitch, 8 px tall. Only segments between the old and new
 /// level are drawn (None: all of them).
 pub const METER_SEGS: u8 = 20;
+/// The meter's width: the last segment ends 8 px after its 10 px step (ferrite#430: clearing 200 px cut into the
+/// label beside it).
+pub const METER_W: i32 = (METER_SEGS as i32 - 1) * 10 + 8;
 pub fn meter(lcd: &mut impl Panel, x: i32, y: i32, old: Option<u8>, lit: u8, on: u16, bg: u16) {
     let (a, b) = match old {
         Some(o) => (o.min(lit), o.max(lit)),
@@ -293,7 +311,7 @@ pub fn meter(lcd: &mut impl Panel, x: i32, y: i32, old: Option<u8>, lit: u8, on:
     };
     if old.is_none() {
         // the whole meter in one band: the gaps' background and every segment (DISP-25)
-        crate::canvas::banded(lcd, x, y, METER_SEGS as i32 * 10, 8, bg, |band| meter_segs(band, x, y, 0, METER_SEGS, lit, on));
+        crate::canvas::banded(lcd, x, y, METER_W, 8, bg, |band| meter_segs(band, x, y, 0, METER_SEGS, lit, on));
     } else {
         meter_segs(lcd, x, y, a, b, lit, on);
     }
@@ -307,7 +325,7 @@ pub fn meter(lcd: &mut impl Panel, x: i32, y: i32, old: Option<u8>, lit: u8, on:
 pub fn meter_peak(lcd: &mut impl Panel, x: i32, y: i32, old: Option<(u8, u8)>, now: (u8, u8), on: u16, bg: u16) {
     let on = if crate::theme::outlined(on) { SUB } else { on };
     match old {
-        None => crate::canvas::banded(lcd, x, y, METER_SEGS as i32 * 10, 8, bg, |band| {
+        None => crate::canvas::banded(lcd, x, y, METER_W, 8, bg, |band| {
             for i in 0..METER_SEGS {
                 peak_seg(band, x + i as i32 * 10, y, seg_look(i, now), on);
             }

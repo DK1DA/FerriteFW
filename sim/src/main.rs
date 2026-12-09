@@ -405,7 +405,7 @@ fn main() {
     press(&mut app, Key::Side(1), 100, &mut t);
     shot!(800, "scope-listen");
     press(&mut app, Key::Side(1), 100, &mut t);
-    app.settings_mut().scope_wf = false;
+    app.settings_mut().scope_wf = true; // back to the default
     app.settings_mut().scope_line = 0;
     home(&mut app, &mut t);
     // Tone search: MENU 0 3 5, found after 2.5 s.

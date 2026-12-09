@@ -24,7 +24,7 @@
 use crate::io::Flash;
 use crate::{crc16, scratch, u16_at, u32_at, Nor, Result, SECTOR};
 use core::cell::Cell;
-use ferrite_app::data::{Contact, Event, Message, MsgState, Pos, Src, Station, Sym, Waypoint, WpSrc, AGO_UNKNOWN};
+use ferrite_app::data::{Contact, Event, Message, MsgState, Pos, Src, Station, Sym, Waypoint, WpSrc, AGO_UNKNOWN, PART_LONG};
 use ferrite_ui::text::Buf;
 
 pub const REC: u32 = 128;
@@ -39,6 +39,8 @@ const CRC_AT: usize = 126;
 /// INBOX-6.1: 0 when the record was stamped with the clock UTC (GPS, or set by hand); erased (0xFF, and every
 /// record from before this byte) when not. Outside the CRC, in events and messages alike.
 pub const CLOCK: usize = 125;
+/// How much of a record [`Ring::head`] reads: up to an event's flags byte ([`EV_FLAGS`]).
+pub const HEAD: usize = 14;
 
 /// What a record's age is reckoned from (INBOX-6.1).
 #[derive(Clone, Copy)]
@@ -172,6 +174,16 @@ impl Ring {
         self.valid(&b, seq).then_some(b)
     }
 
+    /// INBOX-6.2: record `i`'s first [`HEAD`] bytes (seq, time, magic, the read byte, the first body bytes), checked by
+    /// its seq and magic only: a list that looks for one source reads 14 bytes a record, not 128 and a CRC. The
+    /// records it picks are read whole ([`Ring::read`]) after.
+    pub fn head<N: Nor>(&self, f: &Flash<N>, i: u16) -> Option<[u8; HEAD]> {
+        let seq = self.seq(i)?;
+        let mut b = [0u8; HEAD];
+        f.read(self.addr(seq), &mut b).ok()?;
+        (u32_at(&b, 0) == seq && b[8..10] == MAGIC).then_some(b)
+    }
+
     /// The age of record `b` (INBOX-6.1).
     pub fn ago(&self, b: &[u8; REC as usize], c: Clock) -> u32 {
         c.ago(u32_at(b, 4), b[CLOCK] == 0, u32_at(b, 0) >= self.boot.get())
@@ -273,13 +285,27 @@ pub const EVENT_END: usize = 118;
 /// What a queued event carries: the read byte and the body (11..118).
 pub const EVENT_JOB: usize = 1 + EVENT_END - BODY;
 
+/// An event's flags byte (13, in the CRC): bit 0 a position follows; DEC-4.5: bits 1-2 a long page's later part
+/// (1-3, [`Event::part`]), bit 3 a long page's first record. Records from before DEC-4.5 hold 0 or 1 here, so they
+/// read as whole events.
+pub const EV_FLAGS: usize = 13;
+
+fn flags(e: &Event) -> u8 {
+    e.pos.is_some() as u8 | (e.part & 3) << 1 | ((e.part & PART_LONG != 0) as u8) << 3
+}
+
+/// [`Event::part`] from the flags byte ([`EV_FLAGS`]).
+pub(crate) fn part(f: u8) -> u8 {
+    (f >> 1) & 3 | if f & 8 != 0 { PART_LONG } else { 0 }
+}
+
 /// An event as the Storage task queues it ([`crate::store::Job::Log`]): no seq or time yet.
 pub fn event_job(e: &Event) -> [u8; EVENT_JOB] {
     let mut r = [0u8; REC as usize];
     r[READ] = if e.unread { 0xFF } else { 0 };
     r[11] = Src::ALL.iter().position(|s| *s == e.src).unwrap_or(0) as u8;
     r[12] = e.slot;
-    r[13] = e.pos.is_some() as u8;
+    r[13] = flags(e);
     r[14..18].copy_from_slice(&e.freq.to_le_bytes());
     r[18..22].copy_from_slice(&e.id.to_le_bytes());
     r[22..24].copy_from_slice(&e.x.to_le_bytes());
@@ -318,6 +344,7 @@ pub fn event_decode(b: &[u8; REC as usize], ago_s: u32) -> Event {
         x: u16_at(b, 22),
         y: u16_at(b, 24),
         pos,
+        part: part(b[EV_FLAGS]),
         name: text(&b[34..54]),
         text: text(&b[54..118]),
     }

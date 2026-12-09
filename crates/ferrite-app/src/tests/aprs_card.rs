@@ -859,3 +859,67 @@ fn dec_20_1_pager_card_counts_hidden_pages() {
     assert_eq!(k.line.as_bytes(), "Listening \u{b7} 65535 hidden".as_bytes());
     assert!(text4_width(k.line.as_bytes(), &UI_12) <= crate::aprs_card::PAGER_LINE_W);
 }
+
+/// APRS-3.2, DISP-24 (Discord report, Dec 9, 2026): the heard list opened empty, stations then heard one by one.
+/// The first ones clear "No stations heard yet" (it stayed under them); at the list's top the stations heard
+/// show above the one picked (they went above a half-empty page); and what the screen shows, drawn a change at a
+/// time, is what it draws from scratch.
+#[test]
+fn heard_list_shows_stations_heard_while_open() {
+    use crate::screens::aprs::Aprs;
+    use crate::screens::lists::Cursor;
+    let mut a = A::new();
+    a.app.set_aprs_mode(true);
+    a.tick();
+    a.s.request(crate::data::Op::ClearHeard);
+    assert_eq!(a.s.stations(), 0);
+    a.app.open_screen(Screen::Aprs(Aprs { cur: Cursor::default(), station: false, call: 0 }));
+    let mut fb = FrameBuffer::new();
+    a.app.render(&mut fb, &a.live, &Device::default(), &a.s);
+    let same_as_fresh = |a: &mut A, fb: &FrameBuffer, what: &str| {
+        let mut fresh = FrameBuffer::new();
+        a.app.drawn.screen = None;
+        a.app.drawn.sbar = None;
+        a.app.render(&mut fresh, &a.live, &Device::default(), &a.s);
+        let diff = (0..fb.px.len()).filter(|&i| fb.px[i] != fresh.px[i]).count();
+        assert_eq!(diff, 0, "{what}: as drawn from scratch");
+    };
+    let mut now = 10;
+    let picked = |a: &A| match a.app.screen() {
+        Screen::Aprs(s) => (s.cur, a.s.station(s.cur.sel).map(|s| s.call)),
+        _ => panic!("{}", a.app.screen().name()),
+    };
+    let mut first = None;
+    for want in 1..=4u16 {
+        while a.s.stations() < want {
+            a.s.aprs_tick(now, true, true);
+            now += 1;
+            assert!(now < 5000);
+        }
+        a.app.render(&mut fb, &a.live, &Device::default(), &a.s);
+        let (cur, call) = picked(&a);
+        first = first.or(call);
+        assert_eq!(call, first, "{want} heard: the selection stays on the station picked");
+        assert_eq!(cur.top, 0, "{want} heard: the page stays at the top, every station on it");
+        same_as_fresh(&mut a, &fb, &format!("{want} heard"));
+        a.app.render(&mut fb, &a.live, &Device::default(), &a.s);
+    }
+    // the list empty again: the note comes back
+    a.s.request(crate::data::Op::ClearHeard);
+    a.app.render(&mut fb, &a.live, &Device::default(), &a.s);
+    same_as_fresh(&mut a, &fb, "cleared");
+}
+
+/// APRS-3.2: at the top the page stays there; scrolled down, the row picked keeps its place (APRS-3.1); the page
+/// never passes a full one.
+#[test]
+fn heard_to_keeps_the_row_below_the_top() {
+    use crate::screens::lists::Cursor;
+    // at the top: stays at the top while the station picked is on the page
+    assert_eq!(Cursor { sel: 0, top: 0 }.heard_to(1, 20, 8), Cursor { sel: 1, top: 0 });
+    assert_eq!(Cursor { sel: 7, top: 0 }.heard_to(8, 20, 8), Cursor { sel: 8, top: 1 });
+    // further down: the row kept (APRS-3.1, ferrite#316)
+    assert_eq!(Cursor { sel: 10, top: 5 }.heard_to(11, 20, 8), Cursor { sel: 11, top: 6 });
+    // never past a full page
+    assert_eq!(Cursor { sel: 3, top: 3 }.heard_to(4, 6, 8), Cursor { sel: 4, top: 0 });
+}

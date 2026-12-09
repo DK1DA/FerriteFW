@@ -294,6 +294,14 @@ fn kq(l: &mut Line, key: &str, s: &[u8]) {
     q(l, s);
 }
 
+/// SAFE-8.4: after a hang, where it was: ` at=ui.draw irq=radio radio=decoders`.
+fn hang_place(l: &mut Line, at: Option<u32>) {
+    if let Some(m) = at {
+        let [t, s, i, r] = ferrite_core::hangmark::names(m);
+        let _ = uwrite!(l, " at={}.{} irq={} radio={}", t, s, i, r);
+    }
+}
+
 /// ` key=n`.
 fn kn(l: &mut Line, key: &str, n: u32) {
     let _ = uwrite!(l, " {}={}", key, n);
@@ -456,6 +464,7 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 let _ = uwrite!(l, " pc=0x{:x}", cx.dev.restart[0]);
             }
             kn(l, "in_a_row", cx.dev.restart[1]);
+            hang_place(l, cx.dev.hung_at);
         }
     }
     if let Some(l) = d.ln() {
@@ -504,6 +513,10 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         kn(l, "switches", m.switches);
         kn(l, "held_us", m.held_us);
         kn(l, "why", m.why as u32);
+        // SAFE-8.5: only when a switch was given up (the hang mark's step name)
+        if m.stuck != 0 {
+            let _ = uwrite!(l, " clock_stuck={}", ferrite_core::hangmark::ui_step(m.stuck));
+        }
         // SELF-9.1, SELF-9.3: the CPU over the last 10 s, awake at 24 MHz and at the build's speed, the time at 24
         for (k, v) in [("cpu", cx.dev.cpu_pct), ("cpu24", cx.dev.cpu_speeds[0]), ("cpu120", cx.dev.cpu_speeds[1]), ("at24", cx.dev.cpu_speeds[2])] {
             if let Some(v) = v {
@@ -877,7 +890,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         }
         Screen::Crossband(c) => xb_lines(app, cx, c, d),
         Screen::Setup(s) => {
-            let mut rows = [(Buf::<20>::new(), Buf::<32>::new(), false); 10];
+            let mut rows = [(Buf::<20>::new(), Buf::<40>::new(), false); 10]; // 40: the owner card's e-mail (SETUP-11)
             let mut k = 0;
             let (page, of, head, note) = s.shown(app, cx.store.count(), &mut |name, v, sel| {
                 if k < rows.len() {
@@ -1408,7 +1421,8 @@ fn card<S: ChannelStore>(app: &App, cx: &Cx<S>, s: u8, d: &mut Desc) {
     }
     l.push(b" freq=");
     mhz(l, app.shown_freq(s, cx.live));
-    kq(l, "name", app.card_name(s, cx.live, cx.store).as_bytes());
+    let name = app.card_name(s, cx.live, cx.store);
+    kq(l, "name", name.as_bytes());
     if lv.hits > 0 && !app.aprs_slot(s) {
         // LINK-19.4: the scan's hits, as the card shows them ("4 hits"); the APRS card shows none (APRS-17), and
         // without them APRS-29.2's Tracker line fits Live View (LINE_ROOM)
@@ -1490,6 +1504,17 @@ fn card<S: ChannelStore>(app: &App, cx: &Cx<S>, s: u8, d: &mut Desc) {
         kq(l, "shift", o.as_bytes());
         // HOME-4.2: the chip as drawn, "No TX" where PTT can never transmit
         kq(l, "power", crate::screens::transmit::power_name(app, s).as_bytes());
+    }
+    // HOME-19: the channel's distance and direction as drawn ("NE 2.3km"): under a name on the watch and single
+    // layouts, on the value line where it fits on the activity layout
+    let pl = screens::home::place_now(app, s, cx.live, cx.store);
+    let fits = match app.home_layout() {
+        2 => screens::layouts::place_fits(pl.as_bytes(), t.as_bytes(), crate::screens::transmit::power_name(app, s).as_bytes()),
+        0 | 1 => !name.is_empty(),
+        _ => false,
+    };
+    if !pl.is_empty() && fits {
+        kq(l, "place", pl.as_bytes());
     }
     // SQL-12.3: the card's signal as drawn, S-units or dBm (0 7 3 1)
     if app.set.smeter_dbm {
@@ -1764,6 +1789,7 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
                 let _ = uwrite!(l, " pc=0x{:x}", dev.restart[0]);
             }
             kn(l, "in_a_row", dev.restart[1]);
+            hang_place(l, dev.hung_at);
         }
         _ => return false,
     }

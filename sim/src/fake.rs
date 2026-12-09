@@ -832,6 +832,7 @@ pub fn device_at(secs: u64) -> Device {
         audio: [0; 6],
         decode: [0; 18],
         restart: [0; 2],
+        hung_at: None,
         spkmic: false,
         tx_built: true, // the fake radio transmits (into nothing)
         bench: cfg!(feature = "bench"),

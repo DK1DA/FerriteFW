@@ -12,11 +12,11 @@ use ferrite_fuzzkit::{mutate, Fuzz, Rng};
 use std::sync::OnceLock;
 use std::vec::Vec;
 
-const TYPES: [u8; 39] = [
+const TYPES: [u8; 41] = [
     msg::HELLO, msg::INFO, msg::AUTH, msg::READ, msg::WRITE, msg::DELETE, msg::BEGIN, msg::END, msg::USED, msg::READ_MANY,
     msg::WRITE_MANY, msg::STREAM, msg::STREAM_MORE, msg::LOG_READ, msg::SLOT, msg::BAUD, msg::REBOOT, msg::CMD, msg::MORE,
-    msg::KEY, msg::UI, msg::STATE, msg::TUNE, msg::BEACON, msg::PHONE_POS, msg::SUBSCRIBE, msg::EVENT, msg::HEARD,
-    msg::MSGS, msg::MSG_SEND, msg::MSG_STOP, msg::MSG_DELETE, msg::AUDIO, msg::STOCK_RESTORE, msg::DATA_READ,
+    msg::KEY, msg::UI, msg::STATE, msg::TUNE, msg::BEACON, msg::PHONE_POS, msg::FIXED_POS, msg::SUBSCRIBE, msg::EVENT, msg::HEARD,
+    msg::MSGS, msg::MSG_SEND, msg::MSG_STOP, msg::MSG_DELETE, msg::MSG_READ, msg::AUDIO, msg::STOCK_RESTORE, msg::DATA_READ,
     msg::DATA_WRITE, msg::CLOCK, msg::SSB_WRITE, 0x7F,
 ];
 
@@ -233,6 +233,13 @@ fn request(r: &mut Rng) -> (u8, Vec<u8>) {
             }
             p
         }
+        msg::MSG_READ => {
+            // the station: a length and its bytes (empty: all)
+            let t = r.words(&["VE3KPW-9", "ve3kpw-9", "APRS", "WIDE1-1"], 1);
+            let mut p = std::vec![if r.one_in(8) { r.byte() } else { t.len().min(255) as u8 }];
+            p.extend_from_slice(&t[..t.len().min(255)]);
+            p
+        }
         msg::KEY => {
             use ferrite_core::link::key as k;
             let code = match r.below(4) {
@@ -271,6 +278,19 @@ fn request(r: &mut Rng) -> (u8, Vec<u8>) {
                     r.bytes(n)
                 }
             }
+        }
+        msg::PHONE_POS | msg::FIXED_POS => {
+            // LINK-72, LINK-76: a flag or op byte and two positions near and past the edges, an altitude, maybe more
+            let mut p = Vec::new();
+            if ty == msg::FIXED_POS {
+                p.push(r.below(3) as u8);
+            }
+            for _ in 0..2 {
+                p.extend_from_slice(&(*r.pick(&[0i32, 900_000_000, 900_000_001, -1_800_000_000, -1_800_000_001, i32::MIN])).to_le_bytes());
+            }
+            let n = r.below(9);
+            p.extend(r.bytes(n));
+            p
         }
         msg::SLOT | msg::TUNE => {
             let mut p = std::vec![r.below(4) as u8, if ty == msg::TUNE { r.below(20) as u8 } else { r.byte() }];

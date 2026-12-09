@@ -642,7 +642,7 @@ impl SimCore {
             let gps_on = ferrite_app::gpsdata::cfg(app.settings(), app.gps_auto().powered()).on;
             let set = app.settings();
             if !gps_on {
-                let fix = set.fixed_on.then_some(ferrite_app::data::Fix { pos: set.fixed, three_d: false, alt_m: 0, speed_kmh: 0, heading: 0, hdop_x10: 0, used: 0, age_s: ferrite_app::gpsdata::FIXED_AGE, utc_s: 0, phone: false });
+                let fix = set.fixed_on.then_some(ferrite_app::data::Fix { pos: set.fixed, three_d: false, alt_m: 0, speed_kmh: 0, heading: 0, hdop_x10: 0, used: 0, age_s: ferrite_app::gpsdata::FIXED_AGE, utc_s: 0, phone: false, phone_send: false });
                 if store.extra.fix.get() != fix {
                     store.extra.fix.set(fix);
                 }
@@ -684,10 +684,14 @@ impl SimCore {
             if self.repaint && !app.redraw_deferred() {
                 // DISP-31: the same state drawn from scratch must give the same screen.
                 let before: Vec<u16> = (0..H).flat_map(|y| (0..W).map(move |x| (x, y))).map(|(x, y)| self.lcd.fb.at(x, y)).collect();
+                let history = app.redraw_history().map(|(y0, y1)| y0..y1);
                 app.redraw_all();
                 app.render(&mut self.lcd, &radio.live, dev, store);
                 let (mut n, mut b) = (0u32, (u16::MAX, u16::MAX, 0u16, 0u16));
                 for y in 0..H {
+                    if history.as_ref().is_some_and(|h| h.contains(&y)) {
+                        continue; // the scope's waterfall: earlier sweeps (SCOPE-6.2)
+                    }
                     for x in 0..W {
                         if before[(y * W + x) as usize] != self.lcd.fb.at(x, y) {
                             n += 1;
@@ -1352,7 +1356,7 @@ fn power_on(store: &Store, radio: &mut FakeRadio) -> App {
 /// An event for the log, heard now.
 fn log_event(src: Src, slot: u8, freq: freq::Freq10, name: &[u8], text: &[u8]) -> ferrite_app::data::Event {
     use ferrite_ui::text::Buf;
-    ferrite_app::data::Event { src, ago_s: 0, freq, slot, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::from(name), text: Buf::from(text) }
+    ferrite_app::data::Event { part: 0, src, ago_s: 0, freq, slot, unread: true, id: 0, x: 0, y: 0, pos: None, name: Buf::from(name), text: Buf::from(text) }
 }
 
 /// The look review's sample written to a blank flash: its zones, channels (with positions) and range presets,

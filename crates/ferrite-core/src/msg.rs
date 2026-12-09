@@ -1058,6 +1058,9 @@ pub struct Device {
     /// SAFE-8.2 (decision 364): what this start follows: 0 an ordinary start, 1 a hang (the watchdog), else the
     /// fault's address (the high bit set when unknown); and the restarts in a row. The readback's `restart` line.
     pub restart: [u32; 2],
+    /// SAFE-8.4 (decision 547): after a hang, where it was ([`crate::hangmark`]'s four bytes); None after any other
+    /// start, or when the record didn't survive (the bootloader's RAM). The readback's `restart` line.
+    pub hung_at: Option<u32>,
     /// A speaker mic is in the side connector (SND-12, [`crate::acc`]): the Status page shows it.
     pub spkmic: bool,
     /// This build can transmit (`--features tx`).
@@ -1081,6 +1084,8 @@ pub struct McuClock {
     pub held_us: u32,
     /// Why it runs at the build's speed now (`clocktree::why` bits; 0 at rest).
     pub why: u16,
+    /// SAFE-8.5: a switch given up (0 none; else the hang mark's UI step where it stopped): the clock stays as it is.
+    pub stuck: u8,
 }
 
 /// Calibration status from the CAL checks (chapter 35).

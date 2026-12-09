@@ -148,8 +148,10 @@ pub struct RadioUi {
     /// takes the broadcast).
     pub bcast: Option<u8>,
     pub bcast_in: u8,
-    /// BCR-5: when the broadcast slot took the broadcast, for the sleep timer.
+    /// BCR-5: when the broadcast slot last started playing (took the broadcast, \* unmuted it, or the sleep
+    /// timer was set), for the sleep timer; and the sleep timer setting as last seen.
     pub bcast_since: u32,
+    pub sleep_seen: u8,
     /// BCR-4: the mute mask the Radio task was last sent ([`App::send_mute`]).
     pub mute_sent: u8,
     /// The broadcast plays on the SI4732: in [`Mode::Fm`] (the FM screen, or a broadcast slot), or beside home's
@@ -203,6 +205,7 @@ impl RadioUi {
             want_seen: 0,
             bcast: None,
             bcast_since: 0,
+            sleep_seen: 0,
             mute_sent: 0,
             bcast_in: 0,
             fm_on: false,

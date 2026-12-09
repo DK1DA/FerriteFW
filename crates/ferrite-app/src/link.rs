@@ -353,7 +353,7 @@ impl Session {
                 p[..pl].copy_from_slice(f.payload);
                 (self.last, self.seen) = (now, true);
                 if transfer(ty, &p[..pl]) && self.authorised(app) {
-                    app.link_transfer(now); // DISP-30: the LED flashes
+                    app.link_transfer(now); // DISP-30
                 }
                 if ty == msg::STREAM {
                     // LINK-50: its first frame now; the rest as the port has room (the top of `poll`)
@@ -483,7 +483,7 @@ impl Session {
     /// A `WRITE_MANY`'s next record (LINK-41), and its answer once the last is applied or one is refused.
     fn many_poll<S: ChannelStore>(&mut self, app: &mut App, store: &S, now: u32, out: &mut dyn Sink) {
         self.last = now;
-        app.link_transfer(now); // DISP-30: a long `WRITE_MANY` keeps the LED flashing
+        app.link_transfer(now); // DISP-30: a long `WRITE_MANY` stays a transfer
         let seq = self.many.map_or(0, |m| m.seq);
         let mut ans = [0u8; MAX_PAYLOAD];
         while write_room(app, store, self.many.map_or(0, |m| m.what)) {
@@ -589,6 +589,7 @@ impl Session {
             // LINK-69: a beacon now, as the radio's own; transmits, so a PIN lock's Bluetooth needs AUTH first
             // (LINK-30, as every request)
             msg::PHONE_POS => phone_pos(st, p, &mut o), // LINK-72
+            msg::FIXED_POS => fixed_pos(app, p, &mut o), // LINK-76
             msg::BEACON if !p.is_empty() => Status::BadArg,
             msg::BEACON => match crate::screens::opts::send_beacon(app, st) {
                 Ok(()) => Status::Ok,
@@ -618,6 +619,7 @@ impl Session {
             msg::MSG_SEND => sub::msg_send(app, st, dev, p, &mut o),
             msg::MSG_STOP => sub::msg_stop(st, p, &mut o),
             msg::MSG_DELETE => sub::msg_delete(st, p, &mut o),
+            msg::MSG_READ => sub::msg_read(app, st, p, &mut o), // LINK-52.1
             // LINK-13.4: receive audio, the cable only (Bluetooth can't carry 4-12 KB/s, research/ble-speed.md)
             msg::AUDIO if self.by != crate::remote::BY_CABLE => Status::Refused,
             msg::AUDIO => match p.first() {
@@ -1235,8 +1237,14 @@ fn info<S: ChannelStore>(app: &App, st: &S, dev: &Device, o: &mut Out) -> Status
     Status::Ok
 }
 
-/// LINK-72 (decision 388): the phone's position, kept for GPS-3.1 (used locally while fresh, never beaconed).
+/// LINK-72 (decision 388): the phone's position, kept for GPS-3.1 (used locally while fresh); LINK-72.1 (decision
+/// 549): beaconed too when its flags byte says `SEND`.
 fn phone_pos<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
+    let (p, flags) = match p.len() {
+        14 => (p, 0),
+        15 => (&p[..14], p[14]),
+        _ => return Status::BadArg,
+    };
     let [a, b, c, d, e, f, g, h, i, j, k, l, m, n] = *p else { return Status::BadArg };
     let (lat, lon) = (i32::from_le_bytes([a, b, c, d]), i32::from_le_bytes([e, f, g, h]));
     let alt = i16::from_le_bytes([i, j]);
@@ -1246,7 +1254,30 @@ fn phone_pos<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
         return Status::Invalid;
     }
     let pos = crate::data::Pos { lat, lon };
-    st.data().phone_position(crate::data::PhonePos { pos, alt_m: (alt != 0x7FFF).then_some(alt), acc_m, age_s });
+    let send = flags & ferrite_core::link::phone_pos::SEND != 0;
+    st.data().phone_position(crate::data::PhonePos { pos, alt_m: (alt != 0x7FFF).then_some(alt), acc_m, age_s, send });
+    Status::Ok
+}
+
+/// LINK-76 (decision 549): the fixed position (0 6 9, GPS-3) set or cleared, as the menu's editor and `set 0 6 9`
+/// do: in the settings, saved with them; the altitude kept when 0x7FFF.
+fn fixed_pos(app: &mut App, p: &[u8], o: &mut Out) -> Status {
+    match *p {
+        [0] => app.set.fixed_on = false,
+        [1, a, b, c, d, e, f, g, h, i, j] => {
+            let (lat, lon) = (i32::from_le_bytes([a, b, c, d]), i32::from_le_bytes([e, f, g, h]));
+            if lat.unsigned_abs() > 900_000_000 || lon.unsigned_abs() > 1_800_000_000 {
+                o.put(b"position out of range");
+                return Status::Invalid;
+            }
+            let alt = i16::from_le_bytes([i, j]);
+            (app.set.fixed, app.set.fixed_on) = (crate::data::Pos { lat, lon }, true);
+            if alt != 0x7FFF {
+                app.set.fixed_alt = alt;
+            }
+        }
+        _ => return Status::BadArg,
+    }
     Status::Ok
 }
 
@@ -1535,7 +1566,8 @@ fn name_of<const N: usize>(b: &[u8]) -> Option<Buf<N>> {
 }
 
 /// DISP-30: the requests of a big transfer, records read or written (channels, zones, presets, settings, the lists,
-/// APRS heard and messages, the event log, a stock restore), which flash the LED; not the screen readback, keys,
+/// APRS heard and messages, the event log, a stock restore), for the busy note (the LED stays dark, decision 537); not
+/// the screen readback, keys,
 /// commands, events or audio.
 fn transfer(ty: u8, p: &[u8]) -> bool {
     match ty {
@@ -1738,7 +1770,7 @@ fn log_read_at<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> (Status, Optio
 /// One event log record (LINK-42) as `LOG_READ` and the event log's `EVENT` (LINK-57) give it; false (nothing put)
 /// when it doesn't fit.
 fn log_record(o: &mut Out, seq: u32, e: &crate::data::Event) -> bool {
-    use ferrite_core::link::{LOG_FIXED, LOG_POS, LOG_UNREAD};
+    use ferrite_core::link::{LOG_FIXED, LOG_LONG, LOG_PART, LOG_PART_SHIFT, LOG_POS, LOG_UNREAD};
     let (nm, tx) = (e.name.as_bytes(), e.text.as_bytes());
     let k = LOG_FIXED + if e.pos.is_some() { 8 } else { 0 } + 2 + nm.len() + tx.len();
     if o.n + k > MAX_PAYLOAD {
@@ -1746,7 +1778,14 @@ fn log_record(o: &mut Out, seq: u32, e: &crate::data::Event) -> bool {
     }
     o.put(&seq.to_le_bytes());
     o.put(&e.ago_s.to_le_bytes());
-    let flags = if e.unread { LOG_UNREAD } else { 0 } | if e.pos.is_some() { LOG_POS } else { 0 };
+    let mut flags = if e.unread { LOG_UNREAD } else { 0 } | if e.pos.is_some() { LOG_POS } else { 0 };
+    // DEC-4.5: a long page's first record, or one of its later parts and its number
+    if e.part & crate::data::PART_LONG != 0 {
+        flags |= LOG_LONG;
+    }
+    if e.is_part() {
+        flags |= LOG_PART | (e.part & 3) << LOG_PART_SHIFT;
+    }
     o.put(&[e.src as u8, e.slot, flags]);
     o.put(&e.freq.to_le_bytes());
     o.put(&e.id.to_le_bytes());

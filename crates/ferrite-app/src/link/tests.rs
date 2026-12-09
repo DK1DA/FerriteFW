@@ -316,6 +316,30 @@ fn settings_round_trip_keeps_protected() {
     assert_eq!(pc.app.set.pin, 1234, "kept, not zeroed by the masked read");
 }
 
+/// SETUP-11, ferrite#378: a 40-character e-mail written over the link reaches the radio whole and reads back
+/// whole; the name and phone as written.
+#[test]
+fn setup_11_a_40_character_email_round_trips_the_link() {
+    let mut pc = Pc::new(true);
+    let rec = pc.read(what::SETTINGS, 0).unwrap();
+    let mut s = Settings::DEFAULT;
+    s.load(&mut Rd { b: &rec, n: 0 });
+    let long = b"firstname.lastname@mail.example-club.org";
+    s.set_owner_line(0, b"Sam Fernandez");
+    s.set_owner_line(2, long);
+    let mut out = std::vec![0u8; RECORD_MAX];
+    let mut w = Window { b: &mut out, from: 0, n: 0 };
+    s.save(&mut w);
+    let n = w.n;
+    assert_eq!(pc.write(what::SETTINGS, 0, &out[..n], 100).0, 0);
+    assert_eq!(pc.app.set.owner_line(2).as_bytes(), long, "on the radio");
+    assert_eq!(pc.app.set.owner_line(0).as_bytes(), b"Sam Fernandez");
+    let back = pc.read(what::SETTINGS, 0).unwrap();
+    let mut r = Settings::DEFAULT;
+    r.load(&mut Rd { b: &back, n: 0 });
+    assert_eq!(r.owner_line(2).as_bytes(), long, "read back");
+}
+
 /// PWR-24.1 (decision 328): a settings write sets Low Power Mode (0 7 7 2) and its Auto level (0 7 7 3) as the menu
 /// does: On goes in at once, Off comes out; the KISS port stays the radio's (LINK-5, KISS-7).
 #[test]
@@ -2343,4 +2367,64 @@ fn radio_record_reads_and_writes() {
     assert_eq!(buf[2], 0, "no fix");
     assert_eq!((i32::from_le_bytes(buf[4..8].try_into().unwrap()), i32::from_le_bytes(buf[8..12].try_into().unwrap())), (491_234_567, -1_231_234_567));
     assert_eq!(&buf[12..14], &[0xFF, 0xFF]);
+}
+
+/// DEC-4.5, LINK-42: over the link a long page's first record has `LOG_LONG` in its flags, and each later part
+/// `LOG_PART` with its number (1-3) in bits 4-5, read already; any other record neither.
+#[test]
+fn dec_4_5_long_page_flags_on_the_link() {
+    use crate::data::{Event, Src, PART_LONG};
+    use ferrite_core::link::{LOG_LONG, LOG_PART, LOG_PART_SHIFT, LOG_UNREAD, MAX_PAYLOAD};
+    let base = Event { part: 0, src: Src::Pocsag, ago_s: 0, freq: 0, slot: 2, unread: true, id: 42, x: 1200, y: 3, pos: None, name: Buf::new(), text: Buf::from(b"TEXT") };
+    for (part, unread, want) in [(0, true, LOG_UNREAD), (PART_LONG, true, LOG_UNREAD | LOG_LONG), (1, false, LOG_PART | 1 << LOG_PART_SHIFT), (3, false, LOG_PART | 3 << LOG_PART_SHIFT)] {
+        let mut p = [0u8; MAX_PAYLOAD];
+        let mut o = super::Out { a: &mut p, n: 0 };
+        assert!(super::log_record(&mut o, 7, &Event { part, unread, ..base }));
+        assert_eq!(p[10], want, "part {part}");
+    }
+}
+
+/// LINK-76 (decision 549): `FIXED_POS` sets the fixed position (0 6 9) as the menu's editor does, its altitude kept
+/// on 0x7FFF; 0 clears it; out of range `invalid` and any other length `bad argument`, nothing changed.
+#[test]
+fn fixed_position_by_command() {
+    let mut pc = Pc::new(true);
+    let set = |lat: i32, lon: i32, alt: i16| {
+        let mut p = std::vec![1u8];
+        p.extend_from_slice(&lat.to_le_bytes());
+        p.extend_from_slice(&lon.to_le_bytes());
+        p.extend_from_slice(&alt.to_le_bytes());
+        p
+    };
+    pc.app.set.fixed_alt = 123;
+    assert_eq!(pc.ask(msg::FIXED_POS, &set(492_827_000, -1_231_207_000, 0x7FFF)).0, Status::Ok as u8);
+    assert!(pc.app.set.fixed_on);
+    assert_eq!((pc.app.set.fixed.lat, pc.app.set.fixed.lon, pc.app.set.fixed_alt), (492_827_000, -1_231_207_000, 123), "altitude kept");
+    assert_eq!(pc.ask(msg::FIXED_POS, &set(1, 2, 40)).0, Status::Ok as u8);
+    assert_eq!(pc.app.set.fixed_alt, 40);
+    let (s, why) = pc.ask(msg::FIXED_POS, &set(900_000_001, 0, 0));
+    assert_eq!((s, &why[..]), (Status::Invalid as u8, &b"position out of range"[..]));
+    assert_eq!(pc.ask(msg::FIXED_POS, &set(0, -1_800_000_001, 0)).0, Status::Invalid as u8);
+    assert_eq!((pc.app.set.fixed.lat, pc.app.set.fixed.lon), (1, 2), "a refusal changes nothing");
+    assert_eq!(pc.ask(msg::FIXED_POS, &[1, 2, 3]).0, Status::BadArg as u8);
+    assert_eq!(pc.ask(msg::FIXED_POS, &[]).0, Status::BadArg as u8);
+    assert!(pc.app.set.fixed_on);
+    assert_eq!(pc.ask(msg::FIXED_POS, &[0]).0, Status::Ok as u8);
+    assert!(!pc.app.set.fixed_on, "cleared");
+}
+
+/// LINK-72, LINK-72.1 (decision 549): `PHONE_POS` takes 14 bytes, or 15 with the flags byte; any other length is
+/// `bad argument`.
+#[test]
+fn phone_position_with_its_flags() {
+    let mut pc = Pc::new(true);
+    let mut p = std::vec::Vec::new();
+    p.extend_from_slice(&492_827_000i32.to_le_bytes());
+    p.extend_from_slice(&(-1_231_207_000i32).to_le_bytes());
+    p.extend_from_slice(&[0xFF, 0x7F, 8, 0, 0, 0]);
+    assert_eq!(pc.ask(msg::PHONE_POS, &p).0, Status::Ok as u8, "14 bytes, as before");
+    p.push(ferrite_core::link::phone_pos::SEND);
+    assert_eq!(pc.ask(msg::PHONE_POS, &p).0, Status::Ok as u8, "with SEND");
+    p.push(0);
+    assert_eq!(pc.ask(msg::PHONE_POS, &p).0, Status::BadArg as u8);
 }

@@ -11,7 +11,7 @@ use crate::acars::SLOT;
 use crate::chan::ChannelStore;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
-use ferrite_core::acars::{data_kind, label, label_text, DataKind, Msg, CUT, GAP, JOIN_MAX, NAK};
+use ferrite_core::acars::{data_kind, label, label_text, DataKind, Msg, CUT, GAP, NAK};
 use ferrite_core::airlines::{self, Airline};
 use ferrite_core::keys::Key;
 use ferrite_ui::assets::*;
@@ -77,16 +77,6 @@ fn radio_state(app: &App, live: &ferrite_core::msg::LiveAll) -> u8 {
     }
 }
 
-/// Message `i` and its text, made safe to draw: line feeds kept, other control characters as spaces.
-fn message(st: &impl ChannelStore, i: u16, text: &mut [u8; JOIN_MAX]) -> Option<(Msg, usize)> {
-    let (m, n) = st.data().acars()?.get(i, text)?;
-    for c in &mut text[..n] {
-        if *c != b'\n' && (*c < 0x20 || *c >= 0x7F) {
-            *c = b' ';
-        }
-    }
-    Some((m, n))
-}
 
 /// ACARS-6: the flight's airline from the table in the SPI flash (None: no flight, no table, not in it).
 fn airline(st: &impl ChannelStore, rows: u16, m: &Msg) -> Option<Airline> {
@@ -282,11 +272,12 @@ impl Acars {
     /// ACARS-7: one message.
     fn render_detail(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let st = cx.store;
-        let mut text = [0u8; JOIN_MAX];
-        let Some((m, len)) = message(st, self.cur.sel, &mut text) else {
+        // the text read where the log keeps it (up to 1760 characters, ACARS-2.4: no copy on the stack), made safe to
+        // draw as it was kept (line feeds kept, other control characters as spaces)
+        let log = st.data().acars().map(|a| a.log());
+        let Some((m, text)) = log.as_ref().and_then(|l| l.get(self.cur.sel)) else {
             return app.empty(lcd, b"No such message", b"The list changed");
         };
-        let text = &text[..len];
         let now_s = app.now / 1000;
         let age = now_s.wrapping_sub(m.at_s);
         let air = airline(st, self.air, &m);

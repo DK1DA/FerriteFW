@@ -216,10 +216,14 @@ fn owner_lines(app: &App, lcd: &mut impl Panel) {
         return;
     }
     lcd.fill(10, 186, 220, 1, LINE);
-    lcd.text4_aligned(120, 206, Align::Center, b"IF FOUND, PLEASE CONTACT", &UI_12, SUB, BG);
+    // SETUP-11 (ferrite#378): an e-mail too long for one line takes two; the block moves up 4 px for it.
+    let email = s.owner_line(2);
+    let (e1, e2) = w::two_lines(email.as_bytes(), &UI_12B, 220);
+    let up = if e2.is_empty() { 0 } else { 4 };
+    lcd.text4_aligned(120, 206 - up / 2, Align::Center, b"IF FOUND, PLEASE CONTACT", &UI_12, SUB, BG);
     // PIN-2.1: the name first and larger (what a finder reads), then the callsign, phone and e-mail.
-    let mut y = 228;
-    for (k, line) in [s.owner[0].as_bytes(), s.callsign.as_bytes(), s.owner[1].as_bytes(), s.owner[2].as_bytes()].into_iter().enumerate() {
+    let mut y = 228 - up;
+    for (k, line) in [s.owner[0].as_bytes(), s.callsign.as_bytes(), s.owner[1].as_bytes(), e1, e2].into_iter().enumerate() {
         if line.is_empty() {
             continue;
         }
@@ -422,7 +426,7 @@ impl View for Pin {
         }
         // No "forgot it" hint on the screen (Alex, Oct 15, 2026): the way out (hold MENU at power on, PIN-6) is in the
         // manual only.
-        if self.blocks() && app.dirty(R_HELP, Mix::new().h(&app.set.owner).h(&app.set.callsign).get()) {
+        if self.blocks() && app.dirty(R_HELP, Mix::new().h(&app.set.owner).h(&app.set.email_more).h(&app.set.callsign).get()) {
             owner_lines(app, lcd);
         }
     }

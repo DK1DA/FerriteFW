@@ -80,8 +80,32 @@ pub struct Event {
     pub x: u16,
     pub y: u16,
     pub pos: Option<Pos>,
+    /// DEC-4.5: 0 for a whole event; [`PART_LONG`] on a long page's first record, whose text goes on in later
+    /// records; 1 to 3 on those later records (part 1 holds characters 64 to 127, and so on), which no list shows.
+    pub part: u8,
     pub name: Buf<20>,
     pub text: Buf<64>,
+}
+
+/// What [`Data::event_head`] reads of an event (INBOX-6.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EventHead {
+    pub src: Src,
+    /// A long page's later record ([`Event::is_part`]).
+    pub part: bool,
+    pub unread: bool,
+}
+
+/// [`Event::part`]: a long page's first record, its text continued in later records (DEC-4.5).
+pub const PART_LONG: u8 = 0x80;
+/// A long page's whole text: four records' text fields, cut at [`ferrite_core::decoders::PAGE_TEXT`] (DEC-4.5).
+pub const PAGE_MAX: usize = ferrite_core::decoders::PAGE_TEXT;
+
+impl Event {
+    /// A long page's later record (DEC-4.5): never a row of its own, never unread.
+    pub fn is_part(&self) -> bool {
+        self.part & 3 != 0
+    }
 }
 
 /// APRS symbols the heard list names (APRS-3).
@@ -233,6 +257,8 @@ pub struct PhonePos {
     pub alt_m: Option<i16>,
     pub acc_m: u16,
     pub age_s: u16,
+    /// LINK-72.1 (decision 549): sent with `SEND`: APRS beacons may send it.
+    pub send: bool,
 }
 
 /// The latest fix (GPS-2): consumers see its age.
@@ -248,8 +274,11 @@ pub struct Fix {
     pub age_s: u16,
     /// UTC seconds of the day.
     pub utc_s: u32,
-    /// GPS-3.1 (decision 388): the phone's position (LINK-72), not the radio's own: used here, never beaconed.
+    /// GPS-3.1 (decision 388): the phone's position (LINK-72), not the radio's own: used here, beaconed only with
+    /// [`Fix::phone_send`].
     pub phone: bool,
+    /// LINK-72.1 (decision 549): the phone's position sent with `SEND`: APRS beacons send it (Follow the phone).
+    pub phone_send: bool,
 }
 
 /// A satellite in view.
@@ -381,6 +410,8 @@ pub enum Op {
     ClearLog,
     /// APRS-46: every message to us read (and its log entry, INBOX-7.1); every message gone, both ways.
     MessagesReadAll,
+    /// LINK-52.1: every unread message to us from this station (any case) read, and its log entry (INBOX-7.1).
+    MessagesReadFrom(Buf<10>),
     ClearMessages,
     /// Channels by number (CHAN-13: deleting happens only in the browser).
     DeleteChannel(u16),
@@ -532,6 +563,12 @@ pub trait Data {
     fn event(&self, _i: u16) -> Option<Event> {
         None
     }
+    /// INBOX-6.2: event `i`'s source, whether it's a long page's later part and whether it's unread, without the
+    /// whole record, for the lists that look through the log for one source (the inbox's pages, DEC-22). By
+    /// default from [`Data::event`].
+    fn event_head(&self, i: u16) -> Option<EventHead> {
+        self.event(i).map(|e| EventHead { src: e.src, part: e.is_part(), unread: e.unread })
+    }
     /// Event `i`'s sequence number (newest first, as [`Data::event`]): one more for each event ever logged, so the
     /// link's `LOG_READ` (LINK-42) can go on from where it was while new ones arrive. By default the count.
     fn event_seq(&self, i: u16) -> Option<u32> {
@@ -647,8 +684,13 @@ pub trait Data {
         None
     }
     /// GPS-3.1 (LINK-72): the phone's position, as the link's `POSITION` gives it: used while fresh when the radio
-    /// has no fix of its own (never beaconed). A store without GPS data ignores it.
+    /// has no fix of its own (beaconed only when sent so, LINK-72.1). A store without GPS data ignores it.
     fn phone_position(&self, _p: PhonePos) {}
+    /// LINK-72.1 (decision 549): a fresh phone position beacons may send is there, whether or not the radio has a
+    /// fix of its own (GPS-1.5: then APRS doesn't need the module, so Auto can let it sleep).
+    fn phone_send(&self) -> bool {
+        false
+    }
     fn sats(&self) -> u8 {
         0
     }
