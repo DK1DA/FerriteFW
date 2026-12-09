@@ -4,7 +4,7 @@
 use crate::data::{Event, Src};
 use crate::App;
 use ferrite_core::decoders::Page;
-use ferrite_core::msg::LiveAll;
+use ferrite_core::msg::{LiveAll, RadioCmd};
 use ferrite_ui::text::Buf;
 use ufmt::uwrite;
 
@@ -166,6 +166,11 @@ impl App {
         self.pages_boot = self.pages_boot.saturating_add(1); // DEC-20.1: the card's count and newest page
         self.last_page = (p.capcode, self.now);
         self.last_page_name = name.unwrap_or_default();
+        // DEC-7.1 (ferrite#433): a page shown plays the message sound, as a message to you does (APRS-6.1); from
+        // DAC1, so the slot's quick mute (HOME-15, the received audio only) doesn't silence it
+        if self.aprs.sound != 0 {
+            self.out.push(RadioCmd::Chime { sound: self.aprs.sound, level: self.set.msg_level() });
+        }
         // DEC-4.5: past the record's 64 characters, the first record of a long page ([`log_parts`] logs the rest)
         let part = if text.len() > PART_TEXT { crate::data::PART_LONG } else { 0 };
         Some(Event { part, src: Src::Pocsag, ago_s: 0, freq, slot, unread: true, id: p.capcode, x: p.baud, y: p.function as u16, pos: None, name: Buf::new(), text: Buf::from(text) })
@@ -220,6 +225,38 @@ mod tests {
         t.app.set_pager(false);
         assert_eq!(t.app.aprs_holder(), Some(crate::aprs::Holder::Mode), "APRS mode back");
         assert!(!t.app.pager_wanted(&live));
+    }
+
+    /// DEC-7.1, ferrite#433: a page shown plays the message sound (0 7 5 5, APRS-6.1) at its volume (0 7 5 6), with
+    /// the pager slot quick-muted too (HOME-15 keeps only the received audio off); a page dropped (DEC-4.2) or
+    /// repeated (DEC-4.3) plays nothing, nor does Off.
+    #[test]
+    fn dec_7_1_a_page_plays_the_message_sound_when_muted() {
+        use ferrite_core::msg::RadioCmd;
+        use ferrite_core::tonegen::CHIME_DEFAULT;
+        let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
+        t.app.set_pager(true);
+        t.app.mute |= 1 << crate::aprs::APRS_SLOT; // \* on home (HOME-15)
+        let live = LiveAll::default();
+        let names = crate::sample::Sample::new();
+        let chimes = |app: &mut App| {
+            let mut n = std::vec::Vec::new();
+            while let Some(c) = app.pop_cmd() {
+                if let RadioCmd::Chime { sound, level } = c {
+                    n.push((sound, level));
+                }
+            }
+            n
+        };
+        chimes(&mut t.app);
+        assert!(t.app.pager_hit(&page(1_234_567, b"CALL THE OFFICE"), &live, &names).is_some());
+        assert_eq!(chimes(&mut t.app), [(CHIME_DEFAULT, t.app.set.msg_level())], "the message sound, muted or not");
+        assert!(t.app.pager_hit(&page(1_234_567, b"CALL THE OFFICE"), &live, &names).is_none(), "a repeat");
+        assert!(t.app.pager_hit(&page(7, b""), &live, &names).is_none(), "tone only");
+        assert!(chimes(&mut t.app).is_empty(), "nothing for a page not shown");
+        t.app.aprs.sound = 0;
+        assert!(t.app.pager_hit(&page(1_234_568, b"ANOTHER"), &live, &names).is_some());
+        assert!(chimes(&mut t.app).is_empty(), "Off");
     }
 
     #[test]
