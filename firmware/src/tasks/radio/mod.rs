@@ -235,6 +235,9 @@ struct Radio {
     aprs_sq: [ferrite_core::aprssq::AprsSq; 2],
     /// PWR-26.9: the APRS slot's squelch as the DSP task last heard it ([`DspCmd::Squelch`]).
     aprs_open_sent: bool,
+    /// APRS-21.2.1: the slots that deferred to the APRS slot in the last watch turn. A scan on one steps on:
+    /// it has no chip of its own there, so it would wait for an answer forever (ferrite#487).
+    deferred: u8,
     ssb_at: SsbAt,
     /// TERM-29.4 (a bench test): slots received on the other band's chip (`bk swap`); 0 outside the bench builds.
     swap: u8,
@@ -838,6 +841,7 @@ pub async fn task() {
         soft_sq: [ferrite_core::softsq::SoftSq::DEFAULT; 2],
         aprs_sq: [ferrite_core::aprssq::AprsSq::NEW; 2],
         aprs_open_sent: false,
+        deferred: 0,
         ssb_at: None,
         swap: 0,
         sq_key: [None; 2],
