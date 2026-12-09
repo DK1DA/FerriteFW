@@ -127,7 +127,10 @@ impl View for Log {
                 return s.render(app, lcd, cx);
             }
         }
-        app.page(lcd, self.detail);
+        // DISP-31: an event's detail and "No such event" draw different regions, so each is its own page (ferrite#516:
+        // the log cleared from Console under an open event left its rows behind the empty note)
+        let gone = self.detail && data.event(self.cur.sel).is_none();
+        app.page(lcd, (self.detail, gone));
         if !app.gate((self, data.version(), cx.dev.clock_min)) {
             return;
         }

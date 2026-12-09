@@ -85,6 +85,8 @@ enum Step {
     Term(&'static str),
     /// The clock moved on, minutes (the satellites' passes come and go).
     Clock(u32),
+    /// The event log cleared from outside the screen (Console's link), as the store sees it.
+    ClearLog,
     Wait(u32),
 }
 
@@ -130,6 +132,11 @@ impl Step {
                 r.wait(300);
             }
             Step::Term(l) => crash::term(r, l),
+            Step::ClearLog => {
+                use ferrite_app::chan::ChannelStore as _;
+                r.sim.store().data().request(ferrite_app::data::Op::ClearLog);
+                r.wait(200);
+            }
             Step::Clock(min) => {
                 r.sim.set_clock(1_791_400_000 + r.t as u64 / 1000 + min as u64 * 60);
                 r.wait(200);
@@ -154,6 +161,7 @@ impl Step {
             Step::Jump(i) => format!("jump {i} ({}); wait 300ms", jump_names().nth(i).unwrap_or_default()),
             Step::Term(l) => format!("term {l}"),
             Step::Clock(m) => format!("clock +{m}"),
+            Step::ClearLog => "clear log".into(),
             Step::Wait(ms) => format!("wait {ms}ms"),
         }
     }
@@ -415,4 +423,12 @@ fn message_gone_under_the_open_page() {
     use ferrite_sim::simcore::Event as E;
     let j = jump_names().position(|n| n.starts_with("C6 ")).expect("C6 APRS message");
     found(&[Jump(j), Wait(300), Event(E::FmStation), Tap(Key::Left), Wait(300), Tap(Key::Left), Wait(300)]);
+}
+
+/// ferrite#516: the log cleared from outside (Console) while an event's detail was open; "No such event" is drawn on a
+/// fresh page, not over the old event's rows (DISP-31).
+#[test]
+fn event_gone_under_the_detail_page() {
+    let detail = jump_names().position(|n| n == "C2 Event detail").expect("C2");
+    found(&[Jump(detail), Wait(300), ClearLog, Wait(300)]);
 }
