@@ -35,17 +35,24 @@ struct Got {
     mode: Option<&'static str>,
     lines: Vec<(u16, Vec<u16>)>,
     end: Option<bool>,
+    /// Every start, and the lines each picture had when it ended (SSTV-2.5: a picked mode replaced has none).
+    starts: u32,
+    ended: Vec<(bool, usize)>,
+    since: usize,
 }
 
 impl Sink for Got {
     fn start(&mut self, mode: &'static Mode) {
         self.mode = Some(mode.name);
+        self.starts += 1;
+        self.since = self.lines.len();
     }
     fn line(&mut self, y: u16, px: &[u16; WIDTH]) {
         self.lines.push((y, px.to_vec()));
     }
     fn end(&mut self, complete: bool) {
         self.end = Some(complete);
+        self.ended.push((complete, self.lines.len() - self.since));
     }
 }
 
@@ -353,5 +360,26 @@ fn keeps_going_after_a_slip() {
             assert!(got.lines.len() + 16 >= m.lines as usize, "{} {what}: {} lines", m.name, got.lines.len());
             assert!(mean < 16.0, "{} {what}: mean {mean}", m.name);
         }
+    }
+}
+
+/// SSTV-2.5 with a header: the mode picked by hand, then a sender that sends its VIS anyway (Bob LB5JJ, Dec 8,
+/// 2026: Scottie S1 picked stopped after 4-6 lines, Auto decoded it).
+#[test]
+fn forced_mode_then_vis() {
+    for &m in MODES.iter() {
+        let audio = air(m, 24_000, 300.0, true);
+        let mut d = Decoder::new(24_000);
+        let mut got = Got::default();
+        d.force(m, &mut got);
+        d.feed(&audio, &mut got);
+        let (mean, _) = score(m, &got);
+        let last = got.lines.iter().map(|l| l.0).max().unwrap_or(0);
+        println!("{:10} forced, then its VIS: {} lines, the last {last}, mean {mean:.1}, ends {:?}", m.name, got.lines.len(), got.ended);
+        // the picked mode's wait ends with no lines (no picture, no toast), then the header's picture whole
+        assert!(got.ended.iter().rev().skip(1).all(|&(_, n)| n == 0), "{}: {:?}", m.name, got.ended);
+        assert_eq!(got.ended.last(), Some(&(true, m.lines as usize)), "{}", m.name);
+        assert!(got.lines.len() + 4 >= m.lines as usize, "{}: {} lines", m.name, got.lines.len());
+        assert!(mean < 12.0, "{}: mean {mean}", m.name);
     }
 }

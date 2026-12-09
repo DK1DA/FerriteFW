@@ -239,6 +239,9 @@ struct Img {
     /// SSTV-2.7: the lock was lost: the frame due next and where it was due (sample), while the next sync is
     /// looked for anywhere ([`Img::hunt`]).
     lost: Option<(u16, u32)>,
+    /// Started by [`Decoder::force`], not a VIS: until two syncs are confirmed (the fit has two points; one can be
+    /// the header's tones in a sync window) it gives no lines and gives way to a header (SSTV-2.5).
+    forced: bool,
 }
 
 /// SSTV-2.7: syncs missed in a row, the line timing known, before the next one is looked for anywhere.
@@ -304,7 +307,7 @@ impl Decoder {
         // a frame start placed now; the first syncs found put it right (the fit takes over after four)
         self.begin(mode, self.n, sink);
         if let Some(i) = self.img.as_mut() {
-            i.hunt = Some(0);
+            (i.hunt, i.forced) = (Some(0), true);
         }
     }
 
@@ -344,7 +347,10 @@ impl Decoder {
         if self.low_run == 20 && self.vis_at.is_none() && b >= 140 {
             let s = b - 19;
             let lead = (s - 120..s - 20).filter(|&k| near(at(k), LEADER_HZ, 150.0)).count();
-            let busy = self.img.as_ref().is_some_and(|i| i.missed < 3);
+            // SSTV-2.5: a mode picked by hand with no sync confirmed yet isn't busy: the sender's header places the
+            // picture (its start bit, 30 ms of 1200 Hz, otherwise reads as a line's sync and every line after is
+            // misplaced: Bob LB5JJ, Dec 8, 2026)
+            let busy = self.img.as_ref().is_some_and(|i| i.missed < 3 && !(i.forced && i.fit.n < 2.0));
             if lead >= 70 && !busy {
                 self.vis_at = Some(s);
             }
@@ -377,7 +383,7 @@ impl Decoder {
         let per_us = self.rate as f32 / 1e6;
         let start = image_start + (mode.lead_us() as f32 * per_us) as u32;
         let period = mode.frame_us() as f32 * per_us;
-        let mut img = Img { mode, frame: 0, start, frac: 0.0, period, per_us, seg: 0, seg_start: 0.0, seg_end: 0.0, win: (0.0, 0.0), sync_n: 0, sync_sum: 0.0, t0: start, fit: Fit::default(), missed: 0, hunt: None, sep: (0.0, 0), sep_bad: 0, lost: None };
+        let mut img = Img { mode, frame: 0, start, frac: 0.0, period, per_us, seg: 0, seg_start: 0.0, seg_end: 0.0, win: (0.0, 0.0), sync_n: 0, sync_sum: 0.0, t0: start, fit: Fit::default(), missed: 0, hunt: None, sep: (0.0, 0), sep_bad: 0, lost: None, forced: false };
         Self::layout(&mut img);
         self.acc.clear();
         self.img = Some(img);
@@ -521,7 +527,9 @@ impl Decoder {
                 i.sep_bad = 0;
             }
         }
-        self.emit(&i, sink);
+        if !(i.forced && i.fit.n < 2.0) {
+            self.emit(&i, sink);
+        }
         let next = i.frame + 1;
         // a forced mode's lock that keeps missing (Scottie's starting sync taken for a frame's): hunt again
         if i.missed >= 3 && i.fit.n < 4.0 && next < i.mode.frames {
