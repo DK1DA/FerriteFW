@@ -2700,9 +2700,9 @@ fn system_clock_row() {
         String::from_utf8(b.as_bytes().to_vec()).unwrap()
     };
     assert_eq!(show(&Device::default()), "Not measured", "the simulators");
-    let mut d = Device { mcu: ferrite_core::msg::McuClock { mhz: 24, switches: 1_234, held_us: 180, why: 0 }, ..Default::default() };
+    let mut d = Device { mcu: ferrite_core::msg::McuClock { mhz: 24, switches: 1_234, held_us: 180, why: 0, stuck: 0 }, ..Default::default() };
     assert_eq!(show(&d), "24 MHz \u{b7} 1,234 switches");
-    d.mcu = ferrite_core::msg::McuClock { mhz: 120, switches: 1, held_us: 180, why: 1 };
+    d.mcu = ferrite_core::msg::McuClock { mhz: 120, switches: 1, held_us: 180, why: 1, stuck: 0 };
     assert_eq!(show(&d), "120 MHz \u{b7} 1 switch");
     d.mcu.switches = 1_002_003;
     assert_eq!(show(&d), "120 MHz \u{b7} 1,002,003 switches");

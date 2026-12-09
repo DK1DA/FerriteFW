@@ -47,6 +47,10 @@ pub mod ui {
     pub const TICK: u8 = 9;
     /// Satellite pass prediction (SAT-6).
     pub const SAT: u8 = 10;
+    /// SAFE-8.5: a clock switch waiting for its timer tick (`hal::clock::set_tree`).
+    pub const CLOCK: u8 = 11;
+    /// SAFE-8.5: a clock switch at a step: this plus the step's number (`clocktree::Step as u8`).
+    pub const CLOCK_STEP: u8 = 12;
 }
 
 /// A thread task waiting, or at work (byte 1 for storage, link and GPS).
@@ -90,7 +94,12 @@ pub mod radio {
 }
 
 const TASKS: [&str; 5] = ["-", "ui", "storage", "link", "gps"];
-const UI_STEPS: [&str; 11] = ["wait", "ports", "link", "aprs", "store", "gps", "draw", "lights", "input", "tick", "sat"];
+const UI_STEPS: [&str; 21] = [
+    "wait", "ports", "link", "aprs", "store", "gps", "draw", "lights", "input", "tick", "sat", "clock.tick",
+    // SAFE-8.5: `clocktree::Step` in its declared order
+    "clock.autostep", "clock.crystal", "clock.apb", "clock.plloff", "clock.dividers", "clock.pllconfig", "clock.lock",
+    "clock.pll", "clock.autostepoff",
+];
 const WORK_STEPS: [&str; 2] = ["wait", "work"];
 const IRQS: [&str; 4] = ["-", "radio", "dsp", "input"];
 const RADIO_STEPS: [&str; 19] = [
@@ -100,6 +109,11 @@ const RADIO_STEPS: [&str; 19] = [
 
 fn name(names: &[&'static str], i: u8) -> &'static str {
     names.get(i as usize).copied().unwrap_or("?")
+}
+
+/// A UI step's name (SAFE-8.5: the readback's `clock_stuck`).
+pub fn ui_step(i: u8) -> &'static str {
+    name(&UI_STEPS, i)
 }
 
 /// The four bytes by name: the thread task, its step, the interrupt executor and the Radio task's step ("?" for a
@@ -132,6 +146,7 @@ mod tests {
         assert_eq!(names(marks(9, 9, 9, 99)), ["?", "?", "?", "?"]);
         assert_eq!(names(0), ["-", "-", "-", "wait"]);
         assert_eq!(RADIO_STEPS.len(), radio::SLEEP as usize + 1);
-        assert_eq!(UI_STEPS.len(), ui::SAT as usize + 1);
+        assert_eq!(UI_STEPS.len(), ui::CLOCK_STEP as usize + 9);
+        assert_eq!(names(marks(task::UI, ui::CLOCK_STEP + 1, 0, 0))[1], "clock.crystal");
     }
 }

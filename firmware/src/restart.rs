@@ -38,6 +38,12 @@ const HUNG_VALID: u32 = 1 << 31;
 #[link_section = ".uninit.RESTART"]
 static mut HERE: MaybeUninit<[u32; 2]> = MaybeUninit::uninit();
 
+/// SAFE-8.5: the step byte now (a clock switch puts it back after marking its own parts).
+pub fn step_mark() -> u8 {
+    // SAFETY: a byte of a static, read as `mark_irq` does
+    unsafe { read_volatile((addr_of!(HERE) as *const u8).add(4 + ferrite_core::hangmark::STEP)) }
+}
+
 /// SAFE-8.4: one byte of the marks (`ferrite_core::hangmark::{THREAD, STEP, IRQ, RADIO}`): a single store, so tasks
 /// and interrupts never overwrite each other's bytes.
 #[inline(always)]
