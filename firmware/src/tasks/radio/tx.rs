@@ -324,7 +324,9 @@ impl Radio {
         let (mic, pre) = if data { (ferrite_core::vox::MIC_DATA, ferrite_core::vox::PRE_STOCK) } else { ferrite_core::vox::mic_reg_for(self.tx.mic, spk) };
         self.tx.meter_gain = (mic, pre); // TX-12.5
         let freq = self.tx.cal.map_or(freq, |c| c.tx_word(freq)); // CAL-12: the factory crystal trim
-        radio_chip::TxSetup { freq, narrow, tone, tone_dev, mic, pre }
+        // SND-15.1: 0 8 8 6 and 0 8 8 7 on the mic's voice (the chip keeps the high-pass in with a sub-tone,
+        // `radio_chip::tx_setup`); a data key-up keeps stock's filters
+        radio_chip::TxSetup { freq, narrow, tone, tone_dev, mic, pre, voice_off: if data { 0 } else { self.tx_af_off } }
     }
 
     /// While keyed: the sequencer's own unkeys (timeout backstop, duty limit, battery under load).

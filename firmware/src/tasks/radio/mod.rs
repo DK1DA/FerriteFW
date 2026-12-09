@@ -344,6 +344,10 @@ struct Radio {
     /// the `tx` build's).
     scan_tx: bool,
     tone_level: u8,
+    /// SND-15 ([`RadioCmd::AudioFilters`]): the voice filters turned off, as REG_2B bits, on transmit and receive.
+    #[cfg(feature = "tx")]
+    tx_af_off: u16,
+    rx_af_off: u16,
     /// The beep volume's tone gain (SND-3, 0 7 5 2: `tonegen::beep_gain`).
     beep_gain: u8,
     /// The DAC beep's level (1-11, `hal::tone`), from the beep volume (SND-3: Low, Mid, High -> 5, 7, 9).
@@ -896,6 +900,9 @@ pub async fn task() {
         hints: [Hint::new(); SLOTS],
         scan_tx: false,
         tone_level: 1,
+        #[cfg(feature = "tx")]
+        tx_af_off: 0,
+        rx_af_off: 0,
         beep_gain: tonegen::beep_gain(3), // Mid
         beep_level: 7,
         permit: [(0, 0); ferrite_core::permit::SLOTS],
