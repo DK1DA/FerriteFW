@@ -374,3 +374,20 @@ fn found_home_card_mark_after_crossband() {
         Tap(Key::Down), Knob(-1), Carriers(0b101), Wait(1500), Wait(300), Wait(100), Hold(Key::Exit), Wait(4000),
     ]);
 }
+
+/// ferrite#508: an open APRS station ages past a minute between clock minutes; its "N min ago" and Message line
+/// are redrawn (DISP-31).
+#[test]
+fn station_page_follows_its_age() {
+    let j = jump_names().position(|n| n.starts_with("C4 ")).expect("C4 APRS station");
+    found(&[Jump(j), Wait(30_000), Wait(31_000), Wait(30_000)]);
+}
+
+/// ferrite#507: the open message goes from under the Messages page (the FM station event, then LEFT to an empty
+/// row); "No such message" is drawn on a fresh page, not over the old header and text (DISP-31).
+#[test]
+fn message_gone_under_the_open_page() {
+    use ferrite_sim::simcore::Event as E;
+    let j = jump_names().position(|n| n.starts_with("C6 ")).expect("C6 APRS message");
+    found(&[Jump(j), Wait(300), Event(E::FmStation), Tap(Key::Left), Wait(300), Tap(Key::Left), Wait(300)]);
+}

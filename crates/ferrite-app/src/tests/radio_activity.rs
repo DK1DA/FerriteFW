@@ -2856,3 +2856,15 @@ fn slot_change_turns_a_latched_monitor_off() {
     assert!(t.cmds().contains(&RadioCmd::Monitor { slot: a, on: false }));
     assert!(t.app.toast_up(), "says so");
 }
+
+/// VOX-15.3 (ferrite#506): Mic gain 10 to 12 reaches the Radio task as chosen when the radio-wide settings are sent
+/// again (power on, a restore, a reset); 9 was the old top.
+#[test]
+fn mic_gain_to_12_sent_with_the_radio_settings() {
+    let mut t = ready();
+    for g in 1..=ferrite_core::vox::MIC_MAX {
+        t.app.set.mic_gain = g;
+        t.app.send_radio_settings();
+        assert!(t.cmds().contains(&RadioCmd::MicGain(g)), "gain {g}");
+    }
+}

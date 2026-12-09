@@ -143,6 +143,19 @@ fn page_at(app: &mut App, sel: u16, d: &dyn crate::data::Data) -> Option<u16> {
     }
 }
 
+/// What the Messages screen shows, as its page key (DISP-31): 0 the list, 1 a notice, 2 a message, 3 none there.
+fn open_page(app: &mut App, m: Msgs, d: &dyn crate::data::Data) -> u8 {
+    if !m.open {
+        0
+    } else if notice_at(m.cur.sel, d).is_some() {
+        1
+    } else if msg_index(app, m.cur.sel, d).and_then(|k| d.message(k)).is_some() {
+        2
+    } else {
+        3
+    }
+}
+
 /// The message to everyone at list row `sel`, when it is one (APRS-6.4).
 fn notice_at(sel: u16, d: &dyn crate::data::Data) -> Option<crate::data::Notice> {
     (sel < d.notices()).then(|| d.notice(sel)).flatten()
@@ -342,7 +355,10 @@ impl View for Msgs {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let data = cx.store.data();
-        app.page(lcd, self.open);
+        // DISP-31: the list, a notice, a message and "No such message" each draw their own regions, so each is its own
+        // page (ferrite#507: a message gone under the open page left its header and text behind the empty note)
+        let shape = open_page(app, self, data);
+        app.page(lcd, shape);
         if !app.gate((self, data.version(), cx.dev.clock_min)) {
             return;
         }
