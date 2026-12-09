@@ -136,6 +136,65 @@ fn region_page_rows_and_extend_tx() {
     t.reads("\"Canada\" \"\" sel");
 }
 
+/// SETUP-3 (decision 557): eleven regions, nine shown at a time: Latin America and the Philippines are on the first
+/// view and OK chooses them; the list scrolls to the United States and Other with the focus kept on the page, and
+/// back to the top; 0 9 4 steps through both in the list's order.
+#[test]
+fn region_picker_reaches_the_new_regions() {
+    use crate::screens::groups::change;
+    use ferrite_core::txplan::Region;
+    let mut t = at(2);
+    t.shows("Latin America");
+    t.shows("Philippines");
+    t.hides("Other");
+    for _ in 0..5 {
+        t.tap(Key::Down);
+    }
+    t.reads("\"Latin America\" \"\" sel");
+    t.tap(Key::Down);
+    t.tap(Key::Down);
+    t.reads("\"Philippines\" \"\" sel");
+    for _ in 0..3 {
+        t.tap(Key::Down);
+    }
+    t.reads("\"Other\" \"\" sel");
+    t.shows("Other");
+    t.hides("Canada");
+    t.hides("Australia");
+    t.tap(Key::Down);
+    t.reads("\"Extend TX\" \"Off\" sel");
+    t.reads("\"Other\" \"\"");
+    t.tap(Key::Down); // wraps to the top
+    t.reads("\"Canada\" \"\" sel");
+    t.shows("Canada");
+    t.hides("Other");
+    for _ in 0..5 {
+        t.tap(Key::Down);
+    }
+    t.tap(Key::Menu);
+    assert_eq!(t.app.settings().region(), Some(Region::LatinAmerica));
+    assert_eq!(t.app.settings().region, 10, "stored as 10");
+    assert_eq!(page(&t), 3, "chosen, on to the next page");
+    t.tap(Key::Exit);
+    t.reads("\"Latin America\" \"chosen\" sel");
+    t.tap(Key::Down);
+    t.tap(Key::Down);
+    t.tap(Key::Menu);
+    assert_eq!(t.app.settings().region(), Some(Region::Philippines));
+    assert_eq!(t.app.settings().region, 11, "stored as 11");
+    // 0 9 4: Japan, Latin America, New Zealand, the Philippines, the UK; Other wraps to Canada.
+    t.app.settings_mut().set_region(Some(Region::Japan));
+    let mut seen = std::vec::Vec::new();
+    for _ in 0..4 {
+        change(&mut t.app, &[9, 4], 1);
+        seen.push(t.app.settings().region_name());
+    }
+    assert_eq!(seen, ["Latin America", "New Zealand", "Philippines", "United Kingdom"]);
+    t.app.settings_mut().set_region(Some(Region::Other));
+    change(&mut t.app, &[9, 4], 1);
+    assert_eq!(t.app.settings().region_name(), "Canada");
+}
+
 /// SETUP-3: the region page opened on its own (as an editor) chooses and returns.
 #[test]
 fn region_page_alone_returns() {

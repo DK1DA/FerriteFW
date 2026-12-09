@@ -1956,7 +1956,7 @@ impl App {
         use ferrite_core::msg::SiOpts;
         use ferrite_core::txplan::Region;
         let r = self.set.region();
-        let americas = matches!(r, Some(Region::Us | Region::Canada));
+        let americas = r.is_some_and(Region::americas);
         let mut flags = (self.set.fm_step.min(2)) << 4;
         if !americas {
             flags |= SiOpts::DEEMPH_50 | SiOpts::MW_9K;

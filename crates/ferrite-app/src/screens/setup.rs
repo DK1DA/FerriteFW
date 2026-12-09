@@ -67,9 +67,18 @@ const PAGES: [(&str, crate::text::Txt, Ask); 8] = [
 ];
 const LAST: u8 = PAGES.len() as u8 - 1;
 
-/// The region page's choices: all eight regions on one screen, none chosen until OK on one (decided Oct 6, 2026;
-/// the mock-up's "Other ..." row is gone). Extend TX is the row after them.
+/// The region page's choices: every region, none chosen until OK on one (decided Oct 6, 2026; the mock-up's
+/// "Other ..." row is gone). Extend TX is the row after them.
 const REGION_ROWS: u8 = REGION_LIST.len() as u8;
+/// How many regions show at once (17 px each from y 94, above Extend TX); the list scrolls past them (SETUP-3,
+/// decision 557: eleven regions no longer fit).
+const REGION_VIS: u8 = 9;
+const _: () = assert!(REGION_VIS <= REGION_ROWS);
+
+/// The first region row shown with `row` focused: the focus kept on the page, the last page on Extend TX.
+fn region_top(row: u8) -> u8 {
+    row.min(REGION_ROWS - 1).saturating_sub(REGION_VIS - 1).min(REGION_ROWS - REGION_VIS)
+}
 /// Battery Save levels and their trade-off (chapter 33's table).
 const SAVE: [(&str, &str, crate::text::Txt); 4] = [
     ("Off", "always on", txt!("Receivers always on: hears everything, shortest battery life.")),
@@ -331,7 +340,9 @@ impl View for Setup {
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let (page, ask) = (self.page, self.ask());
         let single = self.flags & SINGLE != 0;
-        app.new_page(lcd, Mix::new().h(&page).get());
+        if app.new_page(lcd, Mix::new().h(&page).get()) {
+            app.forget(R_SCROLL, 1); // the region page's cue: drawn again on a return
+        }
         // Top bar: "Setup 2 of 8" and eight dashes, the pages so far in blue.
         if app.dirty(R_LINE, Mix::new().h(&page).h(&single).get()) {
             ferrite_ui::canvas::banded(lcd, 0, 0, 240, 19, BG, |lcd| {
@@ -377,16 +388,20 @@ impl View for Setup {
             }
             Ask::Region => {
                 let (region, ext, row) = (app.set.region, app.set.extend_tx, self.row);
-                for i in 0..REGION_ROWS {
+                let top = region_top(row);
+                for k in 0..REGION_VIS {
+                    let i = top + k;
                     let r = crate::settings::region_at(i);
                     let name = REGION_LIST[r as usize - 1];
                     let note = if region == r { "chosen" } else { "" };
                     let focused = row == i;
-                    if app.dirty(R_ROW + i as usize, Mix::new().h(&focused).h(&(region == r)).get()) {
-                        choice(lcd, 94 + 17 * i as i32, 15, name.as_bytes(), note.as_bytes(), focused); // 15: odd, DISP-20; nine fit
+                    if app.dirty(R_ROW + k as usize, Mix::new().h(&r).h(&focused).h(&(region == r)).get()) {
+                        choice(lcd, 94 + 17 * k as i32, 15, name.as_bytes(), note.as_bytes(), focused); // 15: odd, DISP-20; nine fit
                     }
                 }
-                if app.dirty(R_ROW + REGION_ROWS as usize, Mix::new().h(&ext).h(&(row == REGION_ROWS)).get()) {
+                let (vis, n) = (REGION_VIS as u32, REGION_ROWS as u32);
+                app.scroll_cue(lcd, (0, REGION_VIS as usize), 94, 17 * vis as i32 - 2, n > vis, top as u32, vis, n);
+                if app.dirty(R_ROW + REGION_VIS as usize, Mix::new().h(&ext).h(&(row == REGION_ROWS)).get()) {
                     lcd.fill(10, 246, 220, 1, LINE);
                     let sel = row == REGION_ROWS;
                     let bg = if sel { FOCUS } else { BG };
@@ -534,7 +549,8 @@ impl Setup {
             Ask::Nothing => {}
             Ask::Callsign => row(b"Callsign", app.set.callsign.as_bytes(), true),
             Ask::Region => {
-                for i in 0..REGION_ROWS {
+                let top = region_top(self.row);
+                for i in top..top + REGION_VIS {
                     let r = crate::settings::region_at(i);
                     row(REGION_LIST[r as usize - 1].as_bytes(), if app.set.region == r { b"chosen" } else { b"" }, self.row == i);
                 }

@@ -1101,10 +1101,19 @@ fn hold_8_types_the_offset_amount() {
     assert!(matches!(t.app.screen(), Screen::Entry(_)), "200 MHz refused: {}", t.app.screen().name());
 }
 
-/// VFO-26, VFO-26.1: Europe's 70 cm offset is 7.6 MHz down; 2 m stays 600 kHz; the US keeps 5 MHz.
+/// VFO-26, VFO-26.1: Europe's 70 cm offset is 7.6 MHz down; 2 m stays 600 kHz; the US keeps 5 MHz. Latin America
+/// and the Philippines (decision 557) shift as the US: 600 kHz on 2 m (down below 147 MHz), 5 MHz up on 70 cm,
+/// 1 MHz down on 6 m (their 6 m is 50-54 MHz), 1.6 MHz on 1.25 m.
 #[test]
 fn region_offsets() {
-    use crate::slot::{band_shift, usual_shift, BAND_UHF, BAND_VHF};
+    use crate::slot::{band_shift, usual_shift, BAND_125M, BAND_UHF, BAND_VHF};
+    for r in [Some(Region::LatinAmerica), Some(Region::Philippines)] {
+        assert_eq!(usual_shift(14_570_000, r), -60_000, "{r:?}");
+        assert_eq!(usual_shift(14_700_000, r), 60_000, "{r:?}");
+        assert_eq!(usual_shift(43_900_000, r), 500_000, "{r:?}");
+        assert_eq!(usual_shift(5_250_000, r), -100_000, "{r:?}");
+        assert_eq!(band_shift(BAND_125M, r), 160_000, "{r:?}");
+    }
     assert_eq!(band_shift(BAND_UHF, Some(Region::Europe)), 760_000);
     assert_eq!(usual_shift(43_900_000, Some(Region::Europe)), -760_000);
     assert_eq!(band_shift(BAND_VHF, Some(Region::Europe)), 60_000);
