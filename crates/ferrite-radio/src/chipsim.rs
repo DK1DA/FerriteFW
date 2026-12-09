@@ -1339,6 +1339,9 @@ impl Hw for SimHw<'_> {
     fn unkey_chip(&mut self, n: u8) {
         self.bk(n).tx_off();
     }
+    fn mic_off(&mut self, n: u8) {
+        chip::mic_off(&mut self.bk(n), false);
+    }
     async fn end_tone(&mut self) {
         if let Some(n) = self.tx {
             let mut bk = self.bk(n);

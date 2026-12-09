@@ -74,6 +74,8 @@ pub enum Dest {
     DtmfDialer,
     /// A15: DTMF memories (MENU 0 8 5 2).
     DtmfMemories,
+    /// TONE-21: talk permit (MENU 0 7 5 7; no mock-up).
+    Permit,
     /// A16: APRS message compose.
     Compose,
     /// A16a: the quick messages, from the Messages options (TEXT-7).
@@ -218,6 +220,7 @@ impl Dest {
             AutoReply => ("Auto reply", "25", "A16b"),
             DtmfDialer => ("DTMF dialer", "17", "A14"),
             DtmfMemories => ("DTMF memories", "17", "A15"),
+            Permit => ("Talk permit", "17", "P1"),
             Compose => ("Compose message", "25", "A16"),
             QuickMessages => ("Quick messages", "7", "A16a"),
             Contacts => ("Contacts", "25", "C5a"),
@@ -314,11 +317,11 @@ impl Dest {
 }
 
 /// Every destination once (groups and lists by one example each), for tests and the screen inventory.
-pub const ALL: [Dest; 72] = {
+pub const ALL: [Dest; 73] = {
     use Dest::*;
     [
         Entry(1), ChannelEdit, Value(Item::Squelch), Tones, Text(super::text::TextFor::Callsign), PositionEntry, SaveChannel, AddRepeater, RangePreset,
-        ZoneEdit, LocationCodes, DtmfDialer, DtmfMemories, Compose, QuickMessages, Contacts, Pin, Confirm, ExtendTx, Setup, ShortcutMap,
+        ZoneEdit, LocationCodes, DtmfDialer, DtmfMemories, Permit, Compose, QuickMessages, Contacts, Pin, Confirm, ExtendTx, Setup, ShortcutMap,
         Transmit, TxRefused, Emergency, Scan, BandScope, HfMode, ToneSearch, Counter, Alert,
         Crossband, Squelch, EventLog, EventDetail, AprsHeard, AprsStation, AprsSent, AprsMessages, AprsMessage,
         Browse, Zones, RangePresets, SkipList, Waypoints, WaypointGo, GpsPosition, HfRecent, Quick,
@@ -330,7 +333,7 @@ pub const ALL: [Dest; 72] = {
 
 /// MENU 0 paths that open a screen or a third-level list (manual Appendix A). Every other path
 /// is a plain value, edited in its group's list.
-pub const MENU0: [(&[u8], Dest); 58] = [
+pub const MENU0: [(&[u8], Dest); 59] = [
     (&[1, 6], Dest::Sub(1, 6)),
     (&[1, 4], Dest::RangePresets),
     (&[1, 5], Dest::SkipList),
@@ -367,6 +370,7 @@ pub const MENU0: [(&[u8], Dest); 58] = [
     (&[7, 3], Dest::Sub(7, 3)),
     (&[7, 4], Dest::Sub(7, 4)),
     (&[7, 5], Dest::Sub(7, 5)),
+    (&[7, 5, 7], Dest::Permit), // TONE-21: talk permit
     (&[7, 7], Dest::Sub(7, 7)), // Battery Save, Low Power Mode (PWR-24)
     (&[8, 2], Dest::Sub(8, 2)),
     (&[8, 8], Dest::Sub(8, 8)), // Advanced: subtone level, tail, Extend TX, Dry TX (TX-48)
@@ -480,6 +484,7 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::AutoReply => Screen::AutoReply(super::autoreply::AutoReply::new()),
         Dest::DtmfDialer => Screen::Dtmf(super::dtmf::DtmfPad::dialer()),
         Dest::DtmfMemories => Screen::Dtmf(super::dtmf::DtmfPad::memories()),
+        Dest::Permit => Screen::Permit(super::permit::Permit { row: 0, col: 0 }),
         Dest::LinkStatus => Screen::Link(Link::new(LinkPage::Status)),
         Dest::WriteProgress => Screen::Link(Link::new(LinkPage::Progress)),
         Dest::HfMode => hf::open(app),

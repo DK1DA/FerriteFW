@@ -348,6 +348,8 @@ struct Radio {
     beep_gain: u8,
     /// The DAC beep's level (1-11, `hal::tone`), from the beep volume (SND-3: Low, Mid, High -> 5, 7, 9).
     beep_level: u8,
+    /// TONE-21: 0 7 5 7's talk permit sequence ([`RadioCmd::PermitStep`]); all 0 ms: none.
+    permit: [ferrite_core::permit::Step; ferrite_core::permit::SLOTS],
     hf: Option<HfOn>,
     /// HF-23.1 (ferrite#130): a key-up ended while HF mode runs: its receive route, tune and speaker go back on the
     /// next tick (the unkey leaves the BK path and the speaker off, and the UI doesn't send HF mode again).
@@ -524,6 +526,8 @@ struct Tx {
     end: [u8; 4],
     /// TONE-8.1 (ferrite#296): the end tone just sent on air, to play on the radio's own speaker after the unkey.
     end_heard: tonegen::EndHeard,
+    /// TONE-21.2: PTT let go during a talk permit unkeyed as a cut already; the UI's release that follows does nothing.
+    permit_cut: bool,
     tail: [bool; 4],
     slot: u8,
     /// 0 8 8 3's phase (0 55 Hz, 1-3 the CTCSS phase shifts), 0 8 6 2's CW ID (0 off, 1 every 10 min, 2 on unkey)
@@ -894,6 +898,7 @@ pub async fn task() {
         tone_level: 1,
         beep_gain: tonegen::beep_gain(3), // Mid
         beep_level: 7,
+        permit: [(0, 0); ferrite_core::permit::SLOTS],
         hf: None,
         hf_resume: false,
         sat: None,
@@ -934,6 +939,7 @@ pub async fn task() {
             adc: false,
             end: [0; 4],
             end_heard: tonegen::EndHeard::new(),
+            permit_cut: false,
             tail: [false; 4],
             slot: 0,
             phase: 0,

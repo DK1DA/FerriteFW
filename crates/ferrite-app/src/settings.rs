@@ -406,6 +406,12 @@ pub struct Settings {
     /// SETUP-11 (ferrite#378): the e-mail's characters 21 to 40, used only while `owner[2]` is full. Stored at the
     /// record's end, so an older record's card loads unchanged (this reads empty).
     pub email_more: Text<20>,
+    /// 0 7 5 7 (TONE-21): talk permit on (# in its editor); the sequence is kept while it is off.
+    pub permit_on: bool,
+    /// 0 7 5 7 (TONE-21): the talk permit sequence, step by step: pitch (Hz; 0 a silence) and length (ms; 0 ends it).
+    /// Stored at the record's end: an older record reads the defaults.
+    pub permit_hz: [u16; ferrite_core::permit::SLOTS],
+    pub permit_ms: [u16; ferrite_core::permit::SLOTS],
 }
 
 /// SETUP-11 (ferrite#378): the owner card's lines' most characters (bytes): name, phone, e-mail.
@@ -665,6 +671,9 @@ impl Settings {
         theme_color: 0,
         air_freq: false,
         email_more: Text::EMPTY,
+        permit_on: false,
+        permit_hz: [1200, 0, 1800, 0, 0, 0],
+        permit_ms: [60, 20, 80, 0, 0, 0],
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's
@@ -723,12 +732,28 @@ impl Settings {
         if self.sat_min_el as usize >= SAT_MIN_EL.len() {
             self.sat_min_el = SAT_MIN_EL_START; // SAT-22
         }
+        // TONE-21: a damaged record's steps inside the editor's ranges (0 or 300-3000 Hz, 0-500 ms)
+        for i in 0..ferrite_core::permit::SLOTS {
+            self.permit_hz[i] = ferrite_core::permit::pitch(self.permit_hz[i]);
+            self.permit_ms[i] = self.permit_ms[i].min(ferrite_core::permit::MAX_MS);
+        }
         if !LPM_BELOW.contains(&self.lpm_below) {
             self.lpm_below = Self::DEFAULT.lpm_below; // PWR-24.1: an older record's zero
         }
         if self.theme_color as usize >= COLORS.len() {
             self.theme_color = Self::DEFAULT.theme_color; // DISP-18.2
         }
+    }
+
+    /// TONE-21: the talk permit sequence as the Radio task plays it: the steps, or none while it is off.
+    pub fn permit(&self) -> [ferrite_core::permit::Step; ferrite_core::permit::SLOTS] {
+        let mut s = [(0, 0); ferrite_core::permit::SLOTS];
+        if self.permit_on {
+            for (i, x) in s.iter_mut().enumerate() {
+                *x = (self.permit_hz[i], self.permit_ms[i]);
+            }
+        }
+        s
     }
 
     /// TX-30: 0 8 1's timeout in seconds, 30-600.

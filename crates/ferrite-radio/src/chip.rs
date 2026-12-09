@@ -567,6 +567,16 @@ pub fn keyed_tone<B: Bus>(bk: &mut Bk4829<B>, hz: Option<u16>, dtmf: Option<char
     (false, bk.read(0x30) == REG30_TX_MIC)
 }
 
+/// TONE-21.1: the keyed chip's microphone off before the PA ramps (a talk permit key-up): the generator silent,
+/// the AF output muted (no sidetone) and tone transmit (REG_30 through stock's step: the microphone off). The
+/// key-up's REG_40 is kept. [`keyed_tone`] with neither a tone nor DTMF puts the microphone back, with its read-back.
+#[cfg(feature = "tx")]
+pub fn mic_off<B: Bus>(bk: &mut Bk4829<B>, narrow: bool) {
+    bk.tone_tx(0);
+    bk.af_out(AfOut::Mute);
+    bk.tx_on(bk4829::tx::Source::Tones, !narrow);
+}
+
 /// The generator's silent lead-in before a keyed tone sequence (TONE-10, TONE-19): the tone off, the tones' REG_40,
 /// then tone transmit (REG_30 straight from 0xC1FE to 0xC3FA, [`Bk4829::tx_source`], TX-46; the microphone off).
 /// Not through stock's 0x0200-or-0 step: at the end tone that step dropped the chip out of transmit with the UHF PA

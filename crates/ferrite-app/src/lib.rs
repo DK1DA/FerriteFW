@@ -1992,6 +1992,14 @@ impl App {
             self.out.push(RadioCmd::CwCall { chunk, text });
         }
         self.out.push(RadioCmd::DtmfTiming { ms: s.dtmf_ms.clamp(50, 200), delay_10ms: s.dtmf_delay.min(100) });
+        self.send_permit();
+    }
+
+    /// TONE-21: 0 7 5 7's talk permit sequence to the Radio task, a step a command (all 0 ms while it is off).
+    pub(crate) fn send_permit(&mut self) {
+        for (i, (hz, ms)) in self.set.permit().into_iter().enumerate() {
+            self.out.push(RadioCmd::PermitStep { i: i as u8, hz, ms });
+        }
     }
 
     /// Each slot's end tone and tail again (0 8 8 2 or 0 8 4 changed, or a channel's own; a slot's full sync

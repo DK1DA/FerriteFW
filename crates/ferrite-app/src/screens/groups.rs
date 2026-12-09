@@ -259,6 +259,7 @@ pub(crate) const SUBS: [((u8, u8), &[Entry]); 23] = [
         Entry(concat!("Arrival tone|On|", txtc!("A tone on reaching a waypoint."))),
         Entry(concat!("Message sound|Packet|", txtc!("Sound for a message to you."))),
         Entry(concat!("Message volume|Max|", txtc!("How loud the message sound is."))),
+        Entry(concat!("Talk permit|Off|", txtc!("Tones on your speaker as you key up; never sent."))),
     ]),
     ((7, 7), &[
         Entry(concat!("Battery Save|Level 1|", txtc!("Receiver sleep: longer life, slower."))),
@@ -424,6 +425,8 @@ enum Tell {
     AprsMute,
     /// BCR-32, HF-35: the SI4732's receive settings.
     SiOpts,
+    /// TONE-21: the talk permit's sequence (all 0 ms while it is off).
+    Permit,
 }
 
 /// How a setting in [`SETTINGS`] shows, steps and resets.
@@ -497,7 +500,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 102 + cfg!(feature = "bench") as usize] = [
+static SETTINGS: [Setting; 103 + cfg!(feature = "bench") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -582,6 +585,7 @@ static SETTINGS: [Setting; 102 + cfg!(feature = "bench") as usize] = [
     field!([7, 5, 4], arrival_tone: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([7, 5, 5], special), // APRS-6.1
     field!([7, 5, 6], msg_vol: u8, Kind::Pick(&ferrite_core::tonegen::CHIME_VOLUMES), MsgVol),
+    field!([7, 5, 7], permit_on: bool, Kind::Flip(&ON_OFF), Permit), // TONE-21: OK opens its editor
     field!([7, 6, 0], leds: u8, Kind::Pick(&LED_MODES), Nothing),
     field!([7, 7, 1], special),
     field!([7, 7, 2], special), // PWR-24: it acts (in or out) as it changes
@@ -654,6 +658,7 @@ fn tell(app: &mut App, t: Tell) {
         // APRS-6.2: the sound at its new volume, to hear it
         Tell::AprsMute => app.aprs_mute_sync(),
         Tell::SiOpts => app.send_si_opts(),
+        Tell::Permit => app.send_permit(),
         Tell::MsgVol => app.out.push(RadioCmd::Chime { sound: app.aprs_cfg().sound.max(1), level: app.set.msg_level() }),
     }
 }
@@ -959,6 +964,11 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
         [7, 3] => return wired(app, dev, &[7, 3, 1], b),
         [7, 5] => return wired(app, dev, &[7, 5, 1], b),
         [8, 5] => return wired(app, dev, &[8, 5, 3], b), // Dialer and Memories have no value: the speed
+        // TONE-21: the talk permit's row opens its editor and shows On or Off (switched there with #)
+        [7, 5, 7] => {
+            b.set(ON_OFF[app.set.permit_on as usize].as_bytes());
+            app.set.permit_on
+        }
         [7, 4, 2] => {
             let _ = uwrite!(b, "{}", s.brightness());
             let mut d = Settings::DEFAULT;

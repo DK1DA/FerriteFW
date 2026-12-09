@@ -86,6 +86,21 @@ impl Radio {
         }
     }
 
+    /// TONE-21.1, TONE-21.2: keyed with the microphone off (`Act::MicOff`, before the PA ramp): the sequence on the
+    /// speaker, the speaker off, the guard, then the microphone on with its read-back. PTT let go during it: a cut
+    /// (no end tone, CW ID or carrier hold), the microphone never opened.
+    async fn permit_key_up(&mut self, n: u8) {
+        if !self.permit_play(true, || ptt_pressed() == 0).await {
+            self.transmit_cut().await;
+            self.tx.permit_cut = true;
+            return;
+        }
+        let (_, mic_ok) = radio_chip::keyed_tone(&mut self.chip(n), None, None, false); // REG_30 straight to the mic (TX-46)
+        if !mic_ok {
+            log(b"tx mic read-back failed, chip ", n as u32);
+        }
+    }
+
     /// LINK-20, TX-47: unkey as a cut (a remote key-up whose keepalive or session was lost): no end tone, CW ID or
     /// carrier hold, as the timeout's.
     pub(super) async fn transmit_cut(&mut self) {
@@ -102,6 +117,10 @@ impl Radio {
     pub(super) async fn transmit(&mut self, slot: u8, on: bool, data: Option<u8>) {
         let now = now_ms() as u32;
         let mut st = Steps::default();
+        // TONE-21.2: PTT let go during a talk permit unkeyed it as a cut already: the UI's release is done.
+        if core::mem::take(&mut self.tx.permit_cut) && !on && self.path.keyed().is_none() {
+            return;
+        }
         if !on {
             self.test_audio_off(); // TERM-33: the test signal ends at the release, before the unkey's steps
             let cfg = self.tx_cfg();
@@ -233,7 +252,10 @@ impl Radio {
         let mic_src = self.mic_route(); // SND-12.7: the PTT pressed picks the mic
         self.live.tx = TxLive { keyed: false, slot, mic: 0, refused: None, refusals: self.live.tx.refusals, dtmf_sent: self.live.tx.dtmf_sent, voice: self.live.tx.voice, ptt_stuck: self.live.tx.ptt_stuck, mic_src };
         (self.tx.slot, self.tx.dialled) = (slot, false);
-        let r = self.tx.seq.key(&req, &mut self.path, now, &mut st);
+        // TONE-21.3: a talk permit for a voice key-up with a PTT held (not VOX or a remote key-up, which hold none),
+        // a sequence set and no bench test on DAC1; the sequencer gates the microphone for a person's voice only.
+        let permit = !testing && data.is_none() && ptt_pressed() != 0 && ferrite_core::permit::any(&self.permit);
+        let r = self.tx.seq.key_gated(&req, permit, &mut self.path, now, &mut st);
         if let Err(r) = r {
             self.unkeyed();
             return self.refuse(slot, r);
@@ -249,6 +271,10 @@ impl Radio {
         }
         self.live.tx.keyed = true;
         self.tx.chip = Some(n);
+        // TONE-21: no bench test runs with it (`testing` is false), so nothing below follows a cut.
+        if permit {
+            self.permit_key_up(n).await;
+        }
         // TERM-33: DAC1 plays the test from here to the release (PC12 high meanwhile, PB8 already on); `afsk-bk`
         // is the keyed chip's tone generator instead, timed by TMR5 (`afskbk`), DAC1 and PC12 untouched.
         // TERM-34: the suite runs step by step from here (`suite`), DAC1 and TMR5 as its steps ask.

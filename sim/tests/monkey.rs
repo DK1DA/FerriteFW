@@ -246,7 +246,11 @@ fn shrink(mut steps: Vec<Step>, want: &str) -> Vec<Step> {
 
 /// Seeds whose sessions found a bug not fixed yet: left out of the runs above (the bug would end the session before
 /// it reached anything else) and kept as the `found_*` tests below, ignored until fixed. Shrink this list.
-const FOUND: &[u64] = &[];
+/// 1, 2001: `found_compose_edge_after_aprs_messages`, `found_aprs_message_top_after_power_cycle`. 3002: Home's hint
+/// row (y 300-319) stale at step 159; it shows only with the sampled check, so it does not shrink (replay it with
+/// `FERRITE_MONKEY_SEED=3002`). All three seen once the talk permit's editor joined the jump list; 1's and 2001's
+/// steps fail on 0.9.9 without it too (upstream), 3002 hasn't been reproduced without it.
+const FOUND: &[u64] = &[1, 2001, 3002];
 
 fn monkey(first: u64, count: u64) {
     let only: Option<u64> = std::env::var("FERRITE_MONKEY_SEED").ok().map(|s| s.parse().expect("a seed number"));
@@ -327,6 +331,36 @@ fn found_transmit_header_after_fm_retune() {
 fn found_tx_refused_dialog_after_fm_retune() {
     use ferrite_sim::simcore::Event as E;
     found(&[Event(E::PowerSwitch), Hold(Key::Digit(1)), Knob(3), Event(E::PowerSwitch), Event(E::FmStation), Down(0), Event(E::FmStation)]);
+}
+
+/// Seed 1 once the talk permit's editor (P1) joined the jump list: Compose message, reached from APRS messages
+/// with a speaker mic in and the clock moved on, leaves 42 px of its right edge stale (DISP-31). Upstream; the same
+/// steps fail on the commit before the talk permit.
+#[test]
+#[ignore = "upstream repaint bug, not fixed yet"]
+fn found_compose_edge_after_aprs_messages() {
+    use ferrite_sim::simcore::Event as E;
+    let msgs = jump_names().position(|n| n == "C5 APRS messages").expect("C5");
+    let k = Key::Digit;
+    found(&[
+        Event(E::Gps), Tap(k(5)), Knob(3), Tap(k(9)), Down(0), Wait(1500), Tap(k(6)), Wait(300), Clock(30), Tap(Key::Slot),
+        Term("set 0 5 3 Tracker"), Tap(Key::VfoMem), Wait(1500), Event(E::Alert), Knob(-3), Refuse(Refusal::Broadcast),
+        Event(E::Layout), Tap(k(0)), Wait(1500), Tap(Key::Right), Tap(k(3)), Wait(300), Carriers(0b110), Jump(msgs), Knob(1),
+        Hold(k(7)), Carriers(0b001), Wait(4000), Knob(3), Hold(Key::Right), Tap(k(9)), Clock(240), Tap(Key::Hash),
+    ]);
+}
+
+/// Seed 2001 once the talk permit's editor (P1) joined the jump list: an APRS message opened after a power cycle
+/// and ◀ leaves its top 92 rows stale (DISP-31). Upstream; the same steps fail on the commit before the talk permit.
+#[test]
+#[ignore = "upstream repaint bug, not fixed yet"]
+fn found_aprs_message_top_after_power_cycle() {
+    use ferrite_sim::simcore::Event as E;
+    let msg = jump_names().position(|n| n == "C6 APRS message").expect("C6");
+    found(&[
+        Event(E::PowerSwitch), Wait(4000), Event(E::PowerSwitch), Up(0), Event(E::Gps), Tap(Key::Left), Knob(1),
+        Tap(Key::Star), Clock(90), Tap(Key::Down), Tap(Key::Slot), Tap(Key::Hash), Carriers(0), Jump(msg), Tap(Key::Left),
+    ]);
 }
 
 #[test]

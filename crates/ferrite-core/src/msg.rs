@@ -192,6 +192,11 @@ pub enum RadioCmd {
     /// Send the first `len` symbols of the sequence on the transmission just keyed (DTMF-3's timing), then say so
     /// in [`TxLive::dtmf_sent`]; the UI unkeys. The key-up is a data one: no end tone or CW ID after it (TONE-11).
     DtmfSend { len: u8 },
+    /// TONE-21: talk permit step `i` (0-5) of 0 7 5 7's sequence, (Hz, ms) as `permit::Step`; 0 ms ends it. All six
+    /// with 0 ms (talk permit off) is no talk permit. One step a command, so a command stays 8 bytes.
+    PermitStep { i: u8, hz: u16, ms: u16 },
+    /// TONE-21.4: play the talk permit sequence on the speaker now, not keyed (0 7 5 7's preview).
+    PermitPreview,
     /// From the input task, not the UI: the side connector's speaker mic connected or removed, debounced
     /// ([`crate::acc`], SND-12). The Radio task switches PE1 to it and holds PB8 on while it is connected.
     Accessory(bool),
