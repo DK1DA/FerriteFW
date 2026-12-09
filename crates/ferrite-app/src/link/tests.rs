@@ -316,6 +316,30 @@ fn settings_round_trip_keeps_protected() {
     assert_eq!(pc.app.set.pin, 1234, "kept, not zeroed by the masked read");
 }
 
+/// SETUP-11, ferrite#378: a 40-character e-mail written over the link reaches the radio whole and reads back
+/// whole; the name and phone as written.
+#[test]
+fn setup_11_a_40_character_email_round_trips_the_link() {
+    let mut pc = Pc::new(true);
+    let rec = pc.read(what::SETTINGS, 0).unwrap();
+    let mut s = Settings::DEFAULT;
+    s.load(&mut Rd { b: &rec, n: 0 });
+    let long = b"firstname.lastname@mail.example-club.org";
+    s.set_owner_line(0, b"Sam Fernandez");
+    s.set_owner_line(2, long);
+    let mut out = std::vec![0u8; RECORD_MAX];
+    let mut w = Window { b: &mut out, from: 0, n: 0 };
+    s.save(&mut w);
+    let n = w.n;
+    assert_eq!(pc.write(what::SETTINGS, 0, &out[..n], 100).0, 0);
+    assert_eq!(pc.app.set.owner_line(2).as_bytes(), long, "on the radio");
+    assert_eq!(pc.app.set.owner_line(0).as_bytes(), b"Sam Fernandez");
+    let back = pc.read(what::SETTINGS, 0).unwrap();
+    let mut r = Settings::DEFAULT;
+    r.load(&mut Rd { b: &back, n: 0 });
+    assert_eq!(r.owner_line(2).as_bytes(), long, "read back");
+}
+
 /// PWR-24.1 (decision 328): a settings write sets Low Power Mode (0 7 7 2) and its Auto level (0 7 7 3) as the menu
 /// does: On goes in at once, Off comes out; the KISS port stays the radio's (LINK-5, KISS-7).
 #[test]

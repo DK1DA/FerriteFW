@@ -204,6 +204,30 @@ fn owner_card_typing() {
     t.reads("\"E-mail\" \"a @d.w\" sel");
 }
 
+/// SETUP-11, ferrite#378: the e-mail takes 40 characters (the name and phone 20); typed past the box's width it
+/// shows its end, where the cursor is, and the readback has all of it.
+#[test]
+fn owner_card_email_takes_40() {
+    let mut t = at(3);
+    t.tap(Key::Hash);
+    t.tap(Key::Hash); // 123
+    for _ in 0..25 {
+        t.tap(Key::Digit(7));
+    }
+    assert_eq!(t.app.settings().owner_line(0).len(), 20, "the name stops at 20");
+    t.tap(Key::Up); // wraps to E-mail
+    for d in 0..45u8 {
+        t.tap(Key::Digit(d % 10));
+    }
+    let want = b"0123456789012345678901234567890123456789";
+    assert_eq!(t.app.settings().owner_line(2).as_bytes(), want, "the e-mail stops at 40");
+    t.reads("\"E-mail\" \"0123456789012345678901234567890123456789\" sel");
+    t.shows("56789"); // the end, by the cursor
+    t.tap(Key::Left);
+    assert_eq!(t.app.settings().owner_line(2).as_bytes(), &want[..39]);
+    assert_eq!(t.app.settings().owner[2].as_bytes(), &want[..20], "the first 20 where they always were");
+}
+
 /// SETUP-5: the time page's three rows turn with the knob and write the settings 0 6 x.
 #[test]
 fn time_page_turns_each_row() {

@@ -873,7 +873,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         }
         Screen::Crossband(c) => xb_lines(app, cx, c, d),
         Screen::Setup(s) => {
-            let mut rows = [(Buf::<20>::new(), Buf::<32>::new(), false); 10];
+            let mut rows = [(Buf::<20>::new(), Buf::<40>::new(), false); 10]; // 40: the owner card's e-mail (SETUP-11)
             let mut k = 0;
             let (page, of, head, note) = s.shown(app, cx.store.count(), &mut |name, v, sel| {
                 if k < rows.len() {
