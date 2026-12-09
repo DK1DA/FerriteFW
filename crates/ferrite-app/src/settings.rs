@@ -67,19 +67,30 @@ impl<const N: usize> Text<N> {
 }
 
 /// Regions (0 9 4).
-pub const REGION_LIST: [&str; 9] =
-    ["United States", "Canada", "United Kingdom", "Europe", "Australia", "New Zealand", "Japan", "Other", "China"];
+pub const REGION_LIST: [&str; 11] = [
+    "United States",
+    "Canada",
+    "United Kingdom",
+    "Europe",
+    "Australia",
+    "New Zealand",
+    "Japan",
+    "Other",
+    "China",
+    "Latin America",
+    "Philippines",
+];
 
 /// The regions as the lists show them: Canada first, then by name, Other last (Alex, Nov 9, 2026). Each entry is
 /// the stored value (1 + its index in [`REGION_LIST`]), so the order changes nothing saved.
-pub const REGION_ORDER: [u8; 9] = [2, 5, 9, 4, 7, 6, 3, 1, 8];
+pub const REGION_ORDER: [u8; 11] = [2, 5, 9, 4, 7, 10, 6, 11, 3, 1, 8];
 
 /// The stored region shown at `row` of the lists ([`REGION_ORDER`]).
 pub fn region_at(row: u8) -> u8 {
     REGION_ORDER[row as usize % REGION_ORDER.len()]
 }
 
-/// The list row of a stored region (1-9); 0 for one not set.
+/// The list row of a stored region (1-11); 0 for one not set.
 pub fn region_row(region: u8) -> u8 {
     REGION_ORDER.iter().position(|&r| r == region).unwrap_or(0) as u8
 }
@@ -759,7 +770,7 @@ impl Settings {
     /// The region's name, or "Not set".
     pub fn region_name(&self) -> &'static str {
         match self.region {
-            1..=9 => REGION_LIST[self.region as usize - 1],
+            1..=11 => REGION_LIST[self.region as usize - 1],
             _ => "Not set",
         }
     }

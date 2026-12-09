@@ -80,6 +80,23 @@ fn japan_band() {
     assert_eq!(t.app.bcast_slot(), None, "80 MHz outside Japan");
 }
 
+/// BCR-32 (decision 557): Latin America takes the Americas' 75 us de-emphasis and 10 kHz MW steps; the Philippines,
+/// in Region 3, 50 us and 9 kHz as everywhere else.
+#[test]
+fn region_si_opts() {
+    use ferrite_core::msg::SiOpts;
+    let mut t = ready();
+    let mut flags = |r| {
+        t.cmds();
+        t.app.set_region(Some(r), false);
+        let f = t.cmds().iter().find_map(|c| if let RadioCmd::SiOpts(o) = c { Some(o.flags) } else { None });
+        f.expect("SiOpts sent") & (SiOpts::DEEMPH_50 | SiOpts::MW_9K)
+    };
+    assert_eq!(flags(Region::LatinAmerica), 0);
+    assert_eq!(flags(Region::Us), 0);
+    assert_eq!(flags(Region::Philippines), SiOpts::DEEMPH_50 | SiOpts::MW_9K);
+}
+
 /// BCR-22: a second slot tuned in takes the broadcast; the first shows "WFM on B" until it is tuned out; when the
 /// broadcast slot leaves, a slot still in the band takes it back.
 #[test]

@@ -6,7 +6,8 @@ use crate::chan::ChanWrite;
 use ferrite_core::msg::ModeLive;
 use ferrite_core::txplan::Region;
 
-/// SETUP-7: a VFO in FM follows the region (NFM in the UK, Europe, Japan and Other); a band change too.
+/// SETUP-7: a VFO in FM follows the region (NFM in the UK, Europe, Japan, China, the Philippines and Other; wide in
+/// the Americas, Latin America included, decision 557); a band change too.
 #[test]
 fn mode_follows_the_region() {
     let mut t = T::new();
@@ -19,7 +20,7 @@ fn mode_follows_the_region() {
     t.app.set_region(Some(Region::Australia), false);
     assert_eq!(t.app.slot(0).cfg().mode, 0);
     assert_eq!(crate::slot::band_mode(2, Some(Region::Uk)), crate::slot::NAM, "airband is NAM (VFO-4.2)");
-    for (r, m) in [(Region::Us, 0), (Region::Canada, 0), (Region::NewZealand, 0), (Region::Europe, 1), (Region::Japan, 1), (Region::Other, 1)] {
+    for (r, m) in [(Region::Us, 0), (Region::Canada, 0), (Region::NewZealand, 0), (Region::Europe, 1), (Region::Japan, 1), (Region::Other, 1), (Region::LatinAmerica, 0), (Region::Philippines, 1)] {
         assert_eq!(crate::slot::band_mode(3, Some(r)), m, "{r:?}");
     }
 }

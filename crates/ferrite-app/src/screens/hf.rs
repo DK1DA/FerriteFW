@@ -25,7 +25,7 @@ use crate::{App, Screen};
 use ferrite_core::freq::{mhz, Freq10};
 use ferrite_core::keys::Key;
 use ferrite_core::msg::{LiveAll, ModeLive, RadioCmd};
-use ferrite_core::txplan::Refusal;
+use ferrite_core::txplan::{Refusal, Region};
 use ferrite_ui::assets::*;
 use ferrite_ui::gfx::*;
 use ferrite_ui::panel::Panel;
@@ -530,11 +530,13 @@ fn tune_to(app: &mut App, f: Freq10, mode: Option<u8>) {
     tune_vfo(app, f, mode, None)
 }
 
-/// A band's step the first time it is tuned (HF-34): MW 10 kHz in the Americas (region 0 US, 1 Canada) and
-/// 9 kHz elsewhere, LW 9 kHz, shortwave broadcast 5 kHz; SSB and CW bands 100 Hz (index 2).
+/// A band's step the first time it is tuned (HF-34): MW 10 kHz in the Americas (the US, Canada, Latin America)
+/// and before a region is set (`region`, the stored value, 0), 9 kHz elsewhere, LW 9 kHz, shortwave broadcast
+/// 5 kHz; SSB and CW bands 100 Hz (index 2).
 fn first_step(b: usize, region: u8) -> u8 {
+    let americas = || region == 0 || Region::ALL.get(region as usize - 1).is_some_and(|r| r.americas());
     match BANDS[b].0 {
-        "MW" if region <= 1 => 3,
+        "MW" if americas() => 3,
         "LW" | "MW" => 2,
         _ if BANDS[b].4 == AM => 1,
         _ => SSB_100HZ,
@@ -1185,6 +1187,8 @@ mod band_list_tests {
         assert_eq!(khz(b("49 m"), 0), 5);
         assert_eq!(khz(b("MW"), 0), 10);
         assert_eq!(khz(b("MW"), 3), 9);
+        // stored values: 2 Canada, 10 Latin America (decision 557) take 10 kHz; 9 China, 11 the Philippines 9 kHz
+        assert_eq!([2, 10, 9, 11].map(|r| khz(b("MW"), r)), [10, 10, 9, 9]);
         assert_eq!(khz(b("LW"), 2), 9);
         assert_eq!(STEPS_SSB[first_step(b("40 m"), 0) as usize], 10);
         // HF-12.2 (ferrite#437): the SSB steps, 500 Hz among them

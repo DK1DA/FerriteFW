@@ -465,7 +465,7 @@ pub fn beacon_due(c: &AprsCfg, last: Option<LastBeacon>, now_s: u32, fix: Option
     false
 }
 
-/// The region's APRS frequency (APRS-15): US, Canada and Other 144.390, UK and Europe 144.800, Australia
+/// The region's APRS frequency (APRS-15): US, Canada, Latin America, the Philippines and Other 144.390, UK and Europe 144.800, Australia
 /// 145.175, New Zealand 144.575, Japan and China 144.640 MHz. No region chosen yet: 144.390.
 pub fn region_freq(r: Option<Region>) -> Freq10 {
     let k = match r {
@@ -1120,6 +1120,7 @@ mod tests {
         assert!(wx(b"").is_none());
     }
 
+    /// APRS-15: each region's APRS frequency (Latin America and the Philippines 144.390, decision 557).
     #[test]
     fn region_frequencies() {
         assert_eq!(region_freq(Some(Region::Us)), 14_439_000);
@@ -1132,6 +1133,8 @@ mod tests {
         assert_eq!(region_freq(Some(Region::NewZealand)), 14_457_500);
         assert_eq!(region_freq(Some(Region::Japan)), 14_464_000);
         assert_eq!(region_freq(Some(Region::China)), 14_464_000);
+        assert_eq!(region_freq(Some(Region::LatinAmerica)), 14_439_000, "decision 557");
+        assert_eq!(region_freq(Some(Region::Philippines)), 14_439_000, "decision 557");
     }
 
     #[test]

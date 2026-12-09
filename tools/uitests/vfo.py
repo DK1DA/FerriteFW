@@ -306,7 +306,7 @@ def band_follows_the_frequency(t):
     header and its default mode (FM, NFM, AM or NAM), and the power chip its level; the same frequency always gives
     the same band."""
     region = t.get("0 9 4")
-    wide = region in ("USA", "Canada", "Americas", "Australia", "New Zealand", "US", "AU", "NZ")
+    wide = region in ("United States", "USA", "Canada", "Latin America", "Americas", "Australia", "New Zealand", "US", "AU", "NZ")
     for f, band, mode in BAND_CASES:
         t.cmd(f"slot A vfo {f}")
         u = t.ui()

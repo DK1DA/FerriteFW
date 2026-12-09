@@ -484,6 +484,12 @@ fn first_boot_after_setup_seeds_the_regions_presets() {
     let e: Vec<_> = ferrite_store::store::default_presets(ferrite_core::txplan::Region::Europe).collect();
     assert!(e.iter().any(|p| p.name.as_bytes() == b"PMR446") && !e.iter().any(|p| p.name.as_bytes() == b"Weather"));
     assert_eq!(e[0].end, 14_600_000);
+    // Decision 557: Latin America's 2 m preset runs to 148 MHz, the Philippines' to 146; 70 cm 430-440 for both.
+    for (r, end2m) in [(ferrite_core::txplan::Region::LatinAmerica, 14_800_000), (ferrite_core::txplan::Region::Philippines, 14_600_000)] {
+        let p: Vec<_> = ferrite_store::store::default_presets(r).collect();
+        assert_eq!((p[0].end, p[1].start, p[1].end), (end2m, 43_000_000, 44_000_000), "{r:?}");
+        assert!(!p.iter().any(|p| p.name.as_bytes() == b"Weather" || p.name.as_bytes() == b"PMR446"), "{r:?}");
+    }
 }
 
 /// Writes past the last channel number fail; a zone deleted through the channel queue (CHAN-12) leaves its

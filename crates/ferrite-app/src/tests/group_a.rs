@@ -749,6 +749,10 @@ fn region_steps_on_2m() {
     assert_eq!(band_step(BAND_125M, Some(Region::Canada)), STEP_5K);
     assert_eq!(band_step(BAND_VHF, Some(Region::Uk)), STEP_12K5);
     assert_eq!(band_step(BAND_VHF, None), STEP_12K5);
+    // decision 557: Latin America and the Philippines keep the bands' own steps
+    for r in [Region::LatinAmerica, Region::Philippines] {
+        assert_eq!((band_step(BAND_VHF, Some(r)), band_step(BAND_125M, Some(r))), (STEP_12K5, STEP_12K5), "{r:?}");
+    }
     let mut t = T::new();
     t.app.settings_mut().set_region(Some(Region::Us));
     t.app.slots[0].vfo_mode = true;
@@ -942,6 +946,8 @@ fn region_start_off_us_frequencies() {
         (Region::Japan, 14_550_000, 43_350_000),
         (Region::NewZealand, 14_652_000, 43_350_000),
         (Region::Other, 14_550_000, 43_350_000),
+        (Region::LatinAmerica, 14_652_000, 43_350_000),
+        (Region::Philippines, 14_550_000, 43_350_000),
     ] {
         let mut t = T::new();
         t.app.settings_mut().set_region(Some(r));
