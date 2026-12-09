@@ -458,3 +458,29 @@ fn hold_leaves_broadcast_one_band() {
     t.tap(Key::Right);
     assert!(t.cmds().contains(&RadioCmd::Broadcast(BroadcastCmd::Seek { up: true })), "a tap still seeks");
 }
+
+/// BCR-5 (ferrite#495): the sleep timer counts only while the broadcast slot plays. A \* after it fired plays the
+/// broadcast for the whole time again on the first press (it was muted again at once, the count still running from
+/// the last mute: it took a few presses), and a timer set after listening longer than its time doesn't mute at once.
+#[test]
+fn sleep_timer_restarts_on_unmute_and_when_set() {
+    let mut t = ready();
+    tune(&mut t, 0, FM1005);
+    t.wait(40 * 60_000);
+    crate::screens::groups::change(&mut t.app, &[2, 6, 4], 1); // 15 min, after 40 min of listening
+    t.wait(1000);
+    assert_eq!(t.app.mute & 1, 0, "set now: counted from here, not from when the slot took the broadcast");
+    t.wait(15 * 60_000);
+    assert_eq!(t.app.mute & 1, 1, "muted 15 min after it was set");
+    t.wait(20 * 60_000); // asleep: well past the time again
+    t.wake();
+    t.cmds();
+    t.tap(Key::Star);
+    t.wait(1000);
+    assert_eq!(t.app.mute & 1, 0, "the first * plays it again");
+    assert!(!t.cmds().contains(&RadioCmd::Mute(1)), "and it isn't muted again at once");
+    t.wait(14 * 60_000);
+    assert_eq!(t.app.mute & 1, 0, "the whole time again");
+    t.wait(61_000);
+    assert_eq!(t.app.mute & 1, 1, "muted 15 min after the *");
+}
