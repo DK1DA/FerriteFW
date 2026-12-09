@@ -871,6 +871,28 @@ fn state_record() {
     assert_eq!((i32::from_le_bytes([a[8], a[9], a[10], a[11]]), i32::from_le_bytes([a[12], a[13], a[14], a[15]])), (f.pos.lat, f.pos.lon));
 }
 
+/// LINK-67.2: the radio's flags say what holds slot C when it isn't APRS mode or Tracker: Pager or KISS; slot C's
+/// APRS flag says it is held at all.
+#[test]
+fn state_says_what_holds_c() {
+    use ferrite_core::link::state as m;
+    let mut pc = Pc::new(true);
+    let look = |pc: &mut Pc| {
+        let a = pc.ask(msg::STATE, &[]).1;
+        (a[2] & (m::C_PAGER | m::C_KISS), a[m::RADIO_LEN + 2 * m::SLOT_LEN] & m::APRS != 0)
+    };
+    pc.app.set.kiss_port = 0;
+    pc.app.set.aprs_mode = false;
+    pc.app.set.pocsag_on = false;
+    assert_eq!(look(&mut pc), (0, false), "nothing holds C");
+    pc.app.set.pocsag_on = true;
+    assert_eq!(look(&mut pc), (m::C_PAGER, true), "Pager mode (DEC-20)");
+    pc.app.set.aprs_mode = true;
+    assert_eq!(look(&mut pc), (0, true), "APRS mode comes before Pager");
+    pc.app.set.kiss_port = 1; // 0 5 8 on the cable
+    assert_eq!(look(&mut pc), (m::C_KISS, true), "KISS first (KISS-10)");
+}
+
 /// LINK-68: `TUNE` moves a slot as home's keys do with it active (a channel by number, ▲▼, ◀▶, a zone, SIDE2's
 /// scan), leaves the active slot as it was (a scan's slot becomes active), and answers as `SLOT` reads it; refusals change nothing.
 #[test]
