@@ -296,6 +296,9 @@ pub struct App {
     /// HOME-17 (safety): PTT A (bit 0) and PTT B (bit 1) went down while the quick menu was up: dead until let go,
     /// whether or not the menu is still up ([`screens::qmenu::ptt_bit`]).
     pub(crate) ptt_block: u8,
+    /// KEY-7.7: PTT B went down while 0 9 1 4 was Off: its release does nothing either, whatever the setting is by
+    /// then.
+    pub(crate) ptt_b_off: bool,
     /// The theme in use before night red, for the quick menu's PTT B (0 7 1; RAM only). Bit 7 ([`DAY_STEP`]):
     /// daylight is PTT B's step after night red, so the next press goes back to the theme (HOME-17).
     pub(crate) day_theme: u8,
@@ -537,6 +540,7 @@ impl App {
             ptt_slot: 0,
             qmenu: None,
             ptt_block: 0,
+            ptt_b_off: false,
             day_theme: 0,
             watch: 1,
             watch_on: 1,
@@ -1332,6 +1336,12 @@ impl App {
 
     pub fn key_down(&mut self, key: Key, now: u32, store: &impl ChannelStore) {
         self.tick_keys(now, store);
+        // KEY-7.7 (ferrite#450): PTT B set Off (0 9 1 4) does nothing: no key-up, no wake, no end to a remote
+        // transmission. The quick menu's own PTT B (night red, HOME-17) still works: it never transmits.
+        if key == Key::Ptt(ferrite_core::keys::PTT_B) && self.set.ptt_b == 1 && self.qmenu.is_none() {
+            self.ptt_b_off = true;
+            return;
+        }
         // XB-20.5: a key (not PTT or SIDE1) stops a running crossband repeater, lit or dark, locked or not, and does
         // nothing else: it wakes the screen and its release and holds are ignored, as a waking key's.
         if screens::xb::key_stops(self, key) {
@@ -1409,6 +1419,9 @@ impl App {
 
     pub fn key_up(&mut self, key: Key, now: u32, store: &impl ChannelStore) {
         self.tick_keys(now, store);
+        if key == Key::Ptt(ferrite_core::keys::PTT_B) && core::mem::take(&mut self.ptt_b_off) {
+            return; // KEY-7.7: the press did nothing, nor does its release (a transmission on PTT A keeps going)
+        }
         self.lpm_combo_up(key);
         if self.local_ptt_up(key) {
             return; // LINK-20: the press that ended a remote transmission
@@ -1948,6 +1961,7 @@ impl App {
         self.send_vox();
         self.send_tx_tones();
         self.send_si_opts();
+        self.out.push(RadioCmd::AudioFilters(self.set.audio_filters())); // SND-15
     }
 
     /// BCR-32, HF-35 (decision 292): the SI4732's receive settings to the Radio task: FM's AGC (0 2 6 2) and

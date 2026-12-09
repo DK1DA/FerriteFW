@@ -1147,6 +1147,12 @@ mod sstv_ptt;
 mod resume;
 /// The talk permit's editor and settings (TONE-21).
 mod permit;
+/// PTT B's setting (KEY-7.7).
+mod ptt_b;
+/// Dim and Dark after (DISP-15.8, DISP-15.9).
+mod dim;
+/// The BK4829's voice filters (SND-15).
+mod audio_filters;
 /// Property tests: random streams over the exclusive modes, monitors and scans (MODE-1, PWR-24.4, SQL-14.1, SCAN-6).
 mod props_modes;
 

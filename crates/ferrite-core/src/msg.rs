@@ -11,6 +11,25 @@ use crate::freq::Freq10;
 pub type Chip = u8;
 
 /// To the Radio task: the only one that touches the BK4829s, the SI4732, the RF path and the PA.
+/// SND-15: the BK4829's voice filters (each true = on, stock's). Voice FM only: AM, data, the crossband repeater and
+/// the tools keep their own REG_2B.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AudioFilters {
+    /// 0 8 8 6: the transmit 300 Hz high-pass (in anyway with a CTCSS/DCS).
+    pub tx_hpf: bool,
+    /// 0 8 8 7: transmit pre-emphasis.
+    pub preemph: bool,
+    /// 0 8 8 8: the receive 300 Hz high-pass (in anyway with a receive tone or tail elimination).
+    pub rx_hpf: bool,
+    /// 0 8 8 9: receive de-emphasis.
+    pub deemph: bool,
+}
+
+impl AudioFilters {
+    /// Stock's: every filter in.
+    pub const STOCK: Self = AudioFilters { tx_hpf: true, preemph: true, rx_hpf: true, deemph: true };
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RadioCmd {
     /// Receive on a frequency (the Radio task picks the chip and path from the band).
@@ -181,6 +200,10 @@ pub enum RadioCmd {
     /// phase (0 55 Hz, 1-3 120°/180°/240°), 0 8 6 2's CW ID (0 off, 1 every 10 min, 2 on unkey) and 0 8 5 4's
     /// DTMF sidetone. A slot's end tone and tail come with it ([`Param::EndTone`], [`Param::Tail`]).
     TxTones { phase: u8, cw: u8, sidetone: bool },
+    /// SND-15 (0 8 8 6 to 0 8 8 9): the BK4829's own voice filters, on or off (sent at start-up and when one changes).
+    /// The 300 Hz high-pass stays in on a side with a sub-tone: it keeps voice out of the CTCSS/DCS band (talk-off;
+    /// `ferrite_radio::chip`).
+    AudioFilters(AudioFilters),
     /// The callsign for CW ID, 5 bytes a chunk (chunk 0: bytes 0-4, 1: 5-9; 0 pads the end). Sent with
     /// [`RadioCmd::TxTones`].
     CwCall { chunk: u8, text: [u8; 5] },

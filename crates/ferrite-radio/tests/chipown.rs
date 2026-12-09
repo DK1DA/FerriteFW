@@ -24,7 +24,7 @@ fn model(owner: Use, writer: Writer) -> ferrite_radio::chipsim::ModelBus {
     ferrite_radio::chipsim::ModelBus(r, 0, None)
 }
 
-const SETUP: TxSetup = TxSetup { freq: 14_652_000, narrow: false, tone: 885, tone_dev: 0x50, mic: 0x2C, pre: ferrite_core::vox::PRE_STOCK };
+const SETUP: TxSetup = TxSetup { freq: 14_652_000, narrow: false, tone: 885, tone_dev: 0x50, mic: 0x2C, pre: ferrite_core::vox::PRE_STOCK, voice_off: 0 };
 
 /// The model's REG_30 values are the driver's: receive, the AF stage, transmit with the mic, tone transmit.
 #[test]
@@ -386,6 +386,94 @@ fn term_45_synthfsk_on_transmits_chip() {
     assert!(!s.regs(1).tones());
 }
 
+/// SND-15: the 300 Hz high-passes off (0 8 8 6, 0 8 8 8), the emphasis kept.
+const HPF_OFF: Ev = Ev::AudioFilters { tx_off: chip::TX_HPF_OFF, rx_off: chip::RX_HPF_OFF };
+/// SND-15: every filter off.
+const ALL_OFF: Ev = Ev::AudioFilters { tx_off: chip::TX_VOICE_BITS, rx_off: chip::RX_VOICE_BITS };
+/// SND-15: every filter in, stock's.
+const STOCK_AF: Ev = Ev::AudioFilters { tx_off: 0, rx_off: 0 };
+
+/// SND-15.2 (`RadioCmd::AudioFilters`): toneless FM switches live; a toned slot keeps its high-pass and its decoder,
+/// and takes de-emphasis off.
+#[test]
+fn snd_15_2_receive_switch() {
+    let mut s = Sim::new();
+    ok(&mut s, &[Ev::Tune { chip: 0, slot: Some(0), wx: false, kind: 0 }, Ev::Tune { chip: 1, slot: Some(1), wx: false, kind: 4 }]);
+    s.settle().unwrap();
+    let before = [s.regs(0).clone(), s.regs(1).clone()];
+    s.record(true);
+    ok(&mut s, &[HPF_OFF]);
+    assert_eq!(s.take_log(), ["bk0 2B=0400"]);
+    assert_eq!(s.regs(0).read(reg::AF_FILTERS), chip::RX_HPF_OFF);
+    assert_eq!(s.regs(1).read(reg::AF_FILTERS), 0);
+    for n in 0..2u8 {
+        assert_eq!(s.regs(n).rx_starts, before[n as usize].rx_starts);
+        assert_eq!(s.regs(n).dac_offs, before[n as usize].dac_offs);
+        assert_eq!(s.decoder_on(n), Some(Use::Dtmf));
+    }
+    ok(&mut s, &[ALL_OFF]);
+    assert_eq!(s.regs(0).read(reg::AF_FILTERS), chip::RX_VOICE_BITS);
+    assert_eq!(s.regs(1).read(reg::AF_FILTERS), chip::RX_DEEMPH_OFF, "CTCSS: the high-pass stays in");
+    assert_eq!(s.decoder_on(1), Some(Use::Dtmf));
+    ok(&mut s, &[STOCK_AF]);
+    assert_eq!(s.regs(0).read(reg::AF_FILTERS), 0);
+    assert_eq!(s.regs(1).read(reg::AF_FILTERS), 0);
+    // `tune_finish`: the voice bits stay out of AM, APRS data and (the high-pass) tail elimination.
+    for (kind, aprs, expected) in [(0, false, chip::RX_HPF_OFF), (2, false, 0x0500), (0, true, chip::DATA_RX_AF), (8, false, 0)] {
+        ok(&mut s, &[HPF_OFF, Ev::Aprs(aprs), Ev::Tune { chip: 0, slot: Some(C), wx: false, kind }, Ev::Tick]);
+        assert_eq!(s.regs(0).read(reg::AF_FILTERS), expected);
+    }
+}
+
+/// SND-15.1, SND-15.3 (`tx_chip_setup`, `xb_key`): the transmit bits are voice only, latched at key-up, never the
+/// repeater's or bench FSK's; pre-emphasis off stays off with a sub-tone.
+#[test]
+fn snd_15_1_key_ups_and_crossband() {
+    for (how, fsk, tone, expected) in [(Key::Ptt, false, 0, chip::TX_HPF_OFF), (Key::Ptt, false, 885, 0), (Key::Ptt, false, 0x8000 | 0o23, 0), (Key::Beacon, false, 0, 0), (Key::Ptt, true, 0, 0)] {
+        let mut s = tuned_both();
+        ok(&mut s, &[HPF_OFF, Ev::TxTone(tone)]);
+        if fsk {
+            ok(&mut s, &[Ev::FskTx]);
+        }
+        ok(&mut s, &[Ev::KeyUp(how, 0)]);
+        assert!(s.keyed.is_some());
+        assert_eq!(s.regs(0).read(reg::AF_FILTERS) & chip::TX_HPF_OFF, expected);
+        ok(&mut s, &[STOCK_AF]);
+        assert_eq!(s.regs(0).read(reg::AF_FILTERS) & chip::TX_HPF_OFF, expected, "the next key-up's setting");
+    }
+    for (tone, expected) in [(0, chip::TX_VOICE_BITS), (885, chip::TX_PRE_OFF)] {
+        let mut s = tuned_both();
+        ok(&mut s, &[ALL_OFF, Ev::TxTone(tone), Ev::KeyUp(Key::Ptt, 0)]);
+        assert_eq!(s.regs(0).read(reg::AF_FILTERS) & chip::TX_VOICE_BITS, expected, "tone {tone}");
+    }
+    let mut s = tuned_both();
+    ok(&mut s, &[HPF_OFF, Ev::TxTone(0), Ev::Mode(Some(Excl::Crossband)), Ev::Tick]);
+    for n in 0..2u8 {
+        assert_eq!(s.regs(n).read(reg::AF_FILTERS), 0);
+    }
+    ok(&mut s, &[Ev::KeyUp(Key::Crossband, 1)]);
+    assert_eq!(s.keyed, Some((1, Key::Crossband)));
+    assert_eq!(s.regs(1).read(reg::AF_FILTERS) & chip::TX_HPF_OFF, 0);
+    ok(&mut s, &[Ev::Unkey, Ev::Mode(None), Ev::Tick]);
+    assert_eq!(s.regs(0).read(reg::AF_FILTERS), chip::RX_HPF_OFF);
+}
+
+/// SND-15.1 (`sat_tone`): a sub-tone arriving on an uplink with the high-pass off puts it back for the rest of the
+/// key-up.
+#[test]
+fn snd_15_1_satellite_access_tone() {
+    let mut s = tuned_both();
+    ok(&mut s, &[HPF_OFF, Ev::Mode(Some(Excl::Satellite)), Ev::SatTone(0), Ev::Tick, Ev::KeyUp(Key::Satellite, 1)]);
+    assert_eq!(s.keyed, Some((1, Key::Satellite)));
+    assert_eq!(s.regs(1).read(reg::AF_FILTERS) & chip::TX_HPF_OFF, chip::TX_HPF_OFF);
+    ok(&mut s, &[Ev::SatTone(885)]);
+    assert_eq!(s.regs(1).read(reg::AF_FILTERS) & chip::TX_HPF_OFF, 0);
+    ok(&mut s, &[Ev::SatTone(0)]);
+    assert_eq!(s.regs(1).read(reg::AF_FILTERS) & chip::TX_HPF_OFF, 0);
+    ok(&mut s, &[Ev::Unkey, Ev::Tick, Ev::KeyUp(Key::Satellite, 1)]);
+    assert_eq!(s.regs(1).read(reg::AF_FILTERS) & chip::TX_HPF_OFF, chip::TX_HPF_OFF);
+}
+
 // ----- random sequences -----
 
 static REACHED: [AtomicU32; REACH] = [const { AtomicU32::new(0) }; REACH];
@@ -516,7 +604,7 @@ fn fuzz_chip_owner() {
 // ----- SQL-18.10 (decision 494): the DAC guard -----
 
 fn rx(narrow: bool, am: bool, rx_tone: u16, data: bool) -> chip::RxSetup {
-    chip::RxSetup { freq: 14_652_000, narrow, am, rx_tone, rx_tail: false, data }
+    chip::RxSetup { freq: 14_652_000, narrow, am, rx_tone, rx_tail: false, data, voice_off: 0 }
 }
 
 /// SQL-18.10 (decision 494): the order of a receive tune, every case: light when only the frequency moved, receive

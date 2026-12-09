@@ -93,7 +93,7 @@ fn tone_21_round_trips() {
     b.load(&mut SliceSource(&v.0));
     assert_eq!((b.permit_on, b.permit_hz, b.permit_ms), (a.permit_on, a.permit_hz, a.permit_ms));
     let mut old = crate::settings::Settings::DEFAULT;
-    old.load(&mut SliceSource(&v.0[..v.0.len() - crate::persist::PERMIT_BYTES]));
+    old.load(&mut SliceSource(&v.0[..v.0.len() - crate::persist::PERMIT_BYTES - crate::persist::KEYS_DIM_AF_BYTES]));
     assert_eq!((old.permit_on, old.permit_hz), (false, crate::settings::Settings::DEFAULT.permit_hz));
     assert_eq!((old.air_freq, old.email_more, old.owner_line(2)), (true, a.email_more, a.owner_line(2)), "the older record's own end in place");
 }
@@ -105,4 +105,29 @@ fn tone_21_editor_draws() {
     let mut fb = FrameBuffer::new();
     t.render(&mut fb);
     assert!(count_px(&fb, 20, 300, |c| c != BG) > 100);
+}
+
+/// KEY-7.7, DISP-15.8, DISP-15.9, SND-15: PTT B, Dim, Dark after and the four filters keep their values across a save
+/// and load, at the record's end; a record from before them (ending at the talk permit) reads the defaults (Slot B,
+/// Dim off, Never, every filter on) and loads its own fields unchanged.
+#[test]
+fn keys_dim_filters_round_trip() {
+    let mut a = crate::settings::Settings::DEFAULT;
+    a.permit_on = true;
+    (a.ptt_b, a.dim, a.dim_off) = (1, true, 3);
+    (a.tx_hpf, a.preemph, a.rx_hpf, a.deemph) = (false, true, false, false);
+    let mut v = V(Vec::new());
+    a.save(&mut v);
+    let mut b = crate::settings::Settings::DEFAULT;
+    b.load(&mut SliceSource(&v.0));
+    assert_eq!(b, a);
+    let mut old = crate::settings::Settings::DEFAULT;
+    old.load(&mut SliceSource(&v.0[..v.0.len() - crate::persist::KEYS_DIM_AF_BYTES]));
+    let d = crate::settings::Settings::DEFAULT;
+    assert_eq!((old.ptt_b, old.dim, old.dim_off), (d.ptt_b, d.dim, d.dim_off));
+    assert_eq!(old.audio_filters(), ferrite_core::msg::AudioFilters::STOCK);
+    assert!(old.permit_on, "the older record's own end in place");
+    let mut bad = crate::settings::Settings { ptt_b: 9, dim_off: 40, ..d };
+    bad.sanitize();
+    assert_eq!((bad.ptt_b, bad.dim_off), (0, 0), "a damaged record: Slot B, Never");
 }

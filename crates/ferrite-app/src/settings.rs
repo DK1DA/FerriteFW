@@ -412,7 +412,28 @@ pub struct Settings {
     /// Stored at the record's end: an older record reads the defaults.
     pub permit_hz: [u16; ferrite_core::permit::SLOTS],
     pub permit_ms: [u16; ferrite_core::permit::SLOTS],
+    /// 0 9 1 4 (KEY-7.7, ferrite#450): what PTT B does, [`PTT_B_MODES`]: 0 keys slot B (as before), 1 nothing. Stored
+    /// at the record's end, as the six below: an older record reads the defaults, which are the behaviour before.
+    pub ptt_b: u8,
+    /// 0 7 4 6 (DISP-15.8, ferrite#346): the backlight time dims the screen ([`crate::lights::DIM_DUTY`]) instead of
+    /// darkening it. Off by default.
+    pub dim: bool,
+    /// 0 7 4 7 (DISP-15.9): with Dim on, the screen goes dark this much later again ([`DIM_OFF_TIMES`] index; 0 never).
+    pub dim_off: u8,
+    /// 0 8 8 6 to 0 8 8 9 (SND-15, ferrite#377): the BK4829's own voice filters, on (stock's) or off: the 300 Hz
+    /// high-pass and pre-emphasis on transmit, the 300 Hz high-pass and de-emphasis on receive (REG_2B bits 2, 0, 10
+    /// and 8). On by default.
+    pub tx_hpf: bool,
+    pub preemph: bool,
+    pub rx_hpf: bool,
+    pub deemph: bool,
 }
+
+/// 0 9 1 4 (KEY-7.7): what PTT B does. Only these two for now; a tool or quick setting may join them later.
+pub const PTT_B_MODES: [&str; 2] = ["Slot B", "Off"];
+
+/// 0 7 4 7 (DISP-15.9): how long a dimmed screen stays dimmed before it goes dark, minutes (0 never).
+pub const DIM_OFF_TIMES: [u8; 6] = [0, 1, 5, 15, 30, 60];
 
 /// SETUP-11 (ferrite#378): the owner card's lines' most characters (bytes): name, phone, e-mail.
 pub const OWNER_MAX: [usize; 3] = [20, 20, 40];
@@ -674,6 +695,13 @@ impl Settings {
         permit_on: false,
         permit_hz: [1200, 0, 1800, 0, 0, 0],
         permit_ms: [60, 20, 80, 0, 0, 0],
+        ptt_b: 0,
+        dim: false,
+        dim_off: 0,
+        tx_hpf: true,
+        preemph: true,
+        rx_hpf: true,
+        deemph: true,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's
@@ -737,6 +765,12 @@ impl Settings {
             self.permit_hz[i] = ferrite_core::permit::pitch(self.permit_hz[i]);
             self.permit_ms[i] = self.permit_ms[i].min(ferrite_core::permit::MAX_MS);
         }
+        if self.ptt_b as usize >= PTT_B_MODES.len() {
+            self.ptt_b = 0; // KEY-7.7: a damaged record's PTT B keys slot B, as before
+        }
+        if self.dim_off as usize >= DIM_OFF_TIMES.len() {
+            self.dim_off = 0; // DISP-15.9
+        }
         if !LPM_BELOW.contains(&self.lpm_below) {
             self.lpm_below = Self::DEFAULT.lpm_below; // PWR-24.1: an older record's zero
         }
@@ -754,6 +788,11 @@ impl Settings {
             }
         }
         s
+    }
+
+    /// SND-15 (0 8 8 6 to 0 8 8 9): the BK4829's voice filters as the Radio task takes them.
+    pub fn audio_filters(&self) -> ferrite_core::msg::AudioFilters {
+        ferrite_core::msg::AudioFilters { tx_hpf: self.tx_hpf, preemph: self.preemph, rx_hpf: self.rx_hpf, deemph: self.deemph }
     }
 
     /// TX-30: 0 8 1's timeout in seconds, 30-600.
