@@ -2359,3 +2359,48 @@ fn dec_4_5_long_page_flags_on_the_link() {
         assert_eq!(p[10], want, "part {part}");
     }
 }
+
+/// LINK-76 (decision 549): `FIXED_POS` sets the fixed position (0 6 9) as the menu's editor does, its altitude kept
+/// on 0x7FFF; 0 clears it; out of range `invalid` and any other length `bad argument`, nothing changed.
+#[test]
+fn fixed_position_by_command() {
+    let mut pc = Pc::new(true);
+    let set = |lat: i32, lon: i32, alt: i16| {
+        let mut p = std::vec![1u8];
+        p.extend_from_slice(&lat.to_le_bytes());
+        p.extend_from_slice(&lon.to_le_bytes());
+        p.extend_from_slice(&alt.to_le_bytes());
+        p
+    };
+    pc.app.set.fixed_alt = 123;
+    assert_eq!(pc.ask(msg::FIXED_POS, &set(492_827_000, -1_231_207_000, 0x7FFF)).0, Status::Ok as u8);
+    assert!(pc.app.set.fixed_on);
+    assert_eq!((pc.app.set.fixed.lat, pc.app.set.fixed.lon, pc.app.set.fixed_alt), (492_827_000, -1_231_207_000, 123), "altitude kept");
+    assert_eq!(pc.ask(msg::FIXED_POS, &set(1, 2, 40)).0, Status::Ok as u8);
+    assert_eq!(pc.app.set.fixed_alt, 40);
+    let (s, why) = pc.ask(msg::FIXED_POS, &set(900_000_001, 0, 0));
+    assert_eq!((s, &why[..]), (Status::Invalid as u8, &b"position out of range"[..]));
+    assert_eq!(pc.ask(msg::FIXED_POS, &set(0, -1_800_000_001, 0)).0, Status::Invalid as u8);
+    assert_eq!((pc.app.set.fixed.lat, pc.app.set.fixed.lon), (1, 2), "a refusal changes nothing");
+    assert_eq!(pc.ask(msg::FIXED_POS, &[1, 2, 3]).0, Status::BadArg as u8);
+    assert_eq!(pc.ask(msg::FIXED_POS, &[]).0, Status::BadArg as u8);
+    assert!(pc.app.set.fixed_on);
+    assert_eq!(pc.ask(msg::FIXED_POS, &[0]).0, Status::Ok as u8);
+    assert!(!pc.app.set.fixed_on, "cleared");
+}
+
+/// LINK-72, LINK-72.1 (decision 549): `PHONE_POS` takes 14 bytes, or 15 with the flags byte; any other length is
+/// `bad argument`.
+#[test]
+fn phone_position_with_its_flags() {
+    let mut pc = Pc::new(true);
+    let mut p = std::vec::Vec::new();
+    p.extend_from_slice(&492_827_000i32.to_le_bytes());
+    p.extend_from_slice(&(-1_231_207_000i32).to_le_bytes());
+    p.extend_from_slice(&[0xFF, 0x7F, 8, 0, 0, 0]);
+    assert_eq!(pc.ask(msg::PHONE_POS, &p).0, Status::Ok as u8, "14 bytes, as before");
+    p.push(ferrite_core::link::phone_pos::SEND);
+    assert_eq!(pc.ask(msg::PHONE_POS, &p).0, Status::Ok as u8, "with SEND");
+    p.push(0);
+    assert_eq!(pc.ask(msg::PHONE_POS, &p).0, Status::BadArg as u8);
+}

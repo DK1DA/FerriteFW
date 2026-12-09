@@ -589,6 +589,7 @@ impl Session {
             // LINK-69: a beacon now, as the radio's own; transmits, so a PIN lock's Bluetooth needs AUTH first
             // (LINK-30, as every request)
             msg::PHONE_POS => phone_pos(st, p, &mut o), // LINK-72
+            msg::FIXED_POS => fixed_pos(app, p, &mut o), // LINK-76
             msg::BEACON if !p.is_empty() => Status::BadArg,
             msg::BEACON => match crate::screens::opts::send_beacon(app, st) {
                 Ok(()) => Status::Ok,
@@ -1236,8 +1237,14 @@ fn info<S: ChannelStore>(app: &App, st: &S, dev: &Device, o: &mut Out) -> Status
     Status::Ok
 }
 
-/// LINK-72 (decision 388): the phone's position, kept for GPS-3.1 (used locally while fresh, never beaconed).
+/// LINK-72 (decision 388): the phone's position, kept for GPS-3.1 (used locally while fresh); LINK-72.1 (decision
+/// 549): beaconed too when its flags byte says `SEND`.
 fn phone_pos<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
+    let (p, flags) = match p.len() {
+        14 => (p, 0),
+        15 => (&p[..14], p[14]),
+        _ => return Status::BadArg,
+    };
     let [a, b, c, d, e, f, g, h, i, j, k, l, m, n] = *p else { return Status::BadArg };
     let (lat, lon) = (i32::from_le_bytes([a, b, c, d]), i32::from_le_bytes([e, f, g, h]));
     let alt = i16::from_le_bytes([i, j]);
@@ -1247,7 +1254,30 @@ fn phone_pos<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
         return Status::Invalid;
     }
     let pos = crate::data::Pos { lat, lon };
-    st.data().phone_position(crate::data::PhonePos { pos, alt_m: (alt != 0x7FFF).then_some(alt), acc_m, age_s });
+    let send = flags & ferrite_core::link::phone_pos::SEND != 0;
+    st.data().phone_position(crate::data::PhonePos { pos, alt_m: (alt != 0x7FFF).then_some(alt), acc_m, age_s, send });
+    Status::Ok
+}
+
+/// LINK-76 (decision 549): the fixed position (0 6 9, GPS-3) set or cleared, as the menu's editor and `set 0 6 9`
+/// do: in the settings, saved with them; the altitude kept when 0x7FFF.
+fn fixed_pos(app: &mut App, p: &[u8], o: &mut Out) -> Status {
+    match *p {
+        [0] => app.set.fixed_on = false,
+        [1, a, b, c, d, e, f, g, h, i, j] => {
+            let (lat, lon) = (i32::from_le_bytes([a, b, c, d]), i32::from_le_bytes([e, f, g, h]));
+            if lat.unsigned_abs() > 900_000_000 || lon.unsigned_abs() > 1_800_000_000 {
+                o.put(b"position out of range");
+                return Status::Invalid;
+            }
+            let alt = i16::from_le_bytes([i, j]);
+            (app.set.fixed, app.set.fixed_on) = (crate::data::Pos { lat, lon }, true);
+            if alt != 0x7FFF {
+                app.set.fixed_alt = alt;
+            }
+        }
+        _ => return Status::BadArg,
+    }
     Status::Ok
 }
 
