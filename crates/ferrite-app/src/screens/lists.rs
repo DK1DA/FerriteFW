@@ -355,11 +355,20 @@ impl App {
     }
 
     /// Rows `from..` of a page that has fewer rows than before: cleared.
+    /// An empty page's blank rows are marked apart (2): [`App::empty`]'s note is drawn over them, so the first rows
+    /// to come clear the rest again, and the note, gone with them, is drawn again when the list empties (Discord
+    /// report, Dec 9, 2026: "No stations heard yet" stayed under the heard list's first stations).
     pub(crate) fn rows_end(&mut self, lcd: &mut impl Panel, from: usize, rows: u16, h: i32) {
+        let blank = if from == 0 { 2 } else { 1 };
+        let mut noted = false;
         for i in from..rows as usize {
-            if self.dirty(R_ROW + i, 1) {
+            noted |= self.drawn.hash[R_ROW + i] == 2;
+            if self.dirty(R_ROW + i, blank) {
                 lcd.fill(0, LIST_Y + i as i32 * h, 240, h, BG);
             }
+        }
+        if noted && from > 0 {
+            self.drawn.hash[R_NOTE] = 0;
         }
     }
 
