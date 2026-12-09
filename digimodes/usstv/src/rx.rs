@@ -236,7 +236,13 @@ struct Img {
     /// disagreed with the count.
     sep: (f32, u32),
     sep_bad: u8,
+    /// SSTV-2.7: the lock was lost: the frame due next and where it was due (sample), while the next sync is
+    /// looked for anywhere ([`Img::hunt`]).
+    lost: Option<(u16, u32)>,
 }
+
+/// SSTV-2.7: syncs missed in a row, the line timing known, before the next one is looked for anywhere.
+const RESYNC_MISSES: u16 = 2;
 
 /// The receiver.
 pub struct Decoder {
@@ -371,7 +377,7 @@ impl Decoder {
         let per_us = self.rate as f32 / 1e6;
         let start = image_start + (mode.lead_us() as f32 * per_us) as u32;
         let period = mode.frame_us() as f32 * per_us;
-        let mut img = Img { mode, frame: 0, start, frac: 0.0, period, per_us, seg: 0, seg_start: 0.0, seg_end: 0.0, win: (0.0, 0.0), sync_n: 0, sync_sum: 0.0, t0: start, fit: Fit::default(), missed: 0, hunt: None, sep: (0.0, 0), sep_bad: 0 };
+        let mut img = Img { mode, frame: 0, start, frac: 0.0, period, per_us, seg: 0, seg_start: 0.0, seg_end: 0.0, win: (0.0, 0.0), sync_n: 0, sync_sum: 0.0, t0: start, fit: Fit::default(), missed: 0, hunt: None, sep: (0.0, 0), sep_bad: 0, lost: None };
         Self::layout(&mut img);
         self.acc.clear();
         self.img = Some(img);
@@ -395,14 +401,44 @@ impl Decoder {
     fn pixel(&mut self, f: f32, sink: &mut impl Sink) {
         let Some(i) = self.img.as_mut() else { return };
         if let Some(run) = i.hunt {
-            // a forced mode: the first sync places the frames
+            // a forced mode: the first sync places the frames; a lost lock (SSTV-2.7): the next sync places them
+            // again, at the frame the time since says
+            if let Some((frame, due)) = i.lost {
+                if self.n.wrapping_sub(due) as f32 > 12.0 * i.period {
+                    // SSTV-2.4: 12 frames' time without a sync: the signal went
+                    self.last = Some((i.mode, i.mode.lines_of(frame.saturating_sub(1)).end, false));
+                    self.img = None;
+                    sink.end(false);
+                    return;
+                }
+            }
             let (at, len) = i.mode.sync();
             let low = f < (SYNC_HZ + BLACK_HZ) as f32 / 2.0;
             if low {
                 i.hunt = Some(run + 1);
             } else if run as f32 >= 0.7 * len as f32 * i.per_us {
                 let centre = self.n as f32 - run as f32 / 2.0;
-                let start = centre - (at as f32 + len as f32 / 2.0) * i.per_us + i.period;
+                // the start of the frame this sync belongs to
+                let this = centre - (at as f32 + len as f32 / 2.0) * i.per_us;
+                let mut start = this + i.period;
+                if let Some((frame, due)) = i.lost.take() {
+                    // frames since the one due: this sync's frame, then the next one is decoded
+                    let since = (this - due as f32) / i.period;
+                    let k = if since > -0.5 { (since + 0.5) as u16 } else { 0 };
+                    i.frame = frame.saturating_add(k).saturating_add(1);
+                    if i.frame >= i.mode.frames {
+                        self.last = Some((i.mode, i.mode.lines_of(i.mode.frames - 1).end, false));
+                        self.img = None;
+                        sink.end(false);
+                        return;
+                    }
+                    if k == 0 && since < -0.5 {
+                        start = this; // a slip back: the sync is the due frame's own
+                        i.frame = frame;
+                    }
+                    i.fit = Fit::default();
+                    i.missed = 0;
+                }
                 (i.start, i.frac, i.t0, i.hunt) = (start as u32, start - (start as u32) as f32, start as u32, None);
                 Self::layout(i);
                 self.acc.clear();
@@ -491,6 +527,15 @@ impl Decoder {
         if i.missed >= 3 && i.fit.n < 4.0 && next < i.mode.frames {
             (i.frame, i.hunt, i.missed) = (next, Some(0), 0);
             Self::layout(&mut i);
+            self.acc.clear();
+            self.img = Some(i);
+            return;
+        }
+        // SSTV-2.7: the timing known and its syncs missed: a slip (lost samples, a fade); look for the next sync
+        // anywhere instead of where the old timing says
+        if i.missed >= RESYNC_MISSES && i.fit.n >= 4.0 && next < i.mode.frames {
+            let due = i.start.wrapping_add((i.frac + i.period) as u32);
+            (i.lost, i.hunt, i.missed) = (Some((next, due)), Some(0), RESYNC_MISSES.max(3));
             self.acc.clear();
             self.img = Some(i);
             return;

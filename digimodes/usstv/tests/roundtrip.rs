@@ -324,3 +324,34 @@ fn right_edge_clean() {
 }
 /// Under 10 in every mode with the guard (PD120 9.8); without it Robot 36 was 54.9, Scottie 15.9, PD90 15.2, PD120 20.
 const RIGHT_EDGE_MAX: f32 = 11.0;
+
+/// SSTV-2.7: a slip mid-picture (37 ms of samples lost, as a receiver that dropped audio blocks), and a dropout
+/// (400 ms of silence, a fade or a squelch blink): the picture goes on to its end instead of stopping 12 frames
+/// later, with the lines after it in their places.
+#[test]
+fn keeps_going_after_a_slip() {
+    for &m in MODES.iter() {
+        for (what, cut, gap) in [("slip", 24 * 37, 0), ("dropout", 0, 24 * 400), ("two slips", 24 * 37, 24 * 23)] {
+            let audio = air(m, 24_000, 300.0, true);
+            let mid = audio.len() * 2 / 5;
+            let mut a: Vec<i16> = audio[..mid].to_vec();
+            a.extend(std::iter::repeat_n(0i16, gap));
+            a.extend_from_slice(&audio[mid + cut..]);
+            if what == "two slips" {
+                // a second cut, later
+                let at = a.len() * 7 / 10;
+                a.drain(at..at + 24 * 51);
+            }
+            let mut d = Decoder::new(24_000);
+            let mut got = Got::default();
+            d.feed(&a, &mut got);
+            let (mean, _) = score(m, &got);
+            let last = got.lines.iter().map(|l| l.0).max().unwrap_or(0);
+            println!("{:10} {what}: {} lines, the last {last}, mean error {mean:.1}, end {:?}", m.name, got.lines.len(), got.end);
+            // it reaches the bottom: no more than a few frames lost at each slip
+            assert!(last + 2 >= m.lines - 1, "{} {what}: stopped at line {last}", m.name);
+            assert!(got.lines.len() + 16 >= m.lines as usize, "{} {what}: {} lines", m.name, got.lines.len());
+            assert!(mean < 16.0, "{} {what}: mean {mean}", m.name);
+        }
+    }
+}
