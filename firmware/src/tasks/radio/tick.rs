@@ -360,14 +360,18 @@ impl Radio {
         // 15, 2026, the old band's chip was tuned to the new frequency for a tick and the right one a tick late,
         // so a 70 cm channel after a 2 m one had 10 ms less of its step, from a chip just woken.
         for i in 0..SLOTS {
-            if !self.scans[i].running() || !self.tuned.iter().any(|t| t.is_some_and(|(s, _)| s as usize == i)) {
+            // APRS-21.2.1 (ferrite#487): a stop on the APRS slot's frequency while that slot listens there has no chip
+            // (APRS-21.2): it steps on as a quiet one, C hearing what is there.
+            let deferred = self.deferred & 1 << i != 0;
+            if !self.scans[i].running() || !deferred && !self.tuned.iter().any(|t| t.is_some_and(|(s, _)| s as usize == i)) {
                 continue;
             }
+            let open = scan_open[i] && !deferred;
             let o = if self.chans.is_on(i) {
-                self.chans.tick(i, &mut self.scans[i], now, scan_open[i])
+                self.chans.tick(i, &mut self.scans[i], now, open)
             } else {
                 let r = Range { skipped: if self.preset_slot as usize == i { &self.preset_skips[..self.preset_n as usize] } else { &[] }, ..self.ranges[i] };
-                self.scans[i].tick(&r, now, scan_open[i])
+                self.scans[i].tick(&r, now, open)
             };
             if o.ended {
                 self.chans_end(i, o.hit.is_some()); // SCAN-28: ended on a hit (Resume "Stop"), it keeps the hit's
@@ -400,6 +404,7 @@ impl Radio {
         // WATCH-17.5: a chip whose own squelch bit reads open with stock's count running keeps its turn
         self.watcher.rising(rise);
         let out = self.watcher.turn(now, &cfg, sq, heard, keyed);
+        self.deferred = out.defer;
         self.live.dropped = out.dropped;
         // 2a. The tone hint (TSRCH-12, TSRCH-15): on the chip listening, for the slot the watch holds for audio.
         self.hint_tick(now, listening, &sq, &toned, out.audio);
