@@ -632,7 +632,7 @@ impl Settings {
         scope_dwell: 100, // 10 ms a point, stock's (V0.27 0x08023808: one 10 ms tick between tune and RSSI)
         scope_trig: 0,
         scope_line: 0,
-        scope_wf: true,
+        scope_wf: true, // SCOPE-6: on for a fresh setup or a reset; a saved Off stays Off (decision 533)
         scope_mode: 0,
         term_colour: false,
         aprs_mode: false,

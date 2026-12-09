@@ -1641,22 +1641,18 @@ fn popups_setting() {
 }
 
 /// SCOPE-7, HOME-3: the scope screen and home's scope strip redraw their bars in place (no blank first: it
-/// flickered on the radio, Oct 12, 2026) and end up exactly as a fresh full redraw, through changing sweeps. The
-/// scope screen's waterfall band (y 144..222, on by default) is left out: its older rows are history a fresh
-/// redraw can't have (SCOPE-6.2).
+/// flickered on the radio, Oct 12, 2026) and end up exactly as a fresh full redraw, through changing sweeps.
 #[test]
 fn scope_bars_redraw_in_place() {
     use ferrite_ui::fb::FrameBuffer;
     let same = |t: &mut T, fb: &mut FrameBuffer, what: &str| {
         t.render(fb);
         let mut fresh = FrameBuffer::new();
+        // The scope's waterfall (on by default, SCOPE-6) holds earlier sweeps: a fresh drawing can't have them.
+        let past = t.app.history_rows().map_or(0..0, |(a, b)| a as i32..b as i32);
         t.app.redraw_all();
         t.render(&mut fresh);
-        let wf = matches!(t.app.screen(), Screen::Scope(_)) && t.app.set.scope_wf;
-        for y in 0..320 {
-            if wf && (144..222).contains(&y) {
-                continue;
-            }
+        for y in (0..320).filter(|y| !past.contains(y)) {
             for x in 0..240 {
                 assert_eq!(fb.at(x, y), fresh.at(x, y), "{what}: stale pixel at {x},{y}");
             }
@@ -1914,10 +1910,11 @@ fn input_first_on_the_scope() {
     assert!(!t.cmds().contains(&RadioCmd::SweepHold), "no sweep: no hold");
     // The drawing: the scope screen, then home's strip, with bars from the Radio task.
     let dev = Device::default();
-    // The scope's graph stands on y 122 with the waterfall on (the default, SCOPE-6.1).
-    for (m, rows) in [(Mode::Scope, 50..122), (Mode::Strip, 200..234)] {
+    for m in [Mode::Scope, Mode::Strip] {
         let mut t = ready();
         start(&mut t, m);
+        // the bars' rows: the scope's graph stands on a base that depends on the waterfall (SCOPE-6.1)
+        let rows = if m == Mode::Scope { 50..crate::screens::scope::graph_base(t.app.set.scope_wf) } else { 200..234 };
         let mut bars = [0u8; ferrite_core::msg::SCOPE_BARS];
         for (i, b) in bars.iter_mut().enumerate() {
             *b = 40 + (i * 7 % 60) as u8;
