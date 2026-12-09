@@ -708,7 +708,7 @@ impl FakeRadio {
                 return (false, 0.0);
             }
             if s.scanning {
-                return (scan_carrier(s.freq), -79.0 + (t * 3.1).sin() * 5.0);
+                return (scan_carrier(s.freq, t), -79.0 + (t * 3.1).sin() * 5.0);
             }
             if sq0 & 1 << i != 0 {
                 return (true, -121.0 + (t * 0.9 + i as f32).sin() * 2.0);
@@ -793,9 +793,11 @@ fn scan_pos(f: Freq10) -> u16 {
     (f.saturating_sub(r.lo) / SCAN_STEP) as u16
 }
 
-/// Scanned carriers: one every 40 steps of a band (a stop every few seconds of scanning).
-fn scan_carrier(f: Freq10) -> bool {
-    scan_pos(f) % 40 == 20
+/// Scanned carriers: one every 40 steps of a band (a stop every few seconds of scanning), each on 4 s in every 16
+/// (its own phase), so the carrier drops and a timed resume of up to 10 s goes on before it comes back (SCAN-5.1).
+fn scan_carrier(f: Freq10, t: f32) -> bool {
+    let p = scan_pos(f);
+    p % 40 == 20 && (t + (p / 40) as f32 * 5.3) % 16.0 < 4.0
 }
 
 /// The crossband repeater's past in the simulators (shown as 1 h 12 m in): the strip's earlier columns.

@@ -48,8 +48,7 @@ bk0 70=9700
 bk0 70=0000
 bk0 40=050A
 pin Amp(0)=1
-wait 200
-wait 200
+wait 100
 pa 0
 wait 100
 bk0 36=007F
