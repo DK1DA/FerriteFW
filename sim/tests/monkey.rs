@@ -374,3 +374,15 @@ fn found_home_card_mark_after_crossband() {
         Tap(Key::Down), Knob(-1), Carriers(0b101), Wait(1500), Wait(300), Wait(100), Hold(Key::Exit), Wait(4000),
     ]);
 }
+
+/// Seed 3004 once the smart beacon page (A16c) joined the jump list: the Zone editor opened over the Zones list
+/// (its page changed) drew its rows beside the list's scroll cue, cleared with the page but still counted as on the
+/// screen, so 3 px of cue stayed down the right edge (DISP-31). Upstream: the same steps fail on main.
+#[test]
+fn found_zone_editor_scrollbar_after_power_cycle() {
+    use ferrite_sim::simcore::Event as E;
+    let zones = jump_names().position(|n| n == "C11 Zones").expect("C11");
+    let editor = jump_names().position(|n| n == "A12 Zone editor").expect("A12");
+    found(&[Event(E::PowerSwitch), Wait(1500), Event(E::PowerSwitch), Wait(4000), Jump(zones), Jump(editor)]);
+}
+
