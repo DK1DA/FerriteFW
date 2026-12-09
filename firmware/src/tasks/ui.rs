@@ -1230,6 +1230,7 @@ pub async fn task() {
             switches: crate::hal::clock::SWITCHES.load(Relaxed),
             held_us: crate::hal::clock::MAX_SWITCH_US.load(Relaxed),
             why,
+            stuck: crate::hal::clock::STUCK.load(Relaxed) as u8,
         };
         let since = now_ms().wrapping_sub(last_draw);
         // TERM-40 (bench): a lower redraw cap.

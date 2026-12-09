@@ -1079,6 +1079,8 @@ pub struct McuClock {
     pub held_us: u32,
     /// Why it runs at the build's speed now (`clocktree::why` bits; 0 at rest).
     pub why: u16,
+    /// SAFE-8.5: a switch given up (0 none; else the hang mark's UI step where it stopped): the clock stays as it is.
+    pub stuck: u8,
 }
 
 /// Calibration status from the CAL checks (chapter 35).
