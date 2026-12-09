@@ -24,7 +24,8 @@ pub const STEP_MS: u32 = 70;
 /// A range scan's fast pass: how long each step reads the RSSI before going on (to confirm on the bench; the
 /// target is at least nicFW's 30 steps a second, SCAN-21).
 pub const FAST_STEP_MS: u32 = 15;
-/// After the carrier drops on a hit, it waits this long before going on (to confirm on the bench).
+/// A carrier-drop resume: after the carrier drops on a hit, it waits this long before going on (SCAN-20.2; a timed
+/// resume waits its own time instead, SCAN-5.1).
 pub const RESUME_WAIT_MS: u32 = 2_000;
 /// How long a priority look listens on each priority channel (SCAN-20.1: a step's).
 pub const PRIO_DWELL_MS: u32 = STEP_MS;
@@ -125,7 +126,8 @@ pub fn range_pos(r: &Range<'_>, f: Freq10) -> u16 {
 /// SCAN-5's resume rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resume {
-    /// After this many seconds on a hit (or [`RESUME_WAIT_MS`] after the carrier drops, if sooner).
+    /// This many seconds after the carrier drops (SCAN-5.1, decision 562): the wait starts again at each drop, and
+    /// a carrier back before it runs out keeps the scan on the hit.
     Time(u8),
     /// [`RESUME_WAIT_MS`] after the carrier drops.
     Drop,
@@ -162,8 +164,8 @@ enum St {
     Step(u32),
     /// The fast pass found the RSSI over the floor at `pos` since: listening with the squelch to confirm.
     Confirm(u32),
-    /// On a hit at `pos` since; the carrier dropped at the second, if it has.
-    Hit(u32, Option<u32>),
+    /// On a hit at `pos`; the carrier dropped at this time, if it has (and not come back since).
+    Hit(Option<u32>),
 }
 
 /// What [`Scan::tick`]'s `open` should answer for the step tuned now.
@@ -402,7 +404,7 @@ impl Scan {
                 self.look = None;
                 self.pos = p.unwrap_or(self.pos);
                 self.hits = self.hits.saturating_add(1);
-                (self.st, out.hit) = (St::Hit(now, None), Some(self.pos));
+                (self.st, out.hit) = (St::Hit(None), Some(self.pos));
                 return out;
             }
             if now.wrapping_sub(since) < PRIO_DWELL_MS && p.is_some() {
@@ -439,18 +441,22 @@ impl Scan {
                     out.ended = true;
                     return out;
                 }
-                self.st = St::Hit(now, None);
+                self.st = St::Hit(None);
             }
             St::Step(since) | St::Confirm(since) => {
                 if now.wrapping_sub(since) >= STEP_MS {
                     self.leave(l, now, &mut out);
                 }
             }
-            St::Hit(t0, dropped) => {
+            St::Hit(dropped) => {
                 let dropped = if open { None } else { dropped.or(Some(now)) };
-                self.st = St::Hit(t0, dropped);
-                let timed = matches!(self.resume, Resume::Time(s) if now.wrapping_sub(t0) >= s as u32 * 1000);
-                if timed || dropped.is_some_and(|d| now.wrapping_sub(d) >= RESUME_WAIT_MS) {
+                self.st = St::Hit(dropped);
+                // SCAN-5.1 (decision 562): a timed resume counts from the drop, not from the hit.
+                let wait = match self.resume {
+                    Resume::Time(s) => s as u32 * 1000,
+                    _ => RESUME_WAIT_MS,
+                };
+                if dropped.is_some_and(|d| now.wrapping_sub(d) >= wait) {
                     self.leave(l, now, &mut out);
                 }
             }
@@ -1099,13 +1105,37 @@ mod tests {
         let mut s = Scan { resume: Resume::Time(5), ..Scan::new() };
         s.start(0, 0);
         let t = walk(&mut s, &Chans, 0, 200, |p| p == 2);
-        walk(&mut s, &Chans, t, t + 5_010, |p| p == 2);
-        assert!(s.pos() != 2, "time's up with the carrier on");
+        walk(&mut s, &Chans, t, t + 10_000, |p| p == 2);
+        assert!(s.on_hit() && s.pos() == 2, "a timed resume stays while the carrier is on (SCAN-5.1)");
 
         let mut s = Scan { resume: Resume::Never, ..Scan::new() };
         s.start(0, 0);
         walk(&mut s, &Chans, 0, 200, |p| p == 2);
         assert!(!s.running() && s.pos() == 2);
+    }
+
+    /// SCAN-5.1, SCAN-20.2 (decision 562, ferrite#493): a 5 s resume waits 5 s after the carrier drops, not
+    /// [`RESUME_WAIT_MS`]; a carrier back inside the wait keeps the scan on the hit, and the wait starts again at
+    /// the next drop.
+    #[test]
+    fn timed_resume_waits_its_time_after_the_drop() {
+        for secs in [5u8, 10] {
+            let wait = secs as u32 * 1000;
+            let mut s = Scan { resume: Resume::Time(secs), ..Scan::new() };
+            s.start(0, 0);
+            let t = walk(&mut s, &Chans, 0, 200, |p| p == 2);
+            assert!(s.on_hit() && s.pos() == 2);
+            // A short transmission: 1 s of carrier, then it drops.
+            let t = walk(&mut s, &Chans, t, t + 1_000, |p| p == 2);
+            let t2 = walk(&mut s, &Chans, t, t + RESUME_WAIT_MS + 500, |_| false);
+            assert!(s.on_hit(), "{secs} s: still on the hit past the 2 s carrier-drop wait");
+            // The carrier comes back inside the wait, then drops again: the wait starts over.
+            let t3 = walk(&mut s, &Chans, t2, t2 + 500, |p| p == 2);
+            let t4 = walk(&mut s, &Chans, t3, t3 + wait - 20, |_| false);
+            assert!(s.on_hit() && s.pos() == 2, "{secs} s: in the wait from the second drop");
+            walk(&mut s, &Chans, t4, t4 + 40, |_| false);
+            assert!(!s.on_hit() && s.pos() == 4, "{secs} s: on {secs} s after the drop");
+        }
     }
 
     #[test]

@@ -133,6 +133,9 @@ pub const XB_AUDIO_DELAY_MS: u8 = 15;
 /// Stock keeps the carrier up 400 ms after the roger at every unkey (+0x07 = 40, unconditional at 0x08024DD8)
 /// before the PA goes to 0; tail elimination plays inside it (TX-47, TX audit F5; crossband: decision 95).
 pub const UNKEY_HOLD_MS: u16 = 400;
+/// TX-47.7 (decision 563, ferrite#72): with tail elimination off, a voice unkey holds the carrier only this long,
+/// so the other side hears no tail and we're back on receive sooner. With it on, the tail keeps stock's 400 ms.
+pub const UNKEY_HOLD_NO_TAIL_MS: u8 = 100;
 /// SAFE-22: more relay switches than this in [`GUARD_WINDOW_MS`] is a bug.
 pub const GUARD_SWITCHES: usize = 10;
 pub const GUARD_WINDOW_MS: u32 = 60_000;

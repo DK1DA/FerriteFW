@@ -41,8 +41,7 @@ pin Amp(0)=1
 pin RepeatAudio=1
 pin Sel(VhfRx)=0
 pin Amp(0)=1
-wait 200
-wait 200
+wait 100
 pa 0
 wait 100
 bk1 36=007F
