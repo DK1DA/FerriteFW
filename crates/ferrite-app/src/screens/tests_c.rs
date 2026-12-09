@@ -1129,6 +1129,36 @@ fn dtmf_memory_names() {
     assert_eq!(t.name(), "DTMF memories", "an empty memory has nothing to name");
 }
 
+/// DTMF-14 (ferrite#486): a number picks a memory in the list, 0 the 10th, 1 then 0-6 the 10th to 16th
+/// (typed at any speed, MENU-5); OK opens the one picked.
+#[test]
+fn dtmf_memories_picked_by_number() {
+    let mut t = T::new();
+    t.open(Dest::DtmfMemories);
+    let cur = |t: &T| match t.app.screen() {
+        Screen::Dtmf(d) => d.cur,
+        s => panic!("{}", s.name()),
+    };
+    t.tap(Key::Digit(5));
+    assert_eq!(cur(&t), 4, "5: the 5th");
+    t.tap(Key::Digit(0));
+    assert_eq!(cur(&t), 9, "0: the 10th");
+    t.tap(Key::Digit(1));
+    assert_eq!(cur(&t), 0, "1: the 1st");
+    t.tap(Key::Digit(6));
+    assert_eq!(cur(&t), 15, "1 6: the 16th");
+    t.tap(Key::Digit(1));
+    t.tap(Key::Digit(7));
+    assert_eq!(cur(&t), 6, "1 7: no 17th, so the 7th");
+    t.tap(Key::Digit(1));
+    t.tap(Key::Down);
+    t.tap(Key::Digit(2));
+    assert_eq!(cur(&t), 1, "an arrow between: 2 is the 2nd");
+    t.tap(Key::Menu);
+    assert_eq!(t.name(), "DTMF dialer");
+    assert!(matches!(t.app.screen(), Screen::Dtmf(d) if d.cur == 1), "the one picked opens");
+}
+
 /// GPS-21: the waypoints' options add one from a grid square, typed as a callsign is (capitals, * for digits).
 #[test]
 fn waypoint_from_grid_square() {
