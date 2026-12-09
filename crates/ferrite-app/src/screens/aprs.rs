@@ -175,15 +175,23 @@ impl Aprs {
         // Each station its own page: one with fewer rows (no Mic-E status, a shorter message) left the last one's
         // bottom rows behind (Discord report, Dec 4, 2026). The list keeps one page as it moves.
         app.page(lcd, (self.station, if self.station { self.call } else { 0 }));
-        if !app.gate((self, data.version(), cx.dev.clock_min)) {
+        // DISP-31: a station's age and its Message line change between clock minutes with the store untouched
+        // (ferrite#508), so the station page is gated on what it draws: the station, with its age as shown
+        let shown = data.station(self.cur.sel).filter(|_| self.station).map(|mut s| {
+            last_message(&mut s, data, cx.dev.clock_min);
+            s
+        });
+        let mut age = Buf::<12>::new();
+        let drawn = shown.map(|s| {
+            age_text(s.ago_s, &mut age);
+            crate::data::Station { ago_s: 0, ..s }
+        });
+        if !app.gate((self, data.version(), cx.dev.clock_min, drawn, age.as_bytes())) {
             return;
         }
         if self.station {
-            match data.station(self.cur.sel) {
-                Some(mut s) => {
-                    last_message(&mut s, data, cx.dev.clock_min);
-                    station(app, lcd, &s, data, cx.live, cx.dev)
-                }
+            match shown {
+                Some(s) => station(app, lcd, &s, data, cx.live, cx.dev),
                 None => app.empty(lcd, b"No such station", b"The heard list changed"),
             }
             return;
