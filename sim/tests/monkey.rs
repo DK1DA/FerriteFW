@@ -386,3 +386,16 @@ fn found_zone_editor_scrollbar_after_power_cycle() {
     found(&[Event(E::PowerSwitch), Wait(1500), Event(E::PowerSwitch), Wait(4000), Jump(zones), Jump(editor)]);
 }
 
+/// Seed 3001 once the smart beacon page (A16c) joined the jump list (shrunk from the sampled check by hand): Event
+/// detail goes from a POCSAG page (four rows) to an APRS message (three) and back; the page's Heard row, unchanged,
+/// wasn't drawn again and the message's text stayed in its place (DISP-31). Upstream: the same steps fail on main.
+#[test]
+fn found_event_detail_after_alert() {
+    use ferrite_sim::simcore::Event as E;
+    let detail = jump_names().position(|n| n == "C2 Event detail").expect("C2");
+    found(&[
+        Event(E::PowerSwitch), Wait(700), Carriers(0b010), Event(E::Alert), Event(E::PowerSwitch), Jump(detail), Knob(-1), Knob(1),
+        Tap(Key::Up), Tap(Key::Side(1)),
+    ]);
+}
+
