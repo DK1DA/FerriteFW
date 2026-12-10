@@ -411,6 +411,7 @@ impl App {
     /// Edit grid cell `i` (region R_ROW + i): label over value, focused or greyed (EDIT-3, EDIT-7).
     pub(crate) fn grid_cell(&mut self, lcd: &mut impl Panel, i: usize, x: i32, y: i32, w_: i32, h: i32, label: &[u8], value: &[u8], focused: bool, grey: bool) {
         if self.dirty(R_ROW + i, Mix::new().h(&label).h(&value).h(&focused).h(&grey).get()) {
+            lcd.row_hint(0, label, value, if focused { ferrite_ui::panel::ROW_SEL } else { 0 } | if grey { ferrite_ui::panel::ROW_GREY } else { 0 }); // LINK-19: the readback's row
             w::edit_cell(lcd, x, y, w_, h, label, value, focused, grey);
         }
     }

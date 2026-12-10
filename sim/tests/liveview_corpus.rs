@@ -45,6 +45,9 @@ fn entry(name: &str, r: &mut Radio) -> String {
     let before = r.sim.app_bytes();
     let rt = r.sim.readback_texts();
     assert!(r.sim.app_bytes() == before, "{name}: drawing the screen again for the readback changed the App");
+    // ferrite#464: and for the plain readback's rows and help
+    let _ = r.sim.readback();
+    assert!(r.sim.app_bytes() == before, "{name}: drawing the screen again for the readback's rows changed the App");
     // and every line fits Live View whole (LINK-48: a line is cut past LINE_ROOM coded bytes), within its lines
     let n = rt.lines().count();
     assert!(n <= 200, "{name}: {n} readback lines, Live View carries {}", ferrite_core::liveview::LINES);

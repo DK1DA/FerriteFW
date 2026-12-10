@@ -9,11 +9,11 @@ use ferrite_ui::gfx::{AMBER, DIM, SUB, SURFACE};
 use std::string::String;
 
 /// The readback's line starting with `head`.
-fn line(t: &T, head: &str) -> String {
+fn line(t: &mut T, head: &str) -> String {
     let (s, dev) = (store(), Device::default());
     let mut l = crate::term::cmd::Line::new();
     (0..)
-        .map_while(|i| crate::uistate::line(&t.app, &s, &dev, &t.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
+        .map_while(|i| crate::uistate::line(&mut t.app, &s, &dev, &t.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
         .find(|l| l.starts_with(head))
         .unwrap_or_else(|| panic!("no {head} line"))
 }
@@ -51,7 +51,7 @@ fn star_turns_a_slot_off_and_on() {
     t.live.slots[1].squelch_open = true;
     t.wait(100);
     assert_eq!(t.app.state(1, &t.live).0, "Off", "whatever it would hear");
-    assert!(line(&t, "card B").contains("state=\"Off\""), "{}", line(&t, "card B"));
+    assert!(line(&mut t, "card B").contains("state=\"Off\""), "{}", line(&mut t, "card B"));
     t.tap(Key::Star);
     let c = t.cmds();
     assert!(c.contains(&RadioCmd::SlotOff(0)) && c.contains(&RadioCmd::Mute(0)) && c.contains(&RadioCmd::Watch(0b011)), "{c:?}");
@@ -204,7 +204,7 @@ fn muted_receiving_shows_muted_and_rx() {
     t.wait(3500);
     let mut fb = FrameBuffer::new();
     t.render(&mut fb);
-    assert!(line(&t, "card A").contains("state=\"RX muted\""));
+    assert!(line(&mut t, "card A").contains("state=\"RX muted\""));
     // the large card: the tag at the right, Muted left of it, the active card's blue border
     let (y, _) = card(0, 0);
     assert!(px(&fb, 196, y + 7, 30, 16, GREEN) > 20, "the RX tag");

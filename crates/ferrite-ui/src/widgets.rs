@@ -682,9 +682,18 @@ pub struct Row<'a> {
     pub grey: bool,
 }
 
+impl Row<'_> {
+    /// [`Panel::row_hint`]'s flags.
+    pub fn flags(&self) -> u8 {
+        use crate::panel::{ROW_DOT, ROW_GREY, ROW_SEL};
+        (if self.selected { ROW_SEL } else { 0 }) | (if self.dot { ROW_DOT } else { 0 }) | (if self.grey { ROW_GREY } else { 0 })
+    }
+}
+
 #[cfg_attr(feature = "clipcheck", track_caller)]
 pub fn list_row(lcd: &mut impl Panel, y: i32, h: i32, r: &Row, cue: Cue, big: bool) {
     clip_site!();
+    lcd.row_hint(r.num.unwrap_or(0), r.name, r.value, r.flags());
     crate::canvas::banded(lcd, 0, y, 240, h, BG, |b| {
         list_row_now(b, y, h, r, big);
         cue.draw(b);
@@ -874,6 +883,7 @@ pub fn scroll_cue(lcd: &mut impl Panel, cue: Cue) {
 #[cfg_attr(feature = "clipcheck", track_caller)]
 pub fn help_box(lcd: &mut impl Panel, y: i32, h: i32, text: &[u8], path: &[u8]) {
     clip_site!();
+    lcd.help_hint(path, text);
     crate::canvas::banded(lcd, 0, y, 240, h, BG, |b| help_box_now(b, y, h, text, path));
 }
 

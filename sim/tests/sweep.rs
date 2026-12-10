@@ -68,8 +68,8 @@ struct Sweep {
 
 impl Sweep {
     fn new(s: State) -> Self {
-        let r = fresh(&s).unwrap_or_else(|e| panic!("{e}"));
-        let place_screen = crash::place_of(&r);
+        let mut r = fresh(&s).unwrap_or_else(|e| panic!("{e}"));
+        let place_screen = crash::place_of(&mut r);
         let kept = s.keeps.map(|k| k(&r)).unwrap_or_default();
         Sweep { s, r, place_screen, kept, cases: 0, failures: Vec::new(), seen: Vec::new() }
     }
@@ -107,7 +107,7 @@ fn sweep(name: &str) {
         let mut led: Vec<(String, Act)> = Vec::new();
         for &a in &acts {
             if w.run(None, &[a]) {
-                let now = crash::place_of(&w.r);
+                let now = crash::place_of(&mut w.r);
                 if now != w.place_screen && !led.iter().any(|(n, _)| *n == now) {
                     led.push((now, a));
                 }

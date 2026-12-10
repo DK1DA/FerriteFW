@@ -364,7 +364,7 @@ fn rx_only_power_chip() {
     tune(&mut t, mhz(121) + 50_000); // airband: AM, outside the plan
     assert!(tx_block(&t.app, 0).is_some());
     assert_eq!(power_name(&t.app, 0), "No TX");
-    assert!(line_of(&t, "card A").contains("power=\"No TX\""), "the readback says what the chip shows");
+    assert!(line_of(&mut t, "card A").contains("power=\"No TX\""), "the readback says what the chip shows");
     let p = t.app.slot(0).cfg().power;
     t.hold(Key::Digit(2));
     assert_eq!(t.app.slot(0).cfg().power, p, "hold 2 changes nothing there");
@@ -2258,16 +2258,17 @@ fn ptt_stuck_on_screen_at_boot() {
 }
 
 /// The UI readback's lines (LINK-19), as the link's `UI` and the terminal's `ui` give them.
-fn readback(t: &T) -> Vec<String> {
+fn readback(t: &mut T) -> Vec<String> {
     let (s, dev) = (store(), Device::default());
     let mut l = crate::term::cmd::Line::new();
     (0..)
-        .map_while(|i| crate::uistate::line(&t.app, &s, &dev, &t.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
+        .map_while(|i| crate::uistate::line(&mut t.app, &s, &dev, &t.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
         .collect()
 }
 
-fn line_of(t: &T, head: &str) -> String {
-    readback(t).into_iter().find(|l| l.starts_with(head)).unwrap_or_else(|| panic!("no {head} line: {:?}", readback(t)))
+fn line_of(t: &mut T, head: &str) -> String {
+    let v = readback(t);
+    v.iter().find(|l| l.starts_with(head)).cloned().unwrap_or_else(|| panic!("no {head} line: {v:?}"))
 }
 
 /// TSRCH-2, LINK-19: tone search's readback: "" while searching, then the tone found, the slot's signal and the
@@ -2277,19 +2278,19 @@ fn tone_search_readback() {
     let mut t = T::new();
     t.open(Dest::ToneSearch);
     t.wait(100);
-    let l = line_of(&t, "tsearch ");
+    let l = line_of(&mut t, "tsearch ");
     assert!(l.starts_with("tsearch slot=A found=\"\" open=0"), "{l}");
     t.live.slots[0].squelch_open = true;
     t.live.slots[0].rssi = -60;
     t.live.mode = ModeLive::Probe { freq: 0, rssi: -60, tone: 885 };
     t.wait(100);
-    let l = line_of(&t, "tsearch ");
+    let l = line_of(&mut t, "tsearch ");
     assert!(l.contains("found=\"T 88.5\" open=1") && l.contains(" ask=0") && l.contains("hits=\"T 88.5\""), "{l}");
     t.live.mode = ModeLive::Probe { freq: 0, rssi: -60, tone: 0x8000 | 0o23 };
     t.wait(100);
-    assert!(line_of(&t, "tsearch ").contains("hits=\"D023N,T 88.5\""), "{}", line_of(&t, "tsearch "));
+    assert!(line_of(&mut t, "tsearch ").contains("hits=\"D023N,T 88.5\""), "{}", line_of(&mut t, "tsearch "));
     t.tap(Key::Menu);
-    assert!(line_of(&t, "tsearch ").contains("found=\"D023N\"") && line_of(&t, "tsearch ").contains(" ask=1"));
+    assert!(line_of(&mut t, "tsearch ").contains("found=\"D023N\"") && line_of(&mut t, "tsearch ").contains(" ask=1"));
 }
 
 /// TSRCH-6, TSRCH-11, LINK-19: the counter's readback: the frequency and level shown, live, then held.
@@ -2298,15 +2299,15 @@ fn counter_readback() {
     let mut t = T::new();
     menu0(&mut t, &[3, 2]);
     t.wait(100);
-    assert!(line_of(&t, "counter ").starts_with("counter freq=0.00000 s=\"\" meter=0"), "{}", line_of(&t, "counter "));
+    assert!(line_of(&mut t, "counter ").starts_with("counter freq=0.00000 s=\"\" meter=0"), "{}", line_of(&mut t, "counter "));
     t.live.mode = ModeLive::Probe { freq: mhz(147) + 15_000, rssi: -60, tone: 0 };
     t.wait(100);
-    let l = line_of(&t, "counter ");
+    let l = line_of(&mut t, "counter ");
     assert!(l.starts_with("counter freq=147.15000 s=") && l.contains(" live=1 hold=0"), "{l}");
     t.tap(Key::Hash);
     t.live.mode = ModeLive::Probe { freq: mhz(446) + 6_250, rssi: -40, tone: 0 };
     t.wait(100);
-    assert!(line_of(&t, "counter ").starts_with("counter freq=147.15000") && line_of(&t, "counter ").ends_with("hold=1"));
+    assert!(line_of(&mut t, "counter ").starts_with("counter freq=147.15000") && line_of(&mut t, "counter ").ends_with("hold=1"));
 }
 
 /// TSRCH-13, LINK-19: a card showing a tone hint says what it reads ("Heard 88.5", TONE-20.5's two forms).
@@ -2315,13 +2316,13 @@ fn card_hint_readback() {
     let mut t = T::new();
     t.live.slots[0].squelch_open = true;
     t.wait(100);
-    assert!(!line_of(&t, "card A").contains("hint="));
+    assert!(!line_of(&mut t, "card A").contains("hint="));
     t.live.slots[0].heard_tone = 885;
     t.wait(100);
-    assert!(line_of(&t, "card A").contains("state=\"heard\" hint=\"Heard 88.5\""), "{}", line_of(&t, "card A"));
+    assert!(line_of(&mut t, "card A").contains("state=\"heard\" hint=\"Heard 88.5\""), "{}", line_of(&mut t, "card A"));
     t.live.slots[0].heard_tone = 0x8000 | 0o47;
     t.wait(100);
-    assert!(line_of(&t, "card A").contains("hint=\"Heard D047N/D023I\""), "{}", line_of(&t, "card A"));
+    assert!(line_of(&mut t, "card A").contains("hint=\"Heard D047N/D023I\""), "{}", line_of(&mut t, "card A"));
 }
 
 /// SQL-12.2, LINK-19: the squelch screen's readback follows the live signal while SIDE1 is held (the receiving
@@ -2336,11 +2337,11 @@ fn squelch_readback_follows_the_signal() {
     t.knob(-1);
     (t.live.slots[0].rssi, t.live.slots[0].rssi_raw) = (-121, -121);
     t.wait(200);
-    assert!(line_of(&t, "squelch ").contains("open=0 s=\"S1\""), "{}", line_of(&t, "squelch "));
+    assert!(line_of(&mut t, "squelch ").contains("open=0 s=\"S1\""), "{}", line_of(&mut t, "squelch "));
     t.live.slots[0].squelch_open = true;
     (t.live.slots[0].rssi, t.live.slots[0].rssi_raw, t.live.slots[0].carrier) = (-70, -70, true);
     t.wait(100);
-    let l = line_of(&t, "squelch ");
+    let l = line_of(&mut t, "squelch ");
     assert!(l.contains("open=1") && !l.contains("s=\"S1\"") && l.contains("signal +"), "{l}");
     t.app.key_up(Key::Side(1), t.t, &s);
 }
@@ -2360,7 +2361,7 @@ fn bar_follows_the_12_hour_clock() {
 /// over it; the readback's `bar` carries it as `call`.
 #[test]
 fn bar_callsign_without_a_clock() {
-    let t = ready();
+    let mut t = ready();
     let none = Device::default();
     assert_eq!(none.clock_min, None);
     assert!(t.app.status_bar(&t.live, &none).call.is_empty(), "no callsign set: nothing");
@@ -2369,7 +2370,7 @@ fn bar_callsign_without_a_clock() {
     let timed = Device { clock_min: Some(600), ..Default::default() };
     let sb = t.app.status_bar(&t.live, &timed);
     assert!(sb.call.is_empty(), "a clock wins");
-    assert!(line_of(&t, "bar ").contains(" clock=- utc=0 call=\"VE7ABC\""), "{}", line_of(&t, "bar "));
+    assert!(line_of(&mut t, "bar ").contains(" clock=- utc=0 call=\"VE7ABC\""), "{}", line_of(&mut t, "bar "));
     // drawn centred where the clock goes
     let mut fb = FrameBuffer::new();
     t.app.status_bar(&t.live, &none).draw(&mut fb, None);
@@ -2604,7 +2605,7 @@ fn aprs_address_takes_the_ssid_setting() {
 #[test]
 fn bluetooth_icon_on_and_connected() {
     use ferrite_ui::gfx::{BG, BLUE, SUB};
-    let t = ready();
+    let mut t = ready();
     // pixels of colour `c` in the icon's place (None: any but the ground)
     let icon = |t: &T, dev: &Device, c: Option<u16>| {
         let mut fb = FrameBuffer::new();
@@ -2622,7 +2623,7 @@ fn bluetooth_icon_on_and_connected() {
     assert!(icon(&t, &off, Some(SUB)) > 0 && icon(&t, &off, Some(BLUE)) == 0, "on, nothing connected: grey");
     let on = Device { bt: true, ..Default::default() };
     assert!(icon(&t, &on, Some(BLUE)) > 0 && icon(&t, &on, Some(SUB)) == 0, "connected: blue");
-    assert!(line_of(&t, "bar ").contains(" bt_on=1 bt=0 "), "{}", line_of(&t, "bar "));
+    assert!(line_of(&mut t, "bar ").contains(" bt_on=1 bt=0 "), "{}", line_of(&mut t, "bar "));
     ferrite_ui::theme::set(ferrite_ui::theme::NIGHT_RED);
     let (badge, rune) = (icon(&t, &on, None), icon(&t, &off, None));
     ferrite_ui::theme::set(0);
@@ -2776,12 +2777,12 @@ fn card_shows_dtmf_heard() {
     }
     t.live.slots[0].dtmf = d;
     t.wait(100);
-    let l = line_of(&t, "card A");
+    let l = line_of(&mut t, "card A");
     assert!(l.contains("state=\"DTMF\" hint=\"DTMF 101#\""), "{l}");
     assert_eq!(t.app.state(0, &t.live).1, ferrite_ui::gfx::GREEN);
     t.live.slots[0].dtmf = ferrite_core::dtmfrx::Heard::NONE;
     t.wait(100);
-    assert!(line_of(&t, "card A").contains("hint=\"Heard 88.5\""));
+    assert!(line_of(&mut t, "card A").contains("hint=\"Heard 88.5\""));
 }
 
 /// DEC-6.1.1 (Discord report, Dec 4, 2026): DTMF heard on a receiving slot takes the state word, and its card keeps
@@ -2807,7 +2808,7 @@ fn dtmf_heard_keeps_the_rx_border() {
     d.push(4);
     t.live.slots[0].dtmf = d;
     t.wait(100);
-    assert!(line_of(&t, "card A").contains("hint=\"DTMF 4\""), "{}", line_of(&t, "card A"));
+    assert!(line_of(&mut t, "card A").contains("hint=\"DTMF 4\""), "{}", line_of(&mut t, "card A"));
     assert_eq!(border(&mut t), green, "DTMF shown while receiving: still green");
     t.live.slots[0].squelch_open = false;
     t.wait(100);
@@ -2831,11 +2832,11 @@ fn relay_cancel_toast_and_status_row() {
     t.wait(100);
     assert!(t.app.toast.is_none(), "said once, not every tick");
     t.open(Dest::Status);
-    assert!(readback(&t).iter().any(|l| l.contains("Off: HF needs the relay")), "{:?}", readback(&t));
+    assert!(readback(&mut t).iter().any(|l| l.contains("Off: HF needs the relay")), "{:?}", readback(&mut t));
     t.live.slots[1].relay = false;
     t.live.slots[2].relay = false;
     t.wait(100);
-    assert!(!readback(&t).iter().any(|l| l.contains("HF needs the relay")), "{:?}", readback(&t));
+    assert!(!readback(&mut t).iter().any(|l| l.contains("HF needs the relay")), "{:?}", readback(&mut t));
 }
 
 /// SQL-14.1 (ferrite#129): a monitor latched on the active slot goes off when another slot becomes active (SLOT):

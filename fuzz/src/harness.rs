@@ -336,7 +336,7 @@ impl AcarsUi {
         self.app.as_deref_mut().unwrap().render(&mut self.fb, &self.live, &self.dev, &self.s);
         let mut l = ferrite_app::term::cmd::Line::new();
         for i in 0..512 {
-            if !ferrite_app::uistate::line(self.app.as_deref().unwrap(), &self.s, &self.dev, &self.live, i, &mut l) {
+            if !ferrite_app::uistate::line(self.app.as_deref_mut().unwrap(), &self.s, &self.dev, &self.live, i, &mut l) {
                 break;
             }
         }

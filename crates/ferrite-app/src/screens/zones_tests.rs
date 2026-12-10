@@ -73,12 +73,12 @@ impl T {
     }
 
     /// The readback's lines (LINK-19).
-    fn ui(&self) -> Vec<String> {
+    fn ui(&mut self) -> Vec<String> {
         let dev = Device::default();
         let mut out = Vec::new();
         let mut l = crate::term::cmd::Line::new();
         let mut i = 0;
-        while crate::uistate::line(&self.app, &self.s, &dev, &LiveAll::default(), i, &mut l) {
+        while crate::uistate::line(&mut self.app, &self.s, &dev, &LiveAll::default(), i, &mut l) {
             out.push(String::from_utf8_lossy(l.as_bytes()).into_owned());
             i += 1;
         }
@@ -182,7 +182,7 @@ fn bearing_letters_eight_sectors() {
     }
 }
 
-fn nearby_line(t: &T) -> Option<String> {
+fn nearby_line(t: &mut T) -> Option<String> {
     t.ui().into_iter().find(|l| l.contains("kind=nearby"))
 }
 
@@ -200,30 +200,30 @@ fn nearby_row_only_with_a_fix_and_positions() {
         .unwrap();
     let mut want = Buf::<12>::new();
     place_text(m, deg, 0, &mut want);
-    let line = nearby_line(&t).expect("a Nearby row");
+    let line = nearby_line(&mut t).expect("a Nearby row");
     assert_eq!(line, std::format!("row 0 \"Nearby\" \"{}\" kind=nearby", s(want.as_bytes())), "nearest is {num}");
     // no fix: plain list
     t.s.fix.set(None);
     t.draw();
-    assert_eq!(nearby_line(&t), None, "no fix");
+    assert_eq!(nearby_line(&mut t), None, "no fix");
     assert!(!t.ui().iter().any(|l| l.starts_with("pvrow") && !l.contains("\"\" \"")), "no distances without a fix: {:?}", t.ui());
     // a fix, no positions: plain list
     t.s.fix.set(Sample::sample_fix());
     t.s.hide_positions(true);
     t.draw();
-    assert_eq!(nearby_line(&t), None, "no channel has a position");
+    assert_eq!(nearby_line(&mut t), None, "no channel has a position");
     t.s.hide_positions(false);
     t.draw();
-    assert!(nearby_line(&t).is_some());
+    assert!(nearby_line(&mut t).is_some());
     // every positioned channel hidden (CHAN-24): none listed, so no row; "show hidden" brings it back
     for n in [9, 11, 14, 16, 17] {
         assert!(t.s.request(crate::data::Op::Hide(n, true)));
     }
     t.draw();
-    assert_eq!(nearby_line(&t), None, "hidden channels aren't listed");
+    assert_eq!(nearby_line(&mut t), None, "hidden channels aren't listed");
     t.app.set.show_hidden = true;
     t.draw();
-    assert!(nearby_line(&t).is_some(), "show hidden");
+    assert!(nearby_line(&mut t).is_some(), "show hidden");
     // The fixed position stands in for a fix (GPS-3): the store's fix answers for both.
     t.app.set.show_hidden = false;
     t.s.fix.set(Some(Fix { pos: Pos { lat: 455_454_000, lon: -757_283_000 }, three_d: false, alt_m: 0, speed_kmh: 0, heading: 0, hdop_x10: 0, used: 0, age_s: u16::MAX, utc_s: 0, phone: false, phone_send: false }));
@@ -231,7 +231,7 @@ fn nearby_row_only_with_a_fix_and_positions() {
         t.s.request(crate::data::Op::Hide(n, false));
     }
     t.draw();
-    assert!(nearby_line(&t).expect("a row").contains("\"N 0.0km\""), "North hill is right here: {:?}", nearby_line(&t));
+    assert!(nearby_line(&mut t).expect("a row").contains("\"N 0.0km\""), "North hill is right here: {:?}", nearby_line(&mut t));
 }
 
 /// CHAN-30: the active slot's zone carries "● A" (only the active slot's), SCAN a zone in scan all, HID one hidden
@@ -407,7 +407,7 @@ fn keys_through_the_nearby_row() {
     assert!(t.ui().iter().any(|l| l.starts_with("row 0 \"Scan all\" \"On\"")), "{:?}", t.ui());
 }
 
-fn toast(t: &T) -> Option<String> {
+fn toast(t: &mut T) -> Option<String> {
     t.ui().into_iter().find(|l| l.starts_with("toast "))
 }
 
@@ -425,7 +425,7 @@ fn ok_on_a_zone_puts_the_slot_on_it() {
     let s = *t.app.slot(0);
     assert!(s.on_channel());
     assert_eq!((s.zone, s.ch.map(|c| c.num)), (1, Some(9)), "the zone's first channel, North hill");
-    assert_eq!(toast(&t).as_deref(), Some("toast \"Slot A\" \"Repeaters\""));
+    assert_eq!(toast(&mut t).as_deref(), Some("toast \"Slot A\" \"Repeaters\""));
     t.tap(Key::Right); // NAV-1: the next zone with channels (Empty is skipped)
     assert_eq!(t.app.slot(0).zone, 3);
 }
@@ -464,7 +464,7 @@ fn ok_on_an_empty_zone_says_so() {
     let before = (t.app.slot(0).vfo_mode, t.app.slot(0).vfo, t.app.slot(0).ch);
     t.tap(Key::Menu);
     assert_eq!(t.app.screen().name(), "Zones");
-    assert_eq!(toast(&t).as_deref(), Some("toast \"No channels\" \"in this zone\""));
+    assert_eq!(toast(&mut t).as_deref(), Some("toast \"No channels\" \"in this zone\""));
     assert_eq!((t.app.slot(0).vfo_mode, t.app.slot(0).vfo, t.app.slot(0).ch), before);
 }
 
@@ -496,7 +496,7 @@ fn ok_refused_on_the_aprs_slot_and_allowed_channel_only() {
     t.open();
     t.tap(Key::Menu);
     assert_eq!(t.app.screen().name(), "Zones");
-    assert!(toast(&t).is_some_and(|l| l.contains("APRS")), "{:?}", toast(&t));
+    assert!(toast(&mut t).is_some_and(|l| l.contains("APRS")), "{:?}", toast(&mut t));
     assert_eq!((t.app.slot(2).vfo_mode, t.app.slot(2).vfo, t.app.slot(2).ch), before, "C untouched");
     t.app.set_aprs_mode(false);
     t.app.active = 0;
@@ -569,7 +569,7 @@ fn local_on_the_zones_page() {
     assert!(matches!(t.app.screen(), Screen::Home));
     let sl = *t.app.slot(0);
     assert_eq!((sl.on_channel(), sl.zone, sl.ch.map(|c| c.num)), (true, crate::local::LOCAL, Some(first.num)));
-    assert_eq!(toast(&t).as_deref(), Some("toast \"Slot A\" \"Local\""));
+    assert_eq!(toast(&mut t).as_deref(), Some("toast \"Slot A\" \"Local\""));
     let mut h = Buf::<32>::new();
     t.app.head_text(0, &LiveAll::default(), &t.s, &mut h);
     assert!(s(h.as_bytes()).ends_with("\u{b7} Local"), "the card names Local: {}", s(h.as_bytes()));
@@ -592,13 +592,13 @@ fn local_without_a_position() {
     assert!(ui.iter().any(|l| l.starts_with("pvfoot ") && l.contains("GPS fix")), "{ui:?}");
     t.tap(Key::Menu);
     assert_eq!(t.app.screen().name(), "Zones");
-    assert_eq!(toast(&t).as_deref(), Some("toast \"Local\" \"no position\""));
+    assert_eq!(toast(&mut t).as_deref(), Some("toast \"Local\" \"no position\""));
     assert_eq!(t.app.slot(0).ch, ch, "the slot keeps its channel");
     t.app.go_home();
     while t.app.pop_cmd().is_some() {}
     crate::screens::scan::side2(&mut t.app, &t.s);
     assert!(!core::iter::from_fn(|| t.app.pop_cmd()).any(|c| matches!(c, ferrite_core::msg::RadioCmd::ScanChans { .. } | ferrite_core::msg::RadioCmd::Scan { .. })), "no scan");
-    assert_eq!(toast(&t).as_deref(), Some("toast \"Local\" \"no position\""));
+    assert_eq!(toast(&mut t).as_deref(), Some("toast \"Local\" \"no position\""));
 }
 
 /// CHAN-34.1, NAV-1: ◀▶ on home reach Local after the last zone (and ◀ from the first), on its nearest channel; the
@@ -654,5 +654,5 @@ fn no_zones_lists_the_implicit_zone() {
     assert!(s.on_channel() && s.zone == NO_ZONE, "the slot on the implicit zone");
     assert_eq!(s.ch, accept_pos(&t.app, &t.s, NO_ZONE).and_then(|p| t.s.zone_at(NO_ZONE, p)));
     assert!(matches!(t.app.screen(), Screen::Home), "home");
-    assert_eq!(toast(&t).as_deref(), Some("toast \"Slot A\" \"No zone\""));
+    assert_eq!(toast(&mut t).as_deref(), Some("toast \"Slot A\" \"No zone\""));
 }

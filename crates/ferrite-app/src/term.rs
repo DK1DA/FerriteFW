@@ -730,7 +730,7 @@ impl Term {
     }
 
     /// The console: a clear screen, then lines while the sink has room; then "Enter returns".
-    fn console<S: ChannelStore>(&mut self, app: &App, store: &S, dev: &Device, live: &LiveAll, out: &mut impl Sink) {
+    fn console<S: ChannelStore>(&mut self, app: &mut App, store: &S, dev: &Device, live: &LiveAll, out: &mut impl Sink) {
         const LINE_ROOM: usize = 300;
         match self.con {
             Con::Off | Con::Done => {}

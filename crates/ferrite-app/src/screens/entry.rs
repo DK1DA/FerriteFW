@@ -501,7 +501,9 @@ impl View for Entry {
         }
         let tip = self.tip();
         if app.dirty(R_HELP, Mix::new().h(&tip.0).get()) {
-            para(lcd, 8, 250, 224, 3, 15, crate::text::load(tip).as_bytes(), &UI_12, SUB, BG);
+            let tip = crate::text::load(tip);
+            lcd.help_hint(b"", tip.as_bytes()); // LINK-19: the readback's `help`
+            para(lcd, 8, 250, 224, 3, 15, tip.as_bytes(), &UI_12, SUB, BG);
         }
     }
 

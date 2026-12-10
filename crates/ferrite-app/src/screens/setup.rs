@@ -344,6 +344,13 @@ impl View for Setup {
         let (page, ask) = (self.page, self.ask());
         let single = self.flags & SINGLE != 0;
         app.new_page(lcd, Mix::new().h(&page).get()); // the region page's cue too: drawn again on a return
+        if lcd.text_only() {
+            // LINK-19: the readback's rows and the summary's note (the summary's rows are its table's)
+            let note = self.shown(app, &mut |name, v, sel| lcd.row_hint(0, name, v, if sel { ferrite_ui::panel::ROW_SEL } else { 0 }));
+            if !note.is_empty() {
+                lcd.help_hint(b"summary", note.as_bytes());
+            }
+        }
         // Top bar: "Setup 2 of 8" and eight dashes, the pages so far in blue.
         if app.dirty(R_LINE, Mix::new().h(&page).h(&single).get()) {
             ferrite_ui::canvas::banded(lcd, 0, 0, 240, 19, BG, |lcd| {
@@ -541,10 +548,14 @@ fn summary_note(app: &App) -> Buf<160> {
 pub(crate) type RowOut<'a> = &'a mut dyn FnMut(&[u8], &[u8], bool);
 
 impl Setup {
-    /// What the page shows, for the UI readback (LINK-19): its heading, then each choice or field as a row
-    /// (name, value, focused) through `row`, and the summary's note; `n` channels stored. Returns the page (1-8),
-    /// how many pages, the heading and the note.
-    pub(crate) fn shown(self, app: &App, n: u16, row: RowOut) -> (u8, u8, &'static str, Buf<160>) {
+    /// The page (1-8), how many pages and the heading, for the UI readback (LINK-19).
+    pub(crate) fn heading(self) -> (u8, u8, &'static str) {
+        (self.page + 1, PAGES.len() as u8, PAGES[self.page as usize % PAGES.len()].0)
+    }
+
+    /// What the page shows, for the UI readback (LINK-19): each choice or field as a row (name, value, focused)
+    /// through `row` (the summary's are its table's), and the summary's note.
+    fn shown(self, app: &App, row: RowOut) -> Buf<160> {
         let mut note = Buf::<160>::new();
         match self.ask() {
             Ask::Nothing => {}
@@ -581,14 +592,10 @@ impl Setup {
                 }
             }
             Ask::Summary => {
-                let vals = summary(app, n);
-                for (l, v) in SUMMARY.iter().zip(&vals) {
-                    row(l.as_bytes(), v.as_bytes(), false);
-                }
                 note = summary_note(app);
             }
         }
-        (self.page + 1, PAGES.len() as u8, PAGES[self.page as usize].0, note)
+        note
     }
 }
 

@@ -65,11 +65,11 @@ impl A {
         self.wait(3500);
     }
 
-    fn card_line(&self) -> String {
+    fn card_line(&mut self) -> String {
         let dev = Device::default();
         let mut l = crate::term::cmd::Line::new();
         (0..)
-            .map_while(|i| crate::uistate::line(&self.app, &self.s, &dev, &self.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
+            .map_while(|i| crate::uistate::line(&mut self.app, &self.s, &dev, &self.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
             .find(|l| l.starts_with("card C"))
             .expect("card C")
     }
@@ -218,11 +218,11 @@ fn shared_c() -> A {
     a
 }
 
-fn aprs_line(a: &A) -> String {
+fn aprs_line(a: &mut A) -> String {
     let dev = Device::default();
     let mut l = crate::term::cmd::Line::new();
     (0..)
-        .map_while(|i| crate::uistate::line(&a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
+        .map_while(|i| crate::uistate::line(&mut a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
         .find(|l| l.starts_with("aprs_card"))
         .expect("aprs_card line")
 }
@@ -237,7 +237,7 @@ fn aprs_card_header_priority() {
     let mut a = shared_c();
     let (y, _) = crate::screens::home::card(APRS_SLOT, a.app.active());
     assert_eq!(a.app.aprs_priority(), Some(("APRS first", false)));
-    assert!(aprs_line(&a).contains("priority=\"APRS first\""), "{}", aprs_line(&a));
+    assert!(aprs_line(&mut a).contains("priority=\"APRS first\""), "{}", aprs_line(&mut a));
     // muted (APRS-15.2): "APRS Mode", "APRS first" in grey, "Muted" in amber: all three fit
     let fb = a.fb();
     let muted_amber = ink(&fb, 186, y + 7, 40, 17, AMBER);
@@ -247,7 +247,7 @@ fn aprs_card_header_priority() {
     a.app.set.aprs_share = 1;
     a.wait(200);
     assert_eq!(a.app.aprs_priority(), Some(("A\u{b7}B first", true)));
-    assert!(aprs_line(&a).contains("priority=\"A\u{b7}B first\""));
+    assert!(aprs_line(&mut a).contains("priority=\"A\u{b7}B first\""));
     let fb = a.fb();
     assert!(count(&fb, 100, y + 7, 85, 17, AMBER) > 10, "A·B first in amber");
     // RX muted: the state wins, the priority hides
@@ -271,7 +271,7 @@ fn aprs_card_header_priority() {
     // C alone on its chip: no priority
     a.app.set_vfo(0, 44_600_000);
     a.wait(200);
-    assert!(a.app.aprs_priority().is_none() && !aprs_line(&a).contains("priority="));
+    assert!(a.app.aprs_priority().is_none() && !aprs_line(&mut a).contains("priority="));
 }
 
 /// APRS-17.2, APRS-17.2.2 – APRS-17.2.5 (decision 313; M3): the large card: "N heard · H /hr" right of the frequency,
@@ -303,7 +303,7 @@ fn aprs_card_large_rows() {
     assert_eq!(k.fate.as_bytes(), b"Last beacon digi'd by VE3RSB-1");
     assert!(!k.fate_warn && !k.nofix);
     assert_eq!(k.bottom.as_bytes(), b"Beacon off");
-    let l = aprs_line(&a);
+    let l = aprs_line(&mut a);
     assert!(l.contains("r1=\"VE3OTW-10|") && l.contains("r2=\"VE3BTV|") && l.contains("|via digi\"") && l.contains("unread=2 from=\"VE3KPW-9\"") && l.contains("fate=\"Last beacon digi'd by VE3RSB-1\"") && l.contains("bottom=\"Beacon off\""), "{l}");
     let (y, _) = crate::screens::home::card(APRS_SLOT, a.app.active());
     let fb = a.fb();
@@ -315,13 +315,13 @@ fn aprs_card_large_rows() {
     a.wait(200);
     let fb = a.fb();
     assert_eq!(count(&fb, 15, y + 69, 211, 17, VIOLET), 0, "read: no message row");
-    assert!(!aprs_line(&a).contains("unread="));
+    assert!(!aprs_line(&mut a).contains("unread="));
     // APRS-17.2.5: no fix of our own: ages only, "no fix" in amber on the beacon row
     a.s.fix.set(None);
     a.wait(200);
     let k = a.app.aprs_card(&a.s).unwrap();
     assert!(k.nofix && k.fix_note && k.rows.iter().all(|r| r.right.is_empty()));
-    assert!(aprs_line(&a).contains(" nofix=1"));
+    assert!(aprs_line(&mut a).contains(" nofix=1"));
     let fb = a.fb();
     assert!(ink(&fb, 140, y + 103, 60, 17, AMBER) > 20, "no fix by the power");
     assert_eq!(ink(&fb, 152, y + 52, 74, 34, ferrite_ui::gfx::SUB), 0, "no distance column");
@@ -527,12 +527,12 @@ fn sent_page_lists_our_beacons() {
     a.press(Key::Menu, 800); // hold MENU: the APRS list (APRS-17.3.1)
     a.press(Key::Digit(3), 100);
     assert!(matches!(a.app.screen(), Screen::AprsSent(_)), "3: the Sent page, not {}", a.app.screen().name());
-    let rows = |a: &A| {
+    let rows = |a: &mut A| {
         let dev = Device::default();
         let mut l = crate::term::cmd::Line::new();
-        (0..).map_while(|i| crate::uistate::line(&a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned())).filter(|l| l.starts_with("row ")).collect::<Vec<_>>()
+        (0..).map_while(|i| crate::uistate::line(&mut a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned())).filter(|l| l.starts_with("row ")).collect::<Vec<_>>()
     };
-    let r = rows(&a);
+    let r = rows(&mut a);
     assert_eq!(r.len(), 3, "{r:?}");
     assert!(r[0].starts_with("row 0 \"11 min ago\" \"by VE3RSB-1\" sel"), "newest first: {r:?}");
     assert!(r[1].starts_with("row 0 \"21 min ago\" \"not heard back\"") && r[1].ends_with("grey"), "{r:?}");
@@ -566,12 +566,12 @@ fn traffic_page_lists_every_packet() {
     a.press(Key::Menu, 800); // hold MENU: the APRS list (APRS-17.3.1)
     a.press(Key::Digit(8), 100);
     assert!(matches!(a.app.screen(), Screen::AprsTraffic(_)), "8: Traffic, not {}", a.app.screen().name());
-    let rows = |a: &A| {
+    let rows = |a: &mut A| {
         let dev = Device::default();
         let mut l = crate::term::cmd::Line::new();
-        (0..).map_while(|i| crate::uistate::line(&a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned())).filter(|l| l.starts_with("traffic ")).collect::<Vec<_>>()
+        (0..).map_while(|i| crate::uistate::line(&mut a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned())).filter(|l| l.starts_with("traffic ")).collect::<Vec<_>>()
     };
-    let r = rows(&a);
+    let r = rows(&mut a);
     assert_eq!(r.len(), 10, "a page of compact rows: {r:?}");
     assert_eq!(r[0], r#"traffic "VE3KPW-9 > VA7FER-9" "\"On my way\"" "2 min" sel"#);
     assert!(r[1].starts_with(r#"traffic "VA3RTX" "position · "#) && r[1].contains(" km "), "with the distance: {r:?}");
@@ -580,13 +580,13 @@ fn traffic_page_lists_every_packet() {
     assert_eq!(r[4], r#"traffic "VE3OBW" "weather · x3" "9 min""#);
     assert!(r.iter().any(|l| l.starts_with(r#"traffic "VA3ZZB-7 > VE3JLH" "\"QSY 446.100\"""#)), "to another station: {r:?}");
     a.press(Key::Down, 100);
-    let r = rows(&a);
+    let r = rows(&mut a);
     assert!(r[1].ends_with(" sel"), "{r:?}");
     // further down: a third party's sender and an object's name
     for _ in 0..7 {
         a.press(Key::Down, 100);
     }
-    let r = rows(&a);
+    let r = rows(&mut a);
     assert!(r.iter().any(|l| l.starts_with(r#"traffic "VE2GPA-10" "3rd party VE3ABC-9""#)), "{r:?}");
     assert!(r.iter().any(|l| l.starts_with(r#"traffic "VE3RSB-1" "object CLUBNET""#)), "{r:?}");
     for _ in 0..8 {
@@ -680,12 +680,12 @@ fn mic_e_status_in_traffic_and_on_the_station() {
     let call = a.s.station(0).unwrap().call;
     a.press(Key::Menu, 800); // hold MENU: the APRS list (APRS-17.3.1)
     a.press(Key::Digit(8), 100);
-    let lines = |a: &A| {
+    let lines = |a: &mut A| {
         let dev = Device::default();
         let mut l = crate::term::cmd::Line::new();
-        (0..).map_while(|i| crate::uistate::line(&a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned())).collect::<Vec<_>>()
+        (0..).map_while(|i| crate::uistate::line(&mut a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned())).collect::<Vec<_>>()
     };
-    let r = lines(&a);
+    let r = lines(&mut a);
     let row = format!("traffic \"{}\" \"position · En route", String::from_utf8_lossy(call.as_bytes()));
     assert!(r.iter().any(|l| l.starts_with(&row)), "{row}: {r:?}");
     assert!(!r.iter().any(|l| l.contains("Off duty") || l.matches("En route").count() > 1), "{r:?}");
@@ -711,22 +711,22 @@ fn aprs_59_10_malformed_on_the_aprs_list() {
     a.tick();
     a.c_active();
     a.press(Key::Menu, 800); // hold MENU: the APRS list (APRS-17.3.1)
-    let lines = |a: &A| {
+    let lines = |a: &mut A| {
         let dev = Device::default();
         let mut l = crate::term::cmd::Line::new();
-        (0..).map_while(|i| crate::uistate::line(&a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned())).collect::<Vec<_>>()
+        (0..).map_while(|i| crate::uistate::line(&mut a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned())).collect::<Vec<_>>()
     };
-    assert!(lines(&a).iter().any(|l| l == r#"row 8 "Traffic" ">""#), "{:?}", lines(&a));
+    assert!(lines(&mut a).iter().any(|l| l == r#"row 8 "Traffic" ">""#), "{:?}", lines(&mut a));
     a.s.malformed.set((3, "bad Mic-E"));
     a.fb();
-    let r = lines(&a);
+    let r = lines(&mut a);
     assert!(r.iter().any(|l| l == r#"row 8 "Traffic" "3 malformed""#), "{r:?}");
     // on Traffic: the help says the last one's reason
-    while !lines(&a).iter().any(|l| l.starts_with(r#"row 8 "Traffic""#) && l.ends_with(" sel")) {
+    while !lines(&mut a).iter().any(|l| l.starts_with(r#"row 8 "Traffic""#) && l.ends_with(" sel")) {
         a.press(Key::Up, 100);
     }
     a.fb();
-    let r = lines(&a);
+    let r = lines(&mut a);
     assert!(r.iter().any(|l| l.starts_with("help ") && l.ends_with(r#""3 malformed since power-on, the last: bad Mic-E""#)), "{r:?}");
     // the longest it can be fits the help box's two lines
     a.s.malformed.set((u16::MAX, "bad timestamp"));
@@ -743,7 +743,7 @@ fn aprs_squelch_counts_in_the_readback() {
     let dev = Device::default();
     let mut l = crate::term::cmd::Line::new();
     let line = (0..)
-        .map_while(|i| crate::uistate::line(&a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
+        .map_while(|i| crate::uistate::line(&mut a.app, &a.s, &dev, &a.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
         .find(|l| l.starts_with("aprs_sq"))
         .expect("aprs_sq line");
     assert_eq!(line, "aprs_sq opens=3 short=1 spikes=2 settle=4");

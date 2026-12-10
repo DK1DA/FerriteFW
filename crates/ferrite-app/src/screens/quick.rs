@@ -193,11 +193,6 @@ pub(crate) fn row_value(app: &App, item: Item) -> Buf<32> {
     v
 }
 
-/// The active slot is in the broadcast band: quick settings are FM's (the readback says so).
-pub(crate) fn fm_rows(app: &App) -> bool {
-    bcast(app)
-}
-
 /// FM's rows on a broadcast slot (BCR-28), then "5 Saved stations" (BCR-31) and "0 More".
 const FM_ROWS: u8 = fm::OPTIONS.len() as u8;
 const STATIONS_KEY: u8 = FM_ROWS + 1;

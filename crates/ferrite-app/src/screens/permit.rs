@@ -168,6 +168,15 @@ impl View for Permit {
             let ink = if after { DIM } else { TEXT };
             let mut n = Buf::<4>::new();
             let _ = ufmt::uwrite!(n, "{}", i + 1);
+            if lcd.text_only() {
+                // LINK-19.9: the readback's row, "Step 1" "1750 Hz 150 ms"
+                let (mut name, mut v) = (Buf::<8>::new(), Buf::<28>::new());
+                let _ = ufmt::uwrite!(name, "Step {}", i + 1);
+                v.push(hz_text(hz).as_bytes());
+                v.push(b" ");
+                v.push(ms_text(ms).as_bytes());
+                lcd.row_hint(i as u8 + 1, name.as_bytes(), v.as_bytes(), if sel.is_some() { ferrite_ui::panel::ROW_SEL } else { 0 });
+            }
             w::field(lcd, 8, 40, y, y + ROW_H - 4, y + 16, n.as_bytes(), &w::st(&UI_12B, if sel.is_some() { BLUE } else { SUB }, BG, Align::Left));
             for (col, x, wd, text, align) in [(0u8, 52, 104, hz_text(hz), Align::Left), (1, 160, 72, ms_text(ms), Align::Right)] {
                 let picked = sel == Some(col);

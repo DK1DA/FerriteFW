@@ -130,6 +130,18 @@ impl Panel for Band<'_> {
         }
     }
 
+    fn row_hint(&mut self, num: u8, name: &[u8], value: &[u8], flags: u8) {
+        if let Some(p) = &mut self.fwd {
+            p.row_hint(num, name, value, flags);
+        }
+    }
+
+    fn help_hint(&mut self, at: &[u8], text: &[u8]) {
+        if let Some(p) = &mut self.fwd {
+            p.help_hint(at, text);
+        }
+    }
+
     fn text_only(&self) -> bool {
         match &self.fwd {
             Some(p) if self.thru => p.text_only(),

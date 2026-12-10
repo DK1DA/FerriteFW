@@ -659,11 +659,6 @@ pub(crate) fn start_shown(app: &App, batt: u8) -> ([u8; 2], [Buf<16>; 6], [(u8, 
     ([c.side1, c.side2], grid, checks)
 }
 
-/// The grid's labels.
-pub(crate) fn grid_names() -> &'static [&'static str; 6] {
-    &GRID
-}
-
 /// "A → B" with a drawn arrow; returns its width.
 fn dir_label(lcd: &mut impl Panel, x: i32, base: i32, from: u8, to: u8, c: u16, bg: u16) -> i32 {
     let a = [w::LETTERS[from as usize % 3], b' '];
