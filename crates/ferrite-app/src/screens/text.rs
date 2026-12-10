@@ -54,6 +54,8 @@ pub enum TextFor {
     ReplyTo,
 }
 
+crate::screens::shared::mix_variants!(TextFor { ChannelName, Channel(n), SaveName, Zone(z), Preset(n), Callsign, PowerOn, DtmfName(n), GridFixed, GridWaypoint, Capcode, Clock, AprsPath, ContactCall, ContactName, ReplyTo });
+
 /// What a text takes: any text, a channel name (the name set, CHAN-31), capitals and digits (a callsign, a grid
 /// square), digits only, or a path (capitals and digits with # typing the comma between entries).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -308,7 +310,7 @@ impl View for Text {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, _: &Cx<impl ChannelStore>) {
         let t = app.text;
-        if app.dirty(R_TOP, Mix::new().any(&self.to).h(&t).h(&self.mode).h(&self.tail).get()) {
+        if app.dirty(R_TOP, Mix::new().h(&self.to).h(&t).h(&self.mode).h(&self.tail).get()) {
             w::field(lcd, 8, 224, 24, 41, 37, self.to.label().as_bytes(), const { &w::st(&UI_12B, TEXT, BG, Align::Left) });
             field_box(lcd, 8, 44, 224, 30, b"", t.as_bytes(), true, self.tail == 0);
             if self.tail > 0 {
@@ -324,7 +326,7 @@ impl View for Text {
                 w::tag(lcd, 232, 78, MODES[self.mode as usize % 4].as_bytes(), BLUE, BG);
             });
         }
-        if app.dirty(R_HELP, Mix::new().h(&self.mode).any(&self.to).get()) {
+        if app.dirty(R_HELP, Mix::new().h(&self.mode).h(&self.to).get()) {
             let m = self.keys();
             let (star, hash_): (&[u8], &[u8]) = if self.to.kind() == Kind::Digits {
                 (b"", b"")
