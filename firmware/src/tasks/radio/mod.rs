@@ -610,8 +610,17 @@ fn now_ms() -> u64 {
     Instant::now().as_millis()
 }
 
-/// Bring-up log: a tag and a number, as plain bytes (no formatter: this task stays in the fast flash).
+/// Bring-up log: a tag and a number, as plain bytes (no formatter: this task stays in the fast flash). Only bench
+/// builds have the cable log (`cable-log`); the others drop the call here, not after formatting the line.
+#[inline(always)]
 fn log(tag: &[u8], v: u32) {
+    if cfg!(feature = "cable-log") {
+        log_line(tag, v);
+    }
+}
+
+#[inline(never)]
+fn log_line(tag: &[u8], v: u32) {
     let mut b = [0u8; 48];
     let n = tag.len().min(36);
     b[..n].copy_from_slice(&tag[..n]);
