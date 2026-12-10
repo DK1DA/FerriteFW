@@ -56,6 +56,7 @@ pub mod rawaudio;
 pub mod rxmeter;
 #[cfg(feature = "bench")]
 pub mod synthfsk;
+pub mod threadloop;
 pub mod reader;
 pub mod restore;
 pub mod rxaudio;
