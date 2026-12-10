@@ -568,7 +568,7 @@ pub enum DebugReq {
     /// TERM-29.4 (a bench test, the fox-hunt measurement): the slots received on the other band's chip, set
     /// (`Some(mask)`, 0 none) or only asked (`None`). RAM only. Answered with [`DebugAns::Swap`].
     Swap(Option<u8>),
-    #[cfg(feature = "bench")]
+    #[cfg(feature = "bench-extra")]
     /// TERM-45 (decision 318, a bench test): 4FSK from the keyed chip's tone generator, the mic off; the Radio task
     /// runs it at once (Dry TX on, keyed only). Answered with [`DebugAns::SynthFsk`].
     SynthFsk(crate::synthfsk::Cfg),
@@ -586,7 +586,7 @@ pub enum DebugReq {
     /// TERM-44 (decision 315, a bench test): the receive level meter on (zeroed), off, or only asked (`None`).
     /// Answered with [`DebugAns::Meter`].
     Meter(Option<bool>),
-    #[cfg(feature = "bench")]
+    #[cfg(feature = "bench-extra")]
     /// TERM-43 (decision 305, a bench test): the BK4829's FSK modem. Answered with [`DebugAns::Fsk`].
     Fsk(crate::fskbench::Ask),
 }
@@ -765,7 +765,7 @@ pub enum DebugAns {
     #[cfg(feature = "bench")]
     /// TERM-29.4: the slots on the other band's chip now.
     Swap(u8),
-    #[cfg(feature = "bench")]
+    #[cfg(feature = "bench-extra")]
     /// TERM-45: what the tone-generator 4FSK run did.
     SynthFsk(crate::synthfsk::Report),
     #[cfg(feature = "bench")]
@@ -777,7 +777,7 @@ pub enum DebugAns {
     #[cfg(feature = "bench")]
     /// TERM-44: the receive level meter's state and its bins.
     Meter(crate::rxmeter::Report),
-    #[cfg(feature = "bench")]
+    #[cfg(feature = "bench-extra")]
     /// TERM-43: the FSK modem test's state and counts.
     Fsk(crate::fskbench::Report),
     /// Not done, and why.

@@ -79,9 +79,11 @@ use ferrite_core::{
 mod cmd;
 #[cfg(feature = "bench")]
 mod debug;
-#[cfg(feature = "bench")]
+#[cfg(feature = "bench-extra")]
 mod fskbench;
-#[cfg(all(feature = "bench", feature = "tx"))]
+#[cfg(feature = "bench")]
+mod rxbench;
+#[cfg(all(feature = "bench-extra", feature = "tx"))]
 mod synthbench;
 mod tune;
 pub(crate) mod shadow;
@@ -394,7 +396,7 @@ struct Radio {
     #[cfg(feature = "bench")]
     holds: [(u8, u16); ferrite_core::msg::HOLDS],
     /// TERM-43 (decision 305): the FSK modem test while it runs.
-    #[cfg(feature = "bench")]
+    #[cfg(feature = "bench-extra")]
     fsk: Option<fskbench::FskRun>,
     #[cfg(feature = "tx")]
     tx: Tx,
@@ -928,7 +930,7 @@ pub async fn task() {
         rxif: None,
         #[cfg(feature = "bench")]
         holds: [(0, 0); ferrite_core::msg::HOLDS],
-        #[cfg(feature = "bench")]
+        #[cfg(feature = "bench-extra")]
         fsk: None,
         #[cfg(feature = "tx")]
         tx: Tx {
