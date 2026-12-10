@@ -178,8 +178,10 @@ fn ram_is_small() {
     // times, 20 bytes) and your own ACARS frequency picked (ACARS-3.2: 4 bytes; the list stays in flash), 24, to 2416;
     // the newest page's capcode's name for C's card (DEC-24.1: 13 bytes; the names stay in flash), 24 with padding,
     // to 2440; the active channel's place on home, found once, not per frame (HOME-19: 12 bytes), 16 with padding,
-    // to 2456
-    assert!(n <= 2456, "App is {n} bytes");
+    // to 2456; the channel last used in the 8 most recent zones (CHAN-11.1: 6 bytes each), to 2504; the inbox's
+    // pages counted once per data version (INBOX-6.2: 8 bytes), to 2512; the APRS settings' 70 cm frequency
+    // (APRS-15.4: 2 bytes) and smart beaconing's preset and values (APRS-24.2: 8 bytes), 16 with padding, to 2528
+    assert!(n <= 2528, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
     assert!(s <= 512, "Settings is {s} bytes");
@@ -233,6 +235,29 @@ fn channel_mode_steps_and_zones() {
     t.tap(Key::VfoMem); // back to the VFO, unchanged
     assert!(!t.app.slot(0).on_channel());
     assert_eq!(t.freq(), 14_652_000);
+}
+
+/// CHAN-11.1: ◀▶ back to a zone comes back on the channel last used there, not its first; the zone list's OK too.
+#[test]
+fn zone_keeps_its_last_channel() {
+    let mut t = T::new();
+    t.tap(Key::VfoMem);
+    t.tap(Key::Down);
+    assert_eq!(t.app.slot(0).ch.unwrap().name(), b"UHF call");
+    t.tap(Key::Right);
+    assert_eq!(t.app.slot(0).ch.unwrap().name(), b"North hill");
+    t.tap(Key::Left);
+    assert_eq!(t.app.slot(0).zone, 0);
+    assert_eq!(t.app.slot(0).ch.unwrap().name(), b"UHF call", "back where it was, not on Calling");
+    // another slot taken to that zone from the zone list lands there too
+    t.tap(Key::Slot);
+    let z = crate::screens::zones::accept_pos(&t.app, &store(), 0);
+    assert_eq!(z.and_then(|p| store().zone_at(0, p)).map(|c| c.num), t.app.slot(0).ch.map(|c| c.num));
+    // more zones than it keeps: the oldest is forgotten, back to the zone's first
+    for z in 10..10 + super::screens::home::ZONE_LAST as u16 {
+        t.app.remember_zone(z, 0, 1);
+    }
+    assert_eq!(crate::screens::home::last_slot_channel(&t.app, &store(), 0), None);
 }
 
 #[test]
@@ -701,7 +726,7 @@ fn every_destination_draws() {
         }
     }
     let ids: std::collections::BTreeSet<_> = ALL.iter().map(|d| d.info().2).collect();
-    assert_eq!(ids.len(), 68, "one inventory ID per destination (B26 ACARS: decision 454; B25 SSTV: decision 403; B11 FM broadcast: decision 352; groups and lists share D3; B16 weather radio removed: decision 63; C7 sensor reader: decision 75; D18-D20 approvals: decision 104; C5a contacts: decision 226; C3a sent beacons: APRS-53; C3b traffic: APRS-59; C19 FM presets: decision 258; D25 finish the update: decision 333; B22 satellites: chapter 28a; A16b auto reply: APRS-57)");
+    assert_eq!(ids.len(), 70, "one inventory ID per destination ((P1 talk permit: TONE-21; B26 ACARS: decision 454; B25 SSTV: decision 403; B11 FM broadcast: decision 352; groups and lists share D3; B16 weather radio removed: decision 63; C7 sensor reader: decision 75; D18-D20 approvals: decision 104; C5a contacts: decision 226; C3a sent beacons: APRS-53; C3b traffic: APRS-59; C19 FM presets: decision 258; D25 finish the update: decision 333; B22 satellites: chapter 28a; A16b auto reply: APRS-57; A16c smart beacon: APRS-24.2)");
 }
 
 mod group_a;
@@ -1121,6 +1146,14 @@ mod acars;
 mod sstv_ptt;
 /// Power on reopens the tool open at power off (BOOT-19).
 mod resume;
+/// The talk permit's editor and settings (TONE-21).
+mod permit;
+/// PTT B's setting (KEY-7.7).
+mod ptt_b;
+/// Dim and Dark after (DISP-15.8, DISP-15.9).
+mod dim;
+/// The BK4829's voice filters (SND-15).
+mod audio_filters;
 /// Property tests: random streams over the exclusive modes, monitors and scans (MODE-1, PWR-24.4, SQL-14.1, SCAN-6).
 mod props_modes;
 

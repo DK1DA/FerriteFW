@@ -4,10 +4,9 @@
 //! type it, OK tunes the active slot to the marker, MENU opens the scope options (MENU 0 3 1).
 //!
 //! Bars are redrawn 40 px at a time when their levels change (SCOPE-7). The waterfall keeps no history in
-//! RAM (SCOPE-6): each sweep paints one row into a band that wraps, a dark line marking the newest. With the
-//! waterfall on, the graph is drawn shorter ([`Layout`]) to give the waterfall 26 rows; the bar and trigger
-//! heights are still counted on the full graph ([`bar_h`], [`line_h`]), so the trigger doesn't move.
-//! (The ST7789 hardware scroll is the radio's later refinement.)
+//! RAM (SCOPE-6): each sweep paints one row into a band that wraps, the row after it dark. With it on the
+//! graph is drawn shorter to make room for 26 rows (SCOPE-6.1). (The ST7789 hardware scroll is the radio's
+//! later refinement.)
 
 use super::activity::Mode;
 use super::entry::{Entry, EntryFor};
@@ -29,56 +28,24 @@ use ferrite_ui::text::Buf;
 use ferrite_ui::widgets as w;
 use ufmt::uwrite;
 
-/// The graph's rows: bars stand on BASE.
+/// The graph's rows: bars stand on BASE. Heights (bars, the trigger line) are always counted on this full
+/// graph; with the waterfall on they are drawn on a shorter one standing on BASE_WF (SCOPE-6.1).
 const TOP: i32 = 50;
 const BASE: i32 = 162;
 const H: i32 = BASE - TOP;
+const BASE_WF: i32 = 122;
 /// Bars are drawn this many pixels per dB above the floor (SCOPE-8).
 const PX_PER_DB: i32 = 2;
 /// Bars redraw in six 40 px groups (SCOPE-7).
 const GROUPS: usize = 6;
-/// The marker box, the info line.
+/// The waterfall's band (rows of WF_ROW px from WF_Y, just above the marker box), the marker box, the info line.
+const WF_Y: i32 = 144;
+const WF_ROW: i32 = 3;
+const WF_ROWS: i32 = 26;
 const BOX_Y: i32 = 224;
 const INFO_Y: i32 = 272;
-/// Each waterfall row's height.
-const WF_ROW_H: i32 = 3;
-/// With the waterfall on: the graph's base and the waterfall's top. The graph keeps 72 px (36 dB at full scale),
-/// the waterfall gets 26 rows of 3 px, down to just above the marker box.
-const WF_BASE: i32 = 122;
-const WF_Y: i32 = WF_BASE + 22;
-
-/// Where the graph and the waterfall sit: the graph full height without the waterfall, shorter with it.
-#[derive(Clone, Copy)]
-struct Layout {
-    /// The graph's base (the bars stand on it) and its drawn height.
-    base: i32,
-    h: i32,
-    /// The waterfall's top and rows (0 none).
-    wf_y: i32,
-    wf_rows: i32,
-}
-
-impl Layout {
-    fn of(wf: bool) -> Layout {
-        if wf {
-            Layout { base: WF_BASE, h: WF_BASE - TOP, wf_y: WF_Y, wf_rows: (BOX_Y - 2 - WF_Y) / WF_ROW_H }
-        } else {
-            Layout { base: BASE, h: H, wf_y: 0, wf_rows: 0 }
-        }
-    }
-
-    /// A height counted on the full graph ([`bar_h`], [`line_h`]) as drawn.
-    fn px(self, h: i32) -> i32 {
-        if h <= 0 { 0 } else { (h * self.h / H).max(1) }
-    }
-}
-
-/// The waterfall's rows (y0..y1) while it is on: history a fresh repaint can't have (DISP-31, SCOPE-6.2).
-pub(crate) fn history_rows(app: &App) -> Option<(i32, i32)> {
-    let l = Layout::of(app.set.scope_wf);
-    (l.wf_rows > 0).then_some((l.wf_y, l.wf_y + l.wf_rows * WF_ROW_H))
-}
-
+/// Region 8: which layout is on the screen (the waterfall on or off).
+const R_LAYOUT: usize = 8;
 /// A trigger listen that hears nothing within this gives up and sweeps again (SCOPE-10).
 const TRIGGER_WAIT_MS: u32 = 2000;
 
@@ -165,6 +132,22 @@ pub fn bar_h(v: u8, floor: u8) -> i32 {
 /// The trigger line's height above the base: 1-9 in tenths of the graph, 0 none.
 pub fn line_h(line: u8) -> i32 {
     line.min(9) as i32 * H / 10
+}
+
+/// Where the bars stand (the graph's base row): higher with the waterfall on (SCOPE-6.1).
+pub fn graph_base(wf: bool) -> i32 {
+    if wf { BASE_WF } else { BASE }
+}
+
+/// A height counted on the full graph ([`bar_h`], [`line_h`]) as drawn on a graph `gh` px high: scaled, and
+/// never below a pixel for something that shows at all.
+pub fn drawn_h(h: i32, gh: i32) -> i32 {
+    if h <= 0 { 0 } else { (h * gh / H).max(1) }
+}
+
+/// DISP-31: the rows the waterfall holds, as (first, end): earlier sweeps a fresh repaint can't give back.
+pub fn history_rows(app: &App) -> Option<(u16, u16)> {
+    (matches!(app.screen, Screen::Scope(_)) && app.set.scope_wf).then_some((WF_Y as u16, (WF_Y + WF_ROWS * WF_ROW) as u16))
 }
 
 fn listen(app: &mut App, f: Freq10) {
@@ -359,10 +342,12 @@ impl View for Scope {
         let (floor, pk) = floor_peak(&bars[..n]);
         let line = app.set.scope_line;
         let wf = app.set.scope_wf;
-        let lay = Layout::of(wf);
-        let base = lay.base;
-        // The waterfall turned on or off moves the graph: everything between the header and the box is redrawn.
-        if app.dirty(9, Mix::new().h(&wf).get()) {
+        let base = graph_base(wf);
+        let gh = base - TOP;
+        // SCOPE-6.1: the waterfall turned on or off with the scope up: everything between the header and the box
+        // moves, so that area is blanked once and drawn again. A first drawing has its background already.
+        let shown = app.drawn.hash[R_LAYOUT];
+        if app.dirty(R_LAYOUT, 1 + wf as u32) && shown != 0 {
             lcd.fill(0, 41, 240, BOX_Y - 41, BG);
         }
         // Header: band, centre; the MHz labels under the graph (SCOPE-2).
@@ -390,7 +375,7 @@ impl View for Scope {
         };
         let per = (40 / bw) as usize;
         let lh = line_h(line);
-        let (gh, lpx) = (lay.h, lay.px(lh));
+        let lh_px = drawn_h(lh, gh);
         for g in 0..GROUPS {
             let (a, b) = (g * per, ((g + 1) * per).min(n));
             if a >= n {
@@ -404,7 +389,7 @@ impl View for Scope {
             let r = &bars[a..b];
             let has_m = (a..b).contains(&m).then_some(m);
             let has_l = heard.filter(|&i| (a as i32..b as i32).contains(&i));
-            if !app.dirty(2 + g, Mix::new().h(&r).h(&floor).h(&line).h(&has_m).h(&has_l).h(&n).h(&wf).get()) {
+            if !app.dirty(2 + g, Mix::new().h(&r).h(&floor).h(&line).h(&has_m).h(&has_l).h(&n).h(&gh).get()) {
                 continue;
             }
             let x0 = g as i32 * 40;
@@ -430,8 +415,8 @@ impl View for Scope {
                     } else {
                         rgb565(0x4D, 0x80, 0xC0)
                     };
-                    let hp = lay.px(h);
-                    lcd.fill(bx, base - hp, if bw >= 4 { bw - 1 } else { bw }, hp, c);
+                    let d = drawn_h(h, gh);
+                    lcd.fill(bx, base - d, if bw >= 4 { bw - 1 } else { bw }, d, c);
                 }
                 if let Some(i) = has_m {
                     let cx = x0 + (i - a) as i32 * bw + bw / 2;
@@ -440,22 +425,24 @@ impl View for Scope {
                 if lh > 0 {
                     let mut x = x0;
                     while x < x0 + 40 {
-                        lcd.fill(x, base - lpx, 3, 1, RED);
+                        lcd.fill(x, base - lh_px, 3, 1, RED);
                         x += 5;
                     }
                 }
             });
         }
         // Waterfall (0 3 1 5): one row per sweep, wrapping; the next row's place shows dark. Off, its band is
-        // the graph's (cleared above when it was turned off).
+        // under the taller graph, which the layout change above already blanked.
         if wf && app.dirty(10, Mix::new().h(&sweeps).get()) {
-            let row = (sweeps as i32) % lay.wf_rows;
-            let y = lay.wf_y + row * WF_ROW_H;
+            let row = (sweeps as i32) % WF_ROWS;
+            let y = WF_Y + row * WF_ROW;
             for (i, &v) in bars[..n].iter().enumerate() {
-                lcd.fill(i as i32 * bw, y, bw, WF_ROW_H, heat(v));
+                lcd.fill(i as i32 * bw, y, bw, WF_ROW, heat(v));
             }
-            let ny = lay.wf_y + ((row + 1) % lay.wf_rows) * WF_ROW_H;
-            lcd.fill(0, ny, 240, WF_ROW_H, BG);
+            let next = WF_Y + ((row + 1) % WF_ROWS) * WF_ROW;
+            lcd.fill(0, next, 240, WF_ROW, BG);
+        } else if !wf {
+            app.forget(10, 1); // turned on again, it paints its row at once
         }
         // The marker box: the marker (or what is being listened to) and its level; the strongest under it.
         let (label, lab_c, f, lv) = match self.listen {

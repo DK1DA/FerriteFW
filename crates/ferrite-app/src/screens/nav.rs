@@ -70,10 +70,14 @@ pub enum Dest {
     LocationCodes,
     /// A16b: APRS auto reply (MENU 0 5 9 9, APRS-57).
     AutoReply,
+    /// A16c: SmartBeaconing's preset and values (MENU 0 5 6 6, APRS-24.2).
+    SmartBeacon,
     /// A14: DTMF dialer (MENU 0 8 5 1).
     DtmfDialer,
     /// A15: DTMF memories (MENU 0 8 5 2).
     DtmfMemories,
+    /// TONE-21: talk permit (MENU 0 7 5 7; no mock-up).
+    Permit,
     /// A16: APRS message compose.
     Compose,
     /// A16a: the quick messages, from the Messages options (TEXT-7).
@@ -216,8 +220,10 @@ impl Dest {
             ZoneEdit => ("Zone editor", "10", "A12"),
             LocationCodes => ("Location codes", "23", "A13"),
             AutoReply => ("Auto reply", "25", "A16b"),
+            SmartBeacon => ("Smart beacon", "25", "A16c"),
             DtmfDialer => ("DTMF dialer", "17", "A14"),
             DtmfMemories => ("DTMF memories", "17", "A15"),
+            Permit => ("Talk permit", "17", "P1"),
             Compose => ("Compose message", "25", "A16"),
             QuickMessages => ("Quick messages", "7", "A16a"),
             Contacts => ("Contacts", "25", "C5a"),
@@ -314,23 +320,23 @@ impl Dest {
 }
 
 /// Every destination once (groups and lists by one example each), for tests and the screen inventory.
-pub const ALL: [Dest; 72] = {
+pub const ALL: [Dest; 74] = {
     use Dest::*;
     [
         Entry(1), ChannelEdit, Value(Item::Squelch), Tones, Text(super::text::TextFor::Callsign), PositionEntry, SaveChannel, AddRepeater, RangePreset,
-        ZoneEdit, LocationCodes, DtmfDialer, DtmfMemories, Compose, QuickMessages, Contacts, Pin, Confirm, ExtendTx, Setup, ShortcutMap,
+        ZoneEdit, LocationCodes, DtmfDialer, DtmfMemories, Permit, Compose, QuickMessages, Contacts, Pin, Confirm, ExtendTx, Setup, ShortcutMap,
         Transmit, TxRefused, Emergency, Scan, BandScope, HfMode, ToneSearch, Counter, Alert,
         Crossband, Squelch, EventLog, EventDetail, AprsHeard, AprsStation, AprsSent, AprsMessages, AprsMessage,
         Browse, Zones, RangePresets, SkipList, Waypoints, WaypointGo, GpsPosition, HfRecent, Quick,
         Advanced, Group(5), Sub(9, 1), Status, About, Calibration, KeyTest, AdvSquelch, SsbConfirm, SsbPatch,
         LinkStatus, WriteProgress, PowerOff, EmptyBattery, Mailbox,
-        Group(1), Sub(4, 2), Value(Item::Power), FinishUpdate, Satellites, AutoReply, Sstv, Acars, AprsTraffic,
+        Group(1), Sub(4, 2), Value(Item::Power), FinishUpdate, Satellites, AutoReply, Sstv, Acars, AprsTraffic, SmartBeacon,
     ]
 };
 
 /// MENU 0 paths that open a screen or a third-level list (manual Appendix A). Every other path
 /// is a plain value, edited in its group's list.
-pub const MENU0: [(&[u8], Dest); 58] = [
+pub const MENU0: [(&[u8], Dest); 60] = [
     (&[1, 6], Dest::Sub(1, 6)),
     (&[1, 4], Dest::RangePresets),
     (&[1, 5], Dest::SkipList),
@@ -353,6 +359,7 @@ pub const MENU0: [(&[u8], Dest); 58] = [
     (&[4, 5], Dest::Sub(4, 5)),
     (&[4, 5, 2], Dest::LocationCodes),
     (&[5, 9, 9], Dest::AutoReply),
+    (&[5, 6, 6], Dest::SmartBeacon), // APRS-24.2
     (&[5, 1], Dest::AprsHeard),
     (&[5, 2], Dest::AprsMessages),
     (&[5, 5], Dest::Sub(5, 5)),
@@ -367,6 +374,7 @@ pub const MENU0: [(&[u8], Dest); 58] = [
     (&[7, 3], Dest::Sub(7, 3)),
     (&[7, 4], Dest::Sub(7, 4)),
     (&[7, 5], Dest::Sub(7, 5)),
+    (&[7, 5, 7], Dest::Permit), // TONE-21: talk permit
     (&[7, 7], Dest::Sub(7, 7)), // Battery Save, Low Power Mode (PWR-24)
     (&[8, 2], Dest::Sub(8, 2)),
     (&[8, 8], Dest::Sub(8, 8)), // Advanced: subtone level, tail, Extend TX, Dry TX (TX-48)
@@ -478,8 +486,10 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::PositionEntry => Screen::PosEntry(super::posentry::PosEntry::new()),
         Dest::LocationCodes => Screen::SameCodes(super::samecodes::SameCodes::new()),
         Dest::AutoReply => Screen::AutoReply(super::autoreply::AutoReply::new()),
+        Dest::SmartBeacon => Screen::SmartBeacon(super::smartbeacon::SmartBeacon { row: 0 }),
         Dest::DtmfDialer => Screen::Dtmf(super::dtmf::DtmfPad::dialer()),
         Dest::DtmfMemories => Screen::Dtmf(super::dtmf::DtmfPad::memories()),
+        Dest::Permit => Screen::Permit(super::permit::Permit { row: 0, col: 0 }),
         Dest::LinkStatus => Screen::Link(Link::new(LinkPage::Status)),
         Dest::WriteProgress => Screen::Link(Link::new(LinkPage::Progress)),
         Dest::HfMode => hf::open(app),

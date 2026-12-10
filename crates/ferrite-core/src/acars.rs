@@ -325,6 +325,81 @@ pub fn data_kind(code: [u8; 2], text: &[u8]) -> Option<DataKind> {
     })
 }
 
+/// A ground station's squitter (label SQ, ACARS-7.1): the station saying it's there, decoded from its text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Squitter<'a> {
+    /// The service provider's two letters as sent (`XS`, `XA`).
+    pub provider: [u8; 2],
+    /// The airport's IATA code (`DTM`).
+    pub iata: [u8; 3],
+    /// The airport's ICAO code (`EDLW`).
+    pub icao: [u8; 4],
+    /// Where the station is: latitude and longitude in minutes of arc, north and east positive.
+    pub pos: Option<(i16, i16)>,
+    /// The other frequency it names, in kHz (`V136975`: 136.975 MHz).
+    pub vhf: Option<u32>,
+    /// What follows, unread (without the closing `/`).
+    pub rest: &'a [u8],
+}
+
+/// `n` ASCII digits as a number (None: not all digits).
+fn digits(t: &[u8]) -> Option<u16> {
+    t.iter().try_fold(0u16, |n, &c| c.is_ascii_digit().then(|| n * 10 + (c - b'0') as u16))
+}
+
+/// An angle `deg` digits of degrees then two of minutes, then its hemisphere letter (`pos`, `neg`), in minutes of
+/// arc: None past `max` degrees or 59 minutes.
+fn angle(t: &[u8], deg: usize, max: u16, pos: u8, neg: u8) -> Option<i16> {
+    let (d, m) = (digits(t.get(..deg)?)?, digits(t.get(deg..deg + 2)?)?);
+    if m >= 60 || d * 60 + m > max * 60 {
+        return None;
+    }
+    let v = (d * 60 + m) as i16;
+    match *t.get(deg + 2)? {
+        c if c == pos => Some(v),
+        c if c == neg => Some(-v),
+        _ => None,
+    }
+}
+
+/// ACARS-7.1: a squitter's text decoded, from its publicly described layout: `0` and a version digit, the
+/// provider (2), the IATA (3) and ICAO (4) airport codes; then optionally a digit, the latitude (`DDMM` and N or S)
+/// and longitude (`DDDMM` and E or W); then optionally `V` and another frequency in kHz (6 digits, in the airband);
+/// then the rest, ending in `/`. `02XSDTMEDLW05131N00737EV136975/`: XS, DTM, EDLW, 51°31'N 7°37'E, 136.975.
+/// None when the fixed start isn't there: the page then shows no codes rather than wrong ones.
+pub fn squitter(text: &[u8]) -> Option<Squitter<'_>> {
+    let head = text.get(..11)?;
+    let up = |t: &[u8]| t.iter().all(u8::is_ascii_uppercase);
+    let ok = head[0] == b'0'
+        && head[1].is_ascii_digit()
+        && head[2..4].iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        && up(&head[4..7])
+        && head[7..11].iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+    if !ok {
+        return None;
+    }
+    let mut t = &text[11..];
+    let mut pos = None;
+    if let (Some(&c), Some(lat), Some(lon)) = (t.first(), t.get(1..).and_then(|t| angle(t, 2, 90, b'N', b'S')), t.get(6..).and_then(|t| angle(t, 3, 180, b'E', b'W'))) {
+        if c.is_ascii_digit() {
+            pos = Some((lat, lon));
+            t = &t[12..];
+        }
+    }
+    let mut vhf = None;
+    if let [b'V', f @ ..] = t {
+        if let Some(k) = f.get(..6).and_then(|d| d.iter().all(u8::is_ascii_digit).then_some(d)) {
+            let khz = k.iter().fold(0u32, |n, &c| n * 10 + (c - b'0') as u32);
+            if (118_000..=137_000).contains(&khz) {
+                vhf = Some(khz);
+                t = &f[6..];
+            }
+        }
+    }
+    let rest = t.strip_suffix(b"/").unwrap_or(t).trim_ascii();
+    Some(Squitter { provider: [head[2], head[3]], iata: [head[4], head[5], head[6]], icao: [head[7], head[8], head[9], head[10]], pos, vhf, rest })
+}
+
 /// A numbered label not in [`LABELS`] (airlines define their own).
 const AIRLINE: Label = l(b"00", "AIRL", "Airline defined");
 const UNKNOWN: Label = l(b"??", "MSG", "Unknown label");
@@ -898,6 +973,53 @@ mod tests {
         assert_eq!((m.reg(), t, m.at_s), (&b"C-GWSZ"[..], &b"SECOND"[..], 11));
         assert_eq!(l.get(1).unwrap().1, DOWN.text);
         assert!(l.get(2).is_none());
+    }
+
+    /// ACARS-7.1: ferrite#401's squitter decodes to its provider, both airport codes, the position and the other
+    /// frequency; a squitter with less after the codes keeps what it has.
+    #[test]
+    fn acars_7_1_a_squitter_decodes() {
+        let s = squitter(b"02XSDTMEDLW05131N00737EV136975/").unwrap();
+        assert_eq!((s.provider, s.iata, s.icao), (*b"XS", *b"DTM", *b"EDLW"));
+        assert_eq!(s.pos, Some((51 * 60 + 31, 7 * 60 + 37)));
+        assert_eq!((s.vhf, s.rest), (Some(136_975), &b""[..]));
+        // south and west, no frequency: the rest kept
+        let s = squitter(b"02XAEZESAEZ13449S05832WABC/").unwrap();
+        assert_eq!((s.pos, s.vhf, s.rest), (Some((-(34 * 60 + 49), -(58 * 60 + 32))), None, &b"ABC"[..]));
+        // the codes alone
+        let s = squitter(b"01XAYVRCYVR").unwrap();
+        assert_eq!((s.icao, s.pos, s.vhf, s.rest), (*b"CYVR", None, None, &b""[..]));
+    }
+
+    /// ACARS-7.1: a short or broken squitter gives no codes or no position rather than wrong ones, and no text
+    /// panics.
+    #[test]
+    fn acars_7_1_a_broken_squitter_falls_back() {
+        for t in [&b""[..], b"02XS", b"02XSDTMEDL", b"02XSDTM EDLW05131N", b"2XSDTMEDLW0", b"0AXSDTMEDLW", b"02XSdtmEDLW", b"\x00\xff"] {
+            assert_eq!(squitter(t), None, "{t:?}");
+        }
+        // a position out of range or cut short is left in the rest
+        for t in [&b"02XSDTMEDLW09131N00737E"[..], b"02XSDTMEDLW05161N00737E", b"02XSDTMEDLW05131N18137E", b"02XSDTMEDLW05131X00737E", b"02XSDTMEDLW05131N0073"] {
+            let s = squitter(t).unwrap();
+            assert_eq!((s.pos, s.vhf, s.rest), (None, None, &t[11..]), "{t:?}");
+        }
+        // a frequency outside the airband or short of digits is left in the rest
+        assert_eq!(squitter(b"02XSDTMEDLW05131N00737EV999999/").unwrap().rest, b"V999999");
+        assert_eq!(squitter(b"02XSDTMEDLW05131N00737EV1369").unwrap().vhf, None);
+        // any bytes after the fixed start: no panic
+        let mut r = 0x401u32;
+        for _ in 0..20_000 {
+            let mut t = *b"02XSDTMEDLW05131N00737EV136975/";
+            for _ in 0..4 {
+                r = r.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                t[(r >> 8) as usize % t.len()] = (r >> 16) as u8;
+            }
+            let n = (r >> 24) as usize % (t.len() + 1);
+            if let Some(s) = squitter(&t[..n]) {
+                assert!(s.pos.is_none_or(|(a, b)| a.abs() <= 90 * 60 && b.abs() <= 180 * 60));
+                assert!(s.vhf.is_none_or(|f| (118_000..=137_000).contains(&f)));
+            }
+        }
     }
 
     /// ACARS-4.3: data reports: H1 with a #-sub-label (named or not, after "- " too), and ADS-C, CPDLC and MIAM

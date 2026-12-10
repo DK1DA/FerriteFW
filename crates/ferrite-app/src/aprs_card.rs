@@ -231,7 +231,8 @@ impl App {
                 self.beacon_mode_text(&mut m);
                 let pos: &str = match fix {
                     Some(f) if f.age_s == crate::gpsdata::FIXED_AGE => "fixed pos",
-                    Some(f) if f.phone => "phone pos (not sent)", // GPS-3.1: never beaconed
+                    Some(f) if f.phone && f.phone_send => "phone pos (sent)", // LINK-72.1: Follow the phone
+                    Some(f) if f.phone => "phone pos (not sent)", // GPS-3.1: not beaconed
                     Some(_) => "GPS fix",
                     None => "no fix",
                 };

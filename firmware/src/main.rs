@@ -184,16 +184,22 @@ pub static INPUT_RUN_MAX_US: AtomicU32 = AtomicU32::new(0);
 static DSP_RUN_MAX_US: AtomicU32 = AtomicU32::new(0);
 
 extern "C" fn radio_irq() {
+    let was = restart::mark_irq(ferrite_core::hangmark::irq::RADIO); // SAFE-8.4
     // SAFETY: the executor's own interrupt handler, the only place it is polled.
-    counted(|| unsafe { RADIO_EXECUTOR.on_interrupt() }, &RADIO_RUN_MAX_US, &RADIO_CYCLES)
+    counted(|| unsafe { RADIO_EXECUTOR.on_interrupt() }, &RADIO_RUN_MAX_US, &RADIO_CYCLES);
+    restart::mark_irq(was);
 }
 extern "C" fn dsp_irq() {
+    let was = restart::mark_irq(ferrite_core::hangmark::irq::DSP); // SAFE-8.4
     // SAFETY: as above.
-    counted(|| unsafe { DSP_EXECUTOR.on_interrupt() }, &DSP_RUN_MAX_US, &DSP_CYCLES)
+    counted(|| unsafe { DSP_EXECUTOR.on_interrupt() }, &DSP_RUN_MAX_US, &DSP_CYCLES);
+    restart::mark_irq(was);
 }
 extern "C" fn input_irq() {
+    let was = restart::mark_irq(ferrite_core::hangmark::irq::INPUT); // SAFE-8.4
     // SAFETY: as above.
-    counted(|| unsafe { INPUT_EXECUTOR.on_interrupt() }, &INPUT_RUN_MAX_US, &INPUT_CYCLES)
+    counted(|| unsafe { INPUT_EXECUTOR.on_interrupt() }, &INPUT_RUN_MAX_US, &INPUT_CYCLES);
+    restart::mark_irq(was);
 }
 
 // With panic=immediate-abort a panic is an undefined instruction, so it arrives here as a HardFault.
@@ -261,6 +267,7 @@ fn run_thread_executor(init: impl FnOnce(Spawner)) -> ! {
         let c0 = hal::time::cycles();
         // SAFETY: polled only here and never re-entered (the pender only sets the event register).
         unsafe { executor.poll() };
+        restart::mark_task(ferrite_core::hangmark::task::NONE, 0); // SAFE-8.4: between polls
         THREAD_CYCLES.fetch_add(hal::time::cycles().wrapping_sub(c0), Relaxed); // SELF-9.4 (interrupts in it too)
         hal::wdt::feed();
         // SAFE-8.3 (ferrite#73): the stack reached its floor, over the statics or nearly: a fault, recorded as such,

@@ -57,7 +57,7 @@ fn nam_mode_and_airband_default() {
     assert!(mode_am(NAM) && mode_narrow(NAM));
     assert!(mode_am(2) && !mode_narrow(2), "AM keeps the wide filter");
     assert!(mode_narrow(1) && !mode_am(1));
-    for r in [None, Some(Region::Us), Some(Region::Canada), Some(Region::Uk), Some(Region::Europe), Some(Region::Japan), Some(Region::Australia), Some(Region::NewZealand), Some(Region::Other)] {
+    for r in [None, Some(Region::Us), Some(Region::Canada), Some(Region::Uk), Some(Region::Europe), Some(Region::Japan), Some(Region::Australia), Some(Region::NewZealand), Some(Region::Other), Some(Region::LatinAmerica), Some(Region::Philippines)] {
         assert_eq!(band_mode(crate::slot::BAND_AIR, r), NAM, "{r:?}");
         assert_eq!(band_mode(0, r), 2, "HF stays AM");
     }

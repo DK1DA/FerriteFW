@@ -176,6 +176,10 @@ impl Data for RadioData {
         self.gps.set_phone(p);
     }
 
+    fn phone_send(&self) -> bool {
+        self.gps.phone_send()
+    }
+
     fn sats(&self) -> u8 {
         self.gps.sats()
     }
@@ -229,6 +233,7 @@ pub fn fix_of(g: &GpsFix, now_ms: u32) -> Option<Fix> {
         age_s: (now_ms.wrapping_sub(g.at_ms) / 1000).min(u16::MAX as u32) as u16,
         utc_s: g.unix % 86_400,
         phone: false,
+        phone_send: false,
     })
 }
 

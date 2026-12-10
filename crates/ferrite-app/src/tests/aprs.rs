@@ -87,7 +87,7 @@ fn aprs_mode_takes_slot_c() {
     assert!(c.contains(&RadioCmd::SlotParam { slot: 2, param: Param::Mode, value: 0 }), "FM");
     assert_eq!(a.app.slot(APRS_SLOT).freq(), own, "C's own VFO is kept aside");
     // The region's frequency, and 0 5 4 over it.
-    for (r, f) in [(Region::Uk, 14_480_000), (Region::Australia, 14_517_500), (Region::NewZealand, 14_457_500), (Region::Japan, 14_464_000)] {
+    for (r, f) in [(Region::Uk, 14_480_000), (Region::Australia, 14_517_500), (Region::NewZealand, 14_457_500), (Region::Japan, 14_464_000), (Region::LatinAmerica, 14_439_000), (Region::Philippines, 14_439_000)] {
         a.app.set.set_region(Some(r));
         assert_eq!(a.app.aprs_freq(), f);
     }
@@ -314,7 +314,7 @@ fn beacon_modes_in_order() {
 }
 
 fn fix(lat: i32, speed_kmh: u16, heading: u16) -> Option<Fix> {
-    Some(Fix { pos: Pos { lat, lon: -794_000_000 }, three_d: true, alt_m: 0, speed_kmh, heading, hdop_x10: 9, used: 8, age_s: 1, utc_s: 0, phone: false })
+    Some(Fix { pos: Pos { lat, lon: -794_000_000 }, three_d: true, alt_m: 0, speed_kmh, heading, hdop_x10: 9, used: 8, age_s: 1, utc_s: 0, phone: false, phone_send: false })
 }
 
 /// APRS-24: smart beacons on the one curve (decision 271): parked 30 min, a walk every 500 m, 10 km/h on 3 min.
@@ -336,6 +336,81 @@ fn smart_beacons() {
     assert!(beacon_due(&c, last, 40, fix(here, 60, 180)), "a 90 degree turn after 30 s");
     assert!(!beacon_due(&c, last, 20, fix(here, 60, 180)), "not within 30 s of the last");
     assert!(beacon_due(&c, last, 1800, None), "no fix: the slow rate");
+}
+
+/// APRS-24.2: the presets' timing. Walking is the curve above (the default). Cycling: under 5 km/h every 20 min, 25
+/// km/h and up every 2 min, between them every 833 m (15 km/h: 200 s), turns after 20 s. Driving: under 8 km/h every
+/// 30 min, 100 km/h and up every 3 min, between them every 5 km (50 km/h: 6 min), a turn of 28 + 410 / speed degrees
+/// after 15 s.
+#[test]
+fn smart_beacon_presets() {
+    let here = 437_000_000;
+    let last = Some(LastBeacon::new(0, fix(here, 50, 90)));
+    let walk = AprsCfg { beacon: SMART as u8, ..AprsCfg::DEFAULT };
+    assert_eq!(walk.sb_preset, 0, "Walking by default");
+    let bike = AprsCfg { sb_preset: 1, ..walk };
+    assert!(!beacon_due(&bike, last, 1199, fix(here, 4, 90)), "cycling, stopped: 20 min");
+    assert!(beacon_due(&bike, last, 1200, fix(here, 4, 90)));
+    assert!(!beacon_due(&bike, last, 199, fix(here, 15, 90)), "cycling at 15 km/h: 200 s");
+    assert!(beacon_due(&bike, last, 200, fix(here, 15, 90)));
+    assert!(beacon_due(&bike, last, 120, fix(here, 30, 90)), "fast: 2 min");
+    assert!(beacon_due(&bike, last, 20, fix(here, 20, 180)), "a turn after 20 s");
+    assert!(!beacon_due(&bike, last, 19, fix(here, 20, 180)));
+    let car = AprsCfg { sb_preset: 2, ..walk };
+    assert!(!beacon_due(&car, last, 1799, fix(here, 7, 90)), "driving, parked: 30 min");
+    assert!(beacon_due(&car, last, 1800, fix(here, 7, 90)));
+    assert!(!beacon_due(&car, last, 359, fix(here, 50, 90)), "driving at 50 km/h: 6 min");
+    assert!(beacon_due(&car, last, 360, fix(here, 50, 90)));
+    assert!(beacon_due(&walk, last, 180, fix(here, 50, 90)), "where Walking's is 3 min");
+    assert!(beacon_due(&car, last, 180, fix(here, 120, 90)), "fast: 3 min");
+    // at 50 km/h a turn needs 28 + 410 / 50 = 36 degrees
+    assert!(!beacon_due(&car, last, 20, fix(here, 50, 125)), "35 degrees: not yet");
+    assert!(beacon_due(&car, last, 20, fix(here, 50, 126)), "36 degrees, after 15 s");
+    assert!(!beacon_due(&car, last, 14, fix(here, 50, 180)));
+    // Custom: its own values
+    let mine = AprsCfg { sb_preset: crate::aprs::SB_CUSTOM, sb: [2, 10, 40, 6, 45, 0, 60], ..walk };
+    assert!(beacon_due(&mine, last, 600, fix(here, 1, 90)), "under 2 km/h: 10 min");
+    assert!(!beacon_due(&mine, last, 599, fix(here, 1, 90)));
+    assert!(!beacon_due(&mine, last, 119, fix(here, 20, 90)), "20 km/h: 60 s x 40 / 20 = 120 s");
+    assert!(beacon_due(&mine, last, 120, fix(here, 20, 90)));
+    assert!(beacon_due(&mine, last, 60, fix(here, 60, 90)), "40 km/h and up: 60 s");
+    assert!(!beacon_due(&mine, last, 59, fix(here, 60, 135)), "45 degrees, before 60 s");
+    assert!(!beacon_due(&mine, last, 40, fix(here, 30, 134)), "44 degrees: under the angle");
+}
+
+/// APRS-15.4: 0 5 4 takes 2 m and 70 cm: 432.500 (IARU Region 1) and 437.825 MHz (the ISS) are kept, and the knob
+/// crosses the gap; outside 64-300 and 430-440 MHz is refused.
+#[test]
+fn aprs_freq_on_70cm() {
+    use ferrite_core::freq::mhz;
+    let mut a = A::new();
+    for f in [mhz(432) + 50_000, mhz(437) + 82_500] {
+        assert_eq!(a.app.set_aprs_freq(f), Ok(()));
+        assert_eq!(a.app.aprs_freq(), f);
+    }
+    for f in [mhz(301), mhz(350), mhz(429), mhz(441), mhz(470), mhz(63)] {
+        assert!(a.app.set_aprs_freq(f).is_err(), "{f}");
+    }
+    assert_eq!(a.app.aprs_freq(), mhz(437) + 82_500, "unchanged");
+    a.app.set_aprs_freq(mhz(430)).unwrap();
+    a.app.step_aprs_freq(-1);
+    assert_eq!(a.app.aprs_freq(), mhz(300), "down across the gap");
+    a.app.step_aprs_freq(1);
+    assert_eq!(a.app.aprs_freq(), mhz(430), "and up");
+    a.app.set_aprs_freq(mhz(440)).unwrap();
+    a.app.step_aprs_freq(1);
+    assert_eq!(a.app.aprs_freq(), mhz(440), "stops at 440");
+    // APRS-21: on 70 cm C shares chip 1, so A on UHF takes turns with it and B on 2 m doesn't
+    a.app.set_aprs_freq(mhz(437) + 82_500).unwrap();
+    for s in &mut a.app.slots[..2] {
+        s.vfo_mode = true;
+    }
+    (a.app.slots[0].vfo, a.app.slots[1].vfo) = (14_652_000, 44_600_000);
+    a.app.set_watch(0);
+    a.mode(true);
+    assert_eq!(a.app.aprs_shared(), None, "A on 2 m (chip 0)");
+    a.app.set_watch(1);
+    assert_eq!(a.app.aprs_shared(), Some(1), "B on 70 cm, watched");
 }
 
 /// The simulator's APRS task: retries on APRS-13's schedule, an ack from a heard station on the second try,

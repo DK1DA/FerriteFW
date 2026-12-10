@@ -46,8 +46,9 @@ impl Log {
 
 /// The filter: which events show. DEC-4.5: never a long page's later part (its first record shows the page; one
 /// whose first record the log has dropped shows nowhere).
+/// INBOX-6.2: by the record's head alone (14 bytes, not the whole record).
 fn keep<'a>(store: &'a impl ChannelStore, src: Option<Src>) -> impl Fn(u16) -> bool + 'a {
-    move |i| store.data().event(i).is_some_and(|e| !e.is_part() && src.is_none_or(|s| e.src == s))
+    move |i| store.data().event_head(i).is_some_and(|h| !h.part && src.is_none_or(|s| h.src == s))
 }
 
 impl View for Log {
@@ -126,7 +127,10 @@ impl View for Log {
                 return s.render(app, lcd, cx);
             }
         }
-        app.page(lcd, self.detail);
+        // DISP-31: an event's detail and "No such event" draw different regions, so each is its own page (ferrite#516:
+        // the log cleared from Console under an open event left its rows behind the empty note)
+        let gone = self.detail && data.event(self.cur.sel).is_none();
+        app.page(lcd, (self.detail, gone));
         if !app.gate((self, data.version(), cx.dev.clock_min)) {
             return;
         }
@@ -142,9 +146,13 @@ impl View for Log {
         }
         let n = data.events();
         let k = keep(cx.store, self.src());
-        // INBOX-9: unread per source, in the header
-        let unread = (0..n).filter(|&i| k(i) && data.event(i).is_some_and(|e| e.unread)).count();
-        let shown = (0..n).filter(|&i| k(i)).count();
+        // INBOX-9: unread per source, in the header; INBOX-6.2: one pass over the records' heads
+        let src = self.src();
+        let (mut shown, mut unread) = (0usize, 0usize);
+        for h in (0..n).filter_map(|i| data.event_head(i)).filter(|h| !h.part && src.is_none_or(|s| h.src == s)) {
+            shown += 1;
+            unread += h.unread as usize;
+        }
         let mut l = Buf::<32>::new();
         let _ = uwrite!(l, "{} {}", shown, if shown == 1 { "event" } else { "events" });
         if unread > 0 {
@@ -420,6 +428,10 @@ fn detail(app: &mut App, lcd: &mut impl Panel, e: &Event, i: u16, cx: &Cx<impl C
         let c = if i == 0 && is_distress(e) { RED } else { TEXT };
         y = app.kv(lcd, i, y, 0, &w::KV_DETAIL, label.as_bytes(), v.as_bytes(), c, false);
     }
+    // DISP-31: the rows this event hasn't are gone under the note's band; forgotten, so an event with more rows draws
+    // them again (a POCSAG page's Heard row, the same as before an APRS message with one row fewer, stayed unsent
+    // and showed the message's text)
+    app.forget(R_ROW + n, rows.len() - n);
     // The message itself, wrapped, under the rows.
     let y = y + 6;
     if e.src == Src::Pocsag && e.part & crate::data::PART_LONG != 0 {

@@ -39,6 +39,8 @@ const CRC_AT: usize = 126;
 /// INBOX-6.1: 0 when the record was stamped with the clock UTC (GPS, or set by hand); erased (0xFF, and every
 /// record from before this byte) when not. Outside the CRC, in events and messages alike.
 pub const CLOCK: usize = 125;
+/// How much of a record [`Ring::head`] reads: up to an event's flags byte ([`EV_FLAGS`]).
+pub const HEAD: usize = 14;
 
 /// What a record's age is reckoned from (INBOX-6.1).
 #[derive(Clone, Copy)]
@@ -172,6 +174,16 @@ impl Ring {
         self.valid(&b, seq).then_some(b)
     }
 
+    /// INBOX-6.2: record `i`'s first [`HEAD`] bytes (seq, time, magic, the read byte, the first body bytes), checked by
+    /// its seq and magic only: a list that looks for one source reads 14 bytes a record, not 128 and a CRC. The
+    /// records it picks are read whole ([`Ring::read`]) after.
+    pub fn head<N: Nor>(&self, f: &Flash<N>, i: u16) -> Option<[u8; HEAD]> {
+        let seq = self.seq(i)?;
+        let mut b = [0u8; HEAD];
+        f.read(self.addr(seq), &mut b).ok()?;
+        (u32_at(&b, 0) == seq && b[8..10] == MAGIC).then_some(b)
+    }
+
     /// The age of record `b` (INBOX-6.1).
     pub fn ago(&self, b: &[u8; REC as usize], c: Clock) -> u32 {
         c.ago(u32_at(b, 4), b[CLOCK] == 0, u32_at(b, 0) >= self.boot.get())
@@ -283,7 +295,7 @@ fn flags(e: &Event) -> u8 {
 }
 
 /// [`Event::part`] from the flags byte ([`EV_FLAGS`]).
-fn part(f: u8) -> u8 {
+pub(crate) fn part(f: u8) -> u8 {
     (f >> 1) & 3 | if f & 8 != 0 { PART_LONG } else { 0 }
 }
 

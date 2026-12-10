@@ -134,7 +134,7 @@ const G7: [Entry; 9] = [
     Entry(concat!("Theme|Dark|", txtc!("Dark, daylight, night red, cyberpunk or colour."))),
     Entry(concat!("Layout|Watch|", txtc!("What home shows."))),
     Entry(concat!("Display|Bars|", txtc!("S-meter, power-on message, boot screen, airband 8.33 kHz names."))),
-    Entry(concat!("Backlight|15 s|", txtc!("Timeout, brightness, wake."))),
+    Entry(concat!("Backlight|15 s|", txtc!("Timeout, brightness, wake, dim."))),
     Entry(concat!("Sounds|Beep on|", txtc!("Key beep, volume, alert tones."))),
     Entry(concat!("LEDs|RX, TX, heartbeat|", txtc!("And a flash while the screen is dark."))),
     Entry(concat!("Power saving|Level 1|", txtc!("Battery Save, Low Power Mode."))),
@@ -149,10 +149,10 @@ const G8: [Entry; 8] = [
     Entry(concat!("DTMF|100 ms|", txtc!("Dialer, memories, timing."))),
     Entry(concat!("Callsign and ID|Empty|", txtc!("Your callsign, and CW ID."))),
     Entry(concat!("Busy lockout default|Off|", txtc!("For new channels and the VFO."))),
-    Entry(concat!("Advanced||", txtc!("Subtone level, tail, Extend TX, Dry TX."))),
+    Entry(concat!("Advanced||", txtc!("Subtone level, tail, Extend TX, Dry TX, audio filters."))),
 ];
 const G9: [Entry; 9] = [
-    Entry(concat!("Keys and lock|Manual lock|", txtc!("Auto lock, key test, shortcuts."))),
+    Entry(concat!("Keys and lock|Manual lock|", txtc!("Auto lock, key test, shortcuts, PTT B."))),
     Entry(concat!("Connections|BT off|", txtc!("Bluetooth, link status, cable port."))),
     Entry(concat!("PIN and lock|Off|", txtc!("PIN lock, channel-only mode, PIN."))),
     Entry(concat!("Region|Not set|", txtc!("Your amateur bands and defaults."))),
@@ -216,6 +216,7 @@ pub(crate) const SUBS: [((u8, u8), &[Entry]); 23] = [
         Entry(concat!("Power|Low|", txtc!("Beacon and message power."))),
         Entry(concat!("Telemetry|Off|", txtc!("Battery, temperature, power in the comment."))),
         Entry(concat!("Text rate|All|", txtc!("How often timed beacons carry your beacon text."))),
+        Entry(concat!("Smart beacon|Walking|", txtc!("Walking, cycling, driving, or your own speeds, rates and turns. OK opens it."))),
     ]),
     ((5, 7), &[
         Entry(concat!("Digipeat|Off|", txtc!("Relay others' packets."))),
@@ -251,6 +252,8 @@ pub(crate) const SUBS: [((u8, u8), &[Entry]); 23] = [
         Entry(concat!("On transmit|On|", txtc!("Light up while transmitting."))),
         Entry(concat!("Wake on|Keys and RX|", txtc!("What wakes the screen."))),
         Entry(concat!("Key light|With screen|", txtc!("Off, with the screen, on key press, always."))),
+        Entry(concat!("Dim|Off|", txtc!("At the timeout the screen dims instead of going dark."))),
+        Entry(concat!("Dark after|Never|", txtc!("With Dim on: how long dimmed before the screen goes dark."))),
     ]),
     ((7, 5), &[
         Entry(concat!("Key beep|On|", txtc!("Beep on key presses."))),
@@ -259,6 +262,7 @@ pub(crate) const SUBS: [((u8, u8), &[Entry]); 23] = [
         Entry(concat!("Arrival tone|On|", txtc!("A tone on reaching a waypoint."))),
         Entry(concat!("Message sound|Packet|", txtc!("Sound for a message to you."))),
         Entry(concat!("Message volume|Max|", txtc!("How loud the message sound is."))),
+        Entry(concat!("Talk permit|Off|", txtc!("Tones on your speaker as you key up; never sent."))),
     ]),
     ((7, 7), &[
         Entry(concat!("Battery Save|Level 1|", txtc!("Receiver sleep: longer life, slower."))),
@@ -287,11 +291,16 @@ pub(crate) const SUBS: [((u8, u8), &[Entry]); 23] = [
         Entry(concat!("Phase|55 Hz|", txtc!("55 Hz or a phase shift."))),
         Entry(concat!("Extend TX|Off|", txtc!("Transmit beyond the amateur bands."))),
         Entry(concat!("Dry TX|Off|", txtc!("Key with no RF out: bench tests."))),
+        Entry(concat!("TX high-pass|On|", txtc!("300 Hz cut on transmit. Off: more bass (not with a tone)."))),
+        Entry(concat!("Pre-emphasis|On|", txtc!("Treble lift on transmit, as FM expects. Off: flatter."))),
+        Entry(concat!("RX high-pass|On|", txtc!("300 Hz cut on receive. Off: more bass (not with a tone)."))),
+        Entry(concat!("De-emphasis|On|", txtc!("Treble cut on receive, as FM expects. Off: brighter."))),
     ]),
     ((9, 1), &[
         Entry(concat!("Auto lock|Off|", txtc!("Lock the keys after a time."))),
         Entry(concat!("Key test||", txtc!("Each key's code, name and press."))),
         Entry(concat!("Shortcuts||", txtc!("What holding each digit on home does."))),
+        Entry(concat!("PTT B|Slot B|", txtc!("Slot B transmits on slot B; Off does nothing."))),
     ]),
     ((9, 2), &[
         Entry(concat!("Bluetooth|Off|", txtc!("The Bluetooth link to Ferrite Console."))),
@@ -394,6 +403,10 @@ pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
         [5, 6, 1] if app.set.kiss_on() => app.kiss_holds_aprs(), // KISS-10 (0 5 3 stays open: it turns KISS off)
         [8, 8, 5] if !app.radio.tx_built => Some("not in this build"), // TX-48
         [8, 8, 5] if app.remote_in => Some("on the radio only"), // TX-48: never the link's (LINK-19)
+        // SND-15.1: nothing transmits here (shorter than 0 8 8 5's words: the reason is the row's value, MENU-14,
+        // and these names are longer)
+        [8, 8, 6 | 7] if !app.radio.tx_built => Some("receive only"),
+        [7, 4, 7] if !app.set.dim => Some("Dim is off"), // DISP-15.9
         _ => None,
     }
 }
@@ -424,6 +437,10 @@ enum Tell {
     AprsMute,
     /// BCR-32, HF-35: the SI4732's receive settings.
     SiOpts,
+    /// TONE-21: the talk permit's sequence (all 0 ms while it is off).
+    Permit,
+    /// SND-15: the BK4829's voice filters.
+    AudioFilters,
 }
 
 /// How a setting in [`SETTINGS`] shows, steps and resets.
@@ -497,7 +514,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 102 + cfg!(feature = "bench") as usize] = [
+static SETTINGS: [Setting; 111 + cfg!(feature = "bench") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -537,6 +554,7 @@ static SETTINGS: [Setting; 102 + cfg!(feature = "bench") as usize] = [
     field!([5, 6, 3], special),
     field!([5, 6, 4], special), // APRS-54: telemetry
     field!([5, 6, 5], special), // APRS-50.1: the beacon text's rate
+    field!([5, 6, 6], special), // APRS-24.2: smart beaconing's preset; its values on its page
     field!([5, 7, 1], special),
     field!([5, 7, 2], special),
     field!([5, 7, 3], special),
@@ -576,12 +594,15 @@ static SETTINGS: [Setting; 102 + cfg!(feature = "bench") as usize] = [
     field!([7, 4, 3], tx_light: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([7, 4, 4], wake_on: u8, Kind::Pick(&WAKE_ON), Nothing),
     field!([7, 4, 5], keypad_light: u8, Kind::Pick(&KEYPAD_LIGHTS), Nothing),
+    field!([7, 4, 6], dim: bool, Kind::Flip(&ON_OFF), Nothing), // DISP-15.8
+    field!([7, 4, 7], dim_off: u8, Kind::Round(DIM_OFF_TIMES.len() as u8, dim_off_text), Nothing), // DISP-15.9
     field!([7, 5, 1], key_beep: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([7, 5, 2], beep_vol: u8, Kind::Level(1, 4, 1, beep_vol_text), BeepVol),
     field!([7, 5, 3], alert_tones: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([7, 5, 4], arrival_tone: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([7, 5, 5], special), // APRS-6.1
     field!([7, 5, 6], msg_vol: u8, Kind::Pick(&ferrite_core::tonegen::CHIME_VOLUMES), MsgVol),
+    field!([7, 5, 7], permit_on: bool, Kind::Flip(&ON_OFF), Permit), // TONE-21: OK opens its editor
     field!([7, 6, 0], leds: u8, Kind::Pick(&LED_MODES), Nothing),
     field!([7, 7, 1], special),
     field!([7, 7, 2], special), // PWR-24: it acts (in or out) as it changes
@@ -604,7 +625,12 @@ static SETTINGS: [Setting; 102 + cfg!(feature = "bench") as usize] = [
     field!([8, 8, 1], special),
     field!([8, 8, 2], tail_mode: u8, Kind::Pick(&TAIL_MODES), SlotTones),
     field!([8, 8, 3], tail_phase: u8, Kind::Pick(&TAIL_PHASES), TxTones),
+    field!([8, 8, 6], tx_hpf: bool, Kind::Flip(&ON_OFF), AudioFilters), // SND-15
+    field!([8, 8, 7], preemph: bool, Kind::Flip(&ON_OFF), AudioFilters),
+    field!([8, 8, 8], rx_hpf: bool, Kind::Flip(&ON_OFF), AudioFilters),
+    field!([8, 8, 9], deemph: bool, Kind::Flip(&ON_OFF), AudioFilters),
     field!([9, 1, 1], auto_lock: u8, Kind::Round(AUTO_LOCK_TIMES.len() as u8, auto_lock_text), Nothing), // KEY-20
+    field!([9, 1, 4], ptt_b: u8, Kind::Pick(&PTT_B_MODES), Nothing), // KEY-7.1
     field!([9, 2, 1], bt: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([9, 2, 3], cable_port: u8, Kind::Pick(&CABLE_PORTS), Nothing),
     field!([9, 5, 0], sq_soft: bool, Kind::Flip(&["Chip", "Software"]), Nothing), // SQL-18.3, SQL-18.7: Chip first, the default
@@ -654,6 +680,8 @@ fn tell(app: &mut App, t: Tell) {
         // APRS-6.2: the sound at its new volume, to hear it
         Tell::AprsMute => app.aprs_mute_sync(),
         Tell::SiOpts => app.send_si_opts(),
+        Tell::Permit => app.send_permit(),
+        Tell::AudioFilters => app.out.push(RadioCmd::AudioFilters(app.set.audio_filters())),
         Tell::MsgVol => app.out.push(RadioCmd::Chime { sound: app.aprs_cfg().sound.max(1), level: app.set.msg_level() }),
     }
 }
@@ -700,6 +728,10 @@ fn pct_text(v: u8, b: &mut Buf<24>) {
 
 fn backlight_text(v: u8, b: &mut Buf<24>) {
     secs(b, BACKLIGHT_TIMES[v as usize % BACKLIGHT_TIMES.len()] as u32, "Never");
+}
+
+fn dim_off_text(v: u8, b: &mut Buf<24>) {
+    secs(b, DIM_OFF_TIMES[v as usize % DIM_OFF_TIMES.len()] as u32 * 60, "Never");
 }
 
 fn auto_off_text(v: u8, b: &mut Buf<24>) {
@@ -875,6 +907,11 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             pick(b, &crate::aprs::TEXT_EVERY, app.aprs_cfg().text_every);
             app.aprs_cfg().text_every != 0
         }
+        // APRS-24.2: the preset; its values are on its page
+        [5, 6, 6] => {
+            pick(b, &crate::aprs::SB_NAMES, app.aprs_cfg().sb_preset);
+            app.aprs_cfg().sb_preset != 0
+        }
         // The group rows show their setting too (APRS-26).
         [5, 9, 1] => {
             b.set(app.aprs_cfg().path_name());
@@ -959,6 +996,11 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
         [7, 3] => return wired(app, dev, &[7, 3, 1], b),
         [7, 5] => return wired(app, dev, &[7, 5, 1], b),
         [8, 5] => return wired(app, dev, &[8, 5, 3], b), // Dialer and Memories have no value: the speed
+        // TONE-21: the talk permit's row opens its editor and shows On or Off (switched there with #)
+        [7, 5, 7] => {
+            b.set(ON_OFF[app.set.permit_on as usize].as_bytes());
+            app.set.permit_on
+        }
         [7, 4, 2] => {
             let _ = uwrite!(b, "{}", s.brightness());
             let mut d = Settings::DEFAULT;
@@ -1117,6 +1159,7 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
         [5, 6, 2] => app.edit_aprs(d, |c, _| c.after_voice = !c.after_voice),
         [5, 6, 4] => app.edit_aprs(d, |c, _| c.telemetry = !c.telemetry),
         [5, 6, 5] => app.edit_aprs(d, |c, d| c.text_every = cycle(c.text_every, d, 4)),
+        [5, 6, 6] => app.edit_aprs(d, |c, d| c.sb_preset = cycle(c.sb_preset, d, crate::aprs::SB_NAMES.len())), // APRS-24.2
         [5, 9, 1] => app.edit_aprs(d, |c, d| c.path = c.path_step(d)),
         [5, 7, 1] => app.edit_aprs(d, |c, _| c.digi ^= crate::aprs::DIGI_ON),
         [5, 7, 2] => app.edit_aprs(d, |c, _| c.digi ^= crate::aprs::DIGI_MYCALL),
@@ -1219,6 +1262,7 @@ pub(crate) fn reset(app: &mut App, p: &[u8]) {
         [5, 6, 2] => app.edit_aprs(0, |c, _| c.after_voice = false),
         [5, 6, 4] => app.edit_aprs(0, |c, _| c.telemetry = false),
         [5, 6, 5] => app.edit_aprs(0, |c, _| c.text_every = 0),
+        [5, 6, 6] => app.edit_aprs(0, |c, _| c.sb_preset = 0), // APRS-24.2: Walking; the Custom values kept
         [5, 9, 1] => app.edit_aprs(0, |c, _| c.path = crate::aprs::PATH_DEFAULT),
         [5, 7, 1] => app.edit_aprs(0, |c, _| c.digi &= !crate::aprs::DIGI_ON),
         [5, 7, 2] => app.edit_aprs(0, |c, _| c.digi &= !crate::aprs::DIGI_MYCALL),

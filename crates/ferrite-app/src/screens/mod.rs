@@ -78,6 +78,7 @@ pub mod nav;
 pub mod opts;
 pub mod posentry;
 pub mod parts;
+pub mod permit;
 pub mod pin;
 pub mod probe;
 pub mod qgrid;
@@ -87,6 +88,7 @@ pub mod recall;
 pub mod save;
 pub mod samecodes;
 pub mod autoreply;
+pub mod smartbeacon;
 pub mod sat;
 pub mod scan;
 pub mod scanlists;
@@ -179,7 +181,11 @@ pub enum Screen {
     PosEntry(posentry::PosEntry),
     SameCodes(samecodes::SameCodes),
     AutoReply(autoreply::AutoReply),
+    /// APRS-24.2: SmartBeaconing (MENU 0 5 6 6).
+    SmartBeacon(smartbeacon::SmartBeacon),
     Dtmf(dtmf::DtmfPad),
+    /// TONE-21: talk permit (MENU 0 7 5 7).
+    Permit(permit::Permit),
     /// Satellite mode (chapter 28a): the pass list, pass page and pointing page.
     Sat(sat::SatScr),
     /// SSTV pictures (chapter 27a).
@@ -245,7 +251,9 @@ macro_rules! each {
             Screen::PosEntry($s) => $e,
             Screen::SameCodes($s) => $e,
             Screen::AutoReply($s) => $e,
+            Screen::SmartBeacon($s) => $e,
             Screen::Dtmf($s) => $e,
+            Screen::Permit($s) => $e,
             Screen::Sat($s) => $e,
             Screen::Sstv($s) => $e,
             Screen::Acars($s) => $e,

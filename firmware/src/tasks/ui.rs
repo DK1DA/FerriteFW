@@ -580,7 +580,9 @@ pub async fn task() {
             let n = crate::restart::IN_A_ROW.load(Relaxed);
             crate::bringup::linef(|l| {
                 let _ = if r == crate::restart::HANG {
-                    ufmt::uwrite!(l, "restart: after a hang, {} in a row", n)
+                    // SAFE-8.4: where it was
+                    let [t, s, i, rs] = ferrite_core::hangmark::names(crate::restart::hung_at().unwrap_or(0));
+                    ufmt::uwrite!(l, "restart: after a hang, {} in a row, at {}.{}, irq {}, radio {}", n, t, s, i, rs)
                 } else {
                     ufmt::uwrite!(l, "restart: after a fault (pc 0x{:x}), {} in a row", r, n)
                 };
@@ -679,9 +681,10 @@ pub async fn task() {
         #[cfg(feature = "bench")]
         let mut sec_c = pass_c0;
         #[cfg(feature = "bench")]
-        macro_rules! sec { ($i:expr) => {{ let c = crate::hal::time::cycles(); PASS[$i].fetch_add(c.wrapping_sub(sec_c), Relaxed); sec_c = c; }} }
+        macro_rules! sec { ($i:expr) => {{ let c = crate::hal::time::cycles(); PASS[$i].fetch_add(c.wrapping_sub(sec_c), Relaxed); sec_c = c; ui_mark($i + 2); }} }
         #[cfg(not(feature = "bench"))]
-        macro_rules! sec { ($i:expr) => {} }
+        macro_rules! sec { ($i:expr) => { ui_mark($i + 2) } }
+        ui_mark(ferrite_core::hangmark::ui::PORTS); // SAFE-8.4: the pass's sections from here, each `sec!` the next
         // CAL-20: the owner accepted the calibration as it is now: checked again, the Radio task given it, About told.
         match store.take_cal_accepted() {
             Some(true) => {
@@ -854,6 +857,7 @@ pub async fn task() {
                 listening = listen;
             }
             dev.restart = [crate::restart::RESTARTED.load(Relaxed), crate::restart::IN_A_ROW.load(Relaxed)]; // SAFE-8.2
+            dev.hung_at = crate::restart::hung_at(); // SAFE-8.4
             // Decision 290: the DSP task frames and sends the audio itself; here only its counters, for the readback.
             {
                 use crate::tasks::dsp::{AUDIO_CLIPS, AUDIO_DROPS, AUDIO_GAIN, AUDIO_MADE, AUDIO_PEAK, AUDIO_WAITS};
@@ -1226,6 +1230,7 @@ pub async fn task() {
             switches: crate::hal::clock::SWITCHES.load(Relaxed),
             held_us: crate::hal::clock::MAX_SWITCH_US.load(Relaxed),
             why,
+            stuck: crate::hal::clock::STUCK.load(Relaxed) as u8,
         };
         let since = now_ms().wrapping_sub(last_draw);
         // TERM-40 (bench): a lower redraw cap.
@@ -1341,6 +1346,7 @@ pub async fn task() {
         let _ = sec_c;
         #[cfg(feature = "bench")]
         UI_CYCLES.fetch_add(crate::hal::time::cycles().wrapping_sub(pass_c0), Relaxed);
+        ui_mark(ferrite_core::hangmark::ui::WAIT);
         embassy_futures::yield_now().await;
         // SBAR-23: the alerts' arm waits for one to be there, and the alert (~3 KB) is taken in its handler: carried
         // in this select's result it sized a temporary in the UI task's frame for every pass.
@@ -1359,6 +1365,7 @@ pub async fn task() {
                 w => break w,
             }
         };
+        ui_mark(ferrite_core::hangmark::ui::INPUT);
         #[cfg(feature = "bench")]
         WAKES[match woke { Either4::First(_) => 0, Either4::Second(_) => 1, Either4::Third(_) => 2, Either4::Fourth(_) => 3 }].fetch_add(1, Relaxed);
         match woke {
@@ -1405,12 +1412,14 @@ pub async fn task() {
         }
         #[cfg(feature = "bench")]
         let tc = crate::hal::time::cycles();
+        ui_mark(ferrite_core::hangmark::ui::TICK);
         app.tick(now_ms(), &live, store);
         #[cfg(feature = "bench")]
         PASS[7].fetch_add(crate::hal::time::cycles().wrapping_sub(tc), Relaxed);
         // SAT-6: satellite passes predicted in time slices of SAT_SLICE_US between keys and redraws (CPU-bound, not
         // one small slice a tick); the cable log's speed line when it ends.
         if app.sat_busy() {
+            ui_mark(ferrite_core::hangmark::ui::SAT);
             let (c0, mhz) = (crate::hal::time::cycles(), crate::hal::clock::mhz());
             let at = predict_at.get_or_insert((now_ms(), 0));
             let busy = app.sat_work(&mut || crate::hal::time::cycles().wrapping_sub(c0) < SAT_SLICE_US * mhz);
@@ -1605,4 +1614,10 @@ fn linkz_bench() -> [u32; 11] {
         (v[5], v[6], v[7]) = (v[5] + n as u32, v[6] + c1.wrapping_sub(c0), v[7] + c2.wrapping_sub(c1));
     }
     v
+}
+
+/// SAFE-8.4: the UI task at `step` (`ferrite_core::hangmark::ui`).
+#[inline(always)]
+fn ui_mark(step: u8) {
+    crate::restart::mark_task(ferrite_core::hangmark::task::UI, step);
 }

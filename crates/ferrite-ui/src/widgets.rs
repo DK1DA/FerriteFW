@@ -44,6 +44,21 @@ pub fn fit<'a>(s: &'a [u8], f: &Font4, w: i32) -> &'a [u8] {
     &s[..end]
 }
 
+/// A line too long for `w` split in two for two lines (an e-mail, SETUP-11): before its '@' when both parts fit,
+/// else where the first line is full; the second is cut to `w` too. Short enough: the line and nothing.
+pub fn two_lines<'a>(s: &'a [u8], f: &Font4, w: i32) -> (&'a [u8], &'a [u8]) {
+    let first = fit(s, f, w);
+    if first.len() == s.len() {
+        return (s, b"");
+    }
+    let at = s.iter().rposition(|&c| c == b'@').filter(|&i| i > 0 && i <= first.len());
+    let cut = match at {
+        Some(i) if text4_width(&s[i..], f) <= w => i,
+        _ => first.len(),
+    };
+    (&s[..cut], fit(&s[cut..], f, w))
+}
+
 /// [`fit`] inside a widget: the text the caller gave is cut, which [`crate::clipcheck`] notes (a deliberate cut is
 /// fitted by the caller first).
 fn cut<'a>(s: &'a [u8], f: &Font4, w: i32) -> &'a [u8] {
@@ -286,6 +301,9 @@ pub fn freq3(f: Freq10) -> Buf<12> {
 /// The S-meter: 20 segments 8 px wide on a 10 px pitch, 8 px tall. Only segments between the old and new
 /// level are drawn (None: all of them).
 pub const METER_SEGS: u8 = 20;
+/// The meter's width: the last segment ends 8 px after its 10 px step (ferrite#430: clearing 200 px cut into the
+/// label beside it).
+pub const METER_W: i32 = (METER_SEGS as i32 - 1) * 10 + 8;
 pub fn meter(lcd: &mut impl Panel, x: i32, y: i32, old: Option<u8>, lit: u8, on: u16, bg: u16) {
     let (a, b) = match old {
         Some(o) => (o.min(lit), o.max(lit)),
@@ -293,7 +311,7 @@ pub fn meter(lcd: &mut impl Panel, x: i32, y: i32, old: Option<u8>, lit: u8, on:
     };
     if old.is_none() {
         // the whole meter in one band: the gaps' background and every segment (DISP-25)
-        crate::canvas::banded(lcd, x, y, METER_SEGS as i32 * 10, 8, bg, |band| meter_segs(band, x, y, 0, METER_SEGS, lit, on));
+        crate::canvas::banded(lcd, x, y, METER_W, 8, bg, |band| meter_segs(band, x, y, 0, METER_SEGS, lit, on));
     } else {
         meter_segs(lcd, x, y, a, b, lit, on);
     }
@@ -307,7 +325,7 @@ pub fn meter(lcd: &mut impl Panel, x: i32, y: i32, old: Option<u8>, lit: u8, on:
 pub fn meter_peak(lcd: &mut impl Panel, x: i32, y: i32, old: Option<(u8, u8)>, now: (u8, u8), on: u16, bg: u16) {
     let on = if crate::theme::outlined(on) { SUB } else { on };
     match old {
-        None => crate::canvas::banded(lcd, x, y, METER_SEGS as i32 * 10, 8, bg, |band| {
+        None => crate::canvas::banded(lcd, x, y, METER_W, 8, bg, |band| {
             for i in 0..METER_SEGS {
                 peak_seg(band, x + i as i32 * 10, y, seg_look(i, now), on);
             }
@@ -725,12 +743,16 @@ pub const KV_DETAIL: KvStyle = KvStyle { vx: 68, right: false, base: 13, line: t
 /// A pair on a card ("Last alert   14:28"): no line, 17 px.
 pub const KV_PAIR: KvStyle = KvStyle { vx: 90, right: false, base: 13, line: false, wrap: false };
 
-/// The space between a label and a value against the right edge ([`KvStyle::right`]).
-const KV_GAP: i32 = 8;
+/// Clear pixels kept after a label before a value drawn against the right edge.
+const LABEL_GAP: i32 = 8;
 
-/// The room a value against the right edge has beside `label` (one wider is cut, #309).
-pub fn kv_right_room(label: &[u8]) -> i32 {
-    232 - 8 - KV_GAP - text4_width(label, &UI_12)
+/// Where a row's value may start: at the style's column, or for a value against the right edge just past its
+/// label and the gap, however long the label is, so the two never share a pixel.
+fn value_from(st: &KvStyle, label: &[u8]) -> i32 {
+    match st.right {
+        true => 8 + text4_width(label, &UI_12) + LABEL_GAP,
+        false => st.vx as i32,
+    }
 }
 
 /// A row's height: `h`, or for a wrapping style 19 px, 36 for a value on two lines.
@@ -744,10 +766,9 @@ pub fn kv_h(st: &KvStyle, value: &[u8], h: i32) -> i32 {
     }
 }
 
-/// How wide a [`kv`] row's value may be beside `label`: against the right edge, the room its label leaves
-/// ([`kv_right_room`], #309); else from the style's column to x = 232.
+/// The widest value a [`kv`] row shows whole beside `label` (up to x = 232); a wider one is cut.
 pub fn kv_value_w(st: &KvStyle, label: &[u8]) -> i32 {
-    if st.right { kv_right_room(label) } else { 232 - st.vx as i32 }
+    232 - value_from(st, label)
 }
 
 /// A label + value row from y, `h` tall ([`kv_h`]): the label in SUB at x = 8, the value in `vc`; all white on
@@ -766,10 +787,11 @@ pub fn kv(lcd: &mut impl Panel, y: i32, h: i32, st: &KvStyle, label: &[u8], valu
 fn kv_now(lcd: &mut impl Panel, y: i32, h: i32, st: &KvStyle, label: &[u8], value: &[u8], vc: u16, selected: bool) {
     let bg = if selected { BLUE } else { BG };
     let (lc, vc) = if selected { (BLUE_FG, BLUE_FG) } else { (SUB, vc) };
-    // The label and the value never overlap (#309): a label is cut at vx (a value at vx) or short of the right edge,
-    // and a value against the right edge starts KV_GAP after its label however long that is (cut if it doesn't fit).
-    let label = cut(label, &UI_12, if st.right { 224 } else { st.vx as i32 - 8 });
-    let vx = if st.right { 8 + KV_GAP + text4_width(label, &UI_12) } else { st.vx as i32 };
+    // Label first, then the value in what it leaves: a label stops at the value's column (or the row's right
+    // margin), and a right-aligned value is fitted after the label, never under it.
+    let label_max = if st.right { 224 } else { st.vx as i32 - 8 };
+    let label = cut(label, &UI_12, label_max);
+    let vx = value_from(st, label);
     let vw = 232 - vx;
     let y1 = y + h - st.line as i32;
     let base = y + if st.base == 0 { h / 2 + 5 } else { st.base as i32 };
@@ -1200,27 +1222,28 @@ mod tests {
         assert_eq!(&v[cut..], "123\u{b0}49.249'W".as_bytes());
     }
 
-    /// UI rule 8, #309: a right-aligned value starts after its label however long the label is, so the two never
-    /// overlap; a value that doesn't fit is cut (About's old "Unofficial build" label over a long version once came
-    /// within a few pixels, and a longer one ran over the label).
+    /// A right-aligned value never covers its label: with a label too long for the style's column, the value
+    /// starts past the label's last inked pixel, and a value too long for what is left is cut rather than drawn
+    /// over it. About's version row (SELF-5.1, decision 518) has room for a dirty 0.9.10 build's whole version.
     #[test]
-    fn kv_value_never_overlaps_a_long_label() {
-        let ink = |label: &[u8], value: &[u8]| {
+    fn kv_right_value_clear_of_a_long_label() {
+        let row = |label: &[u8], value: &[u8]| {
             let mut fb = FrameBuffer::new();
-            kv(&mut fb, 20, 18, &KV_STATUS, label, value, GREEN, false, Cue::default());
-            (0..240).map(|x| (21..37).map(|y| fb.at(x, y)).collect::<std::vec::Vec<_>>()).collect::<std::vec::Vec<_>>()
+            kv(&mut fb, 40, 18, &KV_STATUS, label, value, GREEN, false, Cue::default());
+            fb
         };
+        let inked = |fb: &FrameBuffer, x: i32, c: u16| (41..57).any(|y| fb.at(x, y) == c);
         let label: &[u8] = b"Unofficial build";
-        assert!(text4_width(label, &UI_12) > KV_STATUS.vx as i32 - 16, "wider than the old room's start");
+        assert!(8 + text4_width(label, &UI_12) > KV_STATUS.vx as i32, "the label runs past the value column");
         for value in [&b"v0.9.8 abc1234+"[..], b"v0.9.10-rc1 abcdef12+ dirty"] {
-            let (both, alone) = (ink(label, value), ink(label, b""));
-            let label_end = (0..240).rev().find(|&x| alone[x].iter().any(|&c| c != BG)).unwrap();
-            let value_start = (0..240).find(|&x| both[x] != alone[x]).unwrap();
-            assert!(value_start > label_end, "value from x = {value_start} over the label to x = {label_end}");
+            let fb = row(label, value);
+            let last_label = (0..240).rev().find(|&x| inked(&fb, x, SUB)).expect("the label");
+            let first_value = (0..240).find(|&x| inked(&fb, x, GREEN)).expect("the value");
+            assert!(first_value > last_label, "{:?}: value at {first_value}, label to {last_label}", core::str::from_utf8(value));
+            assert!((first_value..240).all(|x| !inked(&fb, x, SUB)), "no label pixel among the value's");
         }
-        // About's version row (SELF-5.1): "Unofficial" leaves room for a dirty build's whole version, two-digit parts
-        let room = kv_right_room(b"Unofficial");
-        assert!(text4_width(b"v0.9.10 1234567+", &UI_12) <= room);
+        assert!(text4_width(b"v0.9.10 1234567+", &UI_12) <= kv_value_w(&KV_STATUS, b"Unofficial"));
+        assert_eq!(kv_value_w(&KV_DETAIL, b"Any label at all"), 232 - KV_DETAIL.vx as i32, "a fixed column's room");
     }
 
     #[test]

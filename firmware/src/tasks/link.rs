@@ -194,6 +194,7 @@ pub async fn task() {
     // Decision 362: the clock switches when last looked at.
     let mut switches = crate::hal::clock::SWITCHES.load(Relaxed);
     loop {
+        crate::restart::mark_task(ferrite_core::hangmark::task::LINK, ferrite_core::hangmark::WORK); // SAFE-8.4
         // A framing error that came with a speed switch is the switch's byte, not the other end's rate: neither port
         // moves for it (LINK-11.1, LINK-25.2).
         let switched = crate::hal::clock::SWITCHES.load(Relaxed) != switches;
@@ -303,6 +304,7 @@ pub async fn task() {
             }
         }
         let busy = TERM_OUT.count() > 0 && cable.may_send() || bt_on && BT_OUT.count() > 0;
+        crate::restart::mark_task(ferrite_core::hangmark::task::LINK, ferrite_core::hangmark::WAIT);
         Timer::after_millis(if busy { 1 } else { 10 }).await;
     }
 }

@@ -20,7 +20,7 @@ impl Data for Tasks {
         Some(Buf::from(b"VA7FER-9"))
     }
     fn fix(&self) -> Option<Fix> {
-        Some(Fix { pos: Pos { lat: 454_000_000, lon: -757_000_000 }, three_d: true, alt_m: 70, speed_kmh: 0, heading: 0, hdop_x10: 9, used: 8, age_s: 1, utc_s: 0, phone: false })
+        Some(Fix { pos: Pos { lat: 454_000_000, lon: -757_000_000 }, three_d: true, alt_m: 70, speed_kmh: 0, heading: 0, hdop_x10: 9, used: 8, age_s: 1, utc_s: 0, phone: false, phone_send: false })
     }
     fn stations(&self) -> u16 {
         1
@@ -317,7 +317,7 @@ fn aprs_settings_wait_two_seconds_and_quick_messages_are_kept() {
     comment.copy_from_slice(b"Ferrite on the trail, QRV 146.52 simplex");
     let mut custom = [0u8; ferrite_app::aprs::CUSTOM_LEN];
     custom[..7].copy_from_slice(b"WIDE2-2");
-    let cfg = AprsCfg { f5k: 28_878, beacon: 3, power: 1, path: ferrite_app::aprs::PATH_CUSTOM, digi: 0x23, after_voice: true, custom, ssid: 9, fx25: 32, sound: 3, symbol: 4, txdelay: 45, tx_level: 2, comment, ambiguity: 3, mic_e: 5, telemetry: true, text_every: 3, reply: 0x11, reply_to: *b"VE7ABC-9\0", reply_text: { let mut t = [0u8; ferrite_app::aprs::REPLY_TEXT_LEN]; t[..4].copy_from_slice(b"Away"); t }, retries: 2 };
+    let cfg = AprsCfg { f5k: 28_878, beacon: 3, power: 1, path: ferrite_app::aprs::PATH_CUSTOM, digi: 0x23, after_voice: true, custom, ssid: 9, fx25: 32, sound: 3, symbol: 4, txdelay: 45, tx_level: 2, comment, ambiguity: 3, mic_e: 5, telemetry: true, text_every: 3, reply: 0x11, reply_to: *b"VE7ABC-9\0", reply_text: { let mut t = [0u8; ferrite_app::aprs::REPLY_TEXT_LEN]; t[..4].copy_from_slice(b"Away"); t }, retries: 2, sb_preset: 1, sb: ferrite_app::aprs::SB_PRESETS[2] };
     s.autosave(1000, &a);
     assert!(s.request(Op::AprsCfg(cfg)));
     assert!(s.aprs_cfg() == cfg);
@@ -393,7 +393,7 @@ struct Snap {
     msgs: Vec<(Vec<u8>, MsgState)>,
     wps: Vec<Vec<u8>>,
     contacts: Vec<Vec<u8>>,
-    cfg: (u16, u8, u8),
+    cfg: (u32, u8, u8),
     quick: Vec<Option<Vec<u8>>>,
 }
 
@@ -491,7 +491,7 @@ fn power_cuts_leave_before_or_after() {
                 }
             }
             _ => {
-                s.request(Op::AprsCfg(AprsCfg { f5k: n as u16, beacon: 1, power: 2, ..AprsCfg::DEFAULT }));
+                s.request(Op::AprsCfg(AprsCfg { f5k: n, beacon: 1, power: 2, ..AprsCfg::DEFAULT }));
                 s.flush(&app());
                 s.request(Op::Quick((n % 9) as u8, Some(Buf::from(format!("q {n}").as_bytes()))));
             }

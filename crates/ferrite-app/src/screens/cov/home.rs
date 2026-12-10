@@ -296,7 +296,7 @@ fn peak_held(layout: u8) -> (T, i32, i32) {
     t.wait(100);
     t.live.slots[a as usize].rssi = -100;
     t.wait(100);
-    let (x, y) = if layout == 0 { (14, crate::screens::home::card(a, a).0 + 109) } else { (8, 170) };
+    let (x, y) = if layout == 0 { (10, crate::screens::home::card(a, a).0 + 109) } else { (8, 170) };
     (t, x, y)
 }
 

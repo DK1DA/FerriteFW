@@ -4,7 +4,7 @@
 use crate::data::{Event, Src};
 use crate::App;
 use ferrite_core::decoders::Page;
-use ferrite_core::msg::LiveAll;
+use ferrite_core::msg::{LiveAll, RadioCmd};
 use ferrite_ui::text::Buf;
 use ufmt::uwrite;
 
@@ -120,7 +120,7 @@ impl App {
 
     /// DEC-23: the speed 0 4 2 5 sets, in baud.
     pub fn pager_baud(&self) -> u16 {
-        ferrite_core::pagerrx::BAUDS[self.set.pocsag_fast as usize % 2]
+        *ferrite_core::pagerrx::BAUDS.get(self.set.pocsag_fast as usize).unwrap_or(&1200) // a value from newer firmware: 1200
     }
 
     /// Whether the DSP task should run the pager decoder (DEC-18: it gets the slot when APRS doesn't want it).
@@ -166,6 +166,11 @@ impl App {
         self.pages_boot = self.pages_boot.saturating_add(1); // DEC-20.1: the card's count and newest page
         self.last_page = (p.capcode, self.now);
         self.last_page_name = name.unwrap_or_default();
+        // DEC-7.1 (ferrite#433): a page shown plays the message sound, as a message to you does (APRS-6.1); from
+        // DAC1, so the slot's quick mute (HOME-15, the received audio only) doesn't silence it
+        if self.aprs.sound != 0 {
+            self.out.push(RadioCmd::Chime { sound: self.aprs.sound, level: self.set.msg_level() });
+        }
         // DEC-4.5: past the record's 64 characters, the first record of a long page ([`log_parts`] logs the rest)
         let part = if text.len() > PART_TEXT { crate::data::PART_LONG } else { 0 };
         Some(Event { part, src: Src::Pocsag, ago_s: 0, freq, slot, unread: true, id: p.capcode, x: p.baud, y: p.function as u16, pos: None, name: Buf::new(), text: Buf::from(text) })
@@ -220,6 +225,38 @@ mod tests {
         t.app.set_pager(false);
         assert_eq!(t.app.aprs_holder(), Some(crate::aprs::Holder::Mode), "APRS mode back");
         assert!(!t.app.pager_wanted(&live));
+    }
+
+    /// DEC-7.1, ferrite#433: a page shown plays the message sound (0 7 5 5, APRS-6.1) at its volume (0 7 5 6), with
+    /// the pager slot quick-muted too (HOME-15 keeps only the received audio off); a page dropped (DEC-4.2) or
+    /// repeated (DEC-4.3) plays nothing, nor does Off.
+    #[test]
+    fn dec_7_1_a_page_plays_the_message_sound_when_muted() {
+        use ferrite_core::msg::RadioCmd;
+        use ferrite_core::tonegen::CHIME_DEFAULT;
+        let mut t = Harness { app: App::new(crate::tests::set(), crate::tests::alert()) };
+        t.app.set_pager(true);
+        t.app.mute |= 1 << crate::aprs::APRS_SLOT; // \* on home (HOME-15)
+        let live = LiveAll::default();
+        let names = crate::sample::Sample::new();
+        let chimes = |app: &mut App| {
+            let mut n = std::vec::Vec::new();
+            while let Some(c) = app.pop_cmd() {
+                if let RadioCmd::Chime { sound, level } = c {
+                    n.push((sound, level));
+                }
+            }
+            n
+        };
+        chimes(&mut t.app);
+        assert!(t.app.pager_hit(&page(1_234_567, b"CALL THE OFFICE"), &live, &names).is_some());
+        assert_eq!(chimes(&mut t.app), [(CHIME_DEFAULT, t.app.set.msg_level())], "the message sound, muted or not");
+        assert!(t.app.pager_hit(&page(1_234_567, b"CALL THE OFFICE"), &live, &names).is_none(), "a repeat");
+        assert!(t.app.pager_hit(&page(7, b""), &live, &names).is_none(), "tone only");
+        assert!(chimes(&mut t.app).is_empty(), "nothing for a page not shown");
+        t.app.aprs.sound = 0;
+        assert!(t.app.pager_hit(&page(1_234_568, b"ANOTHER"), &live, &names).is_some());
+        assert!(chimes(&mut t.app).is_empty(), "Off");
     }
 
     #[test]
@@ -389,5 +426,19 @@ mod tests {
             true
         });
         assert_eq!((e.part, parts.len(), parts[0].text.as_bytes()), (PART_LONG, 1, &text[64..65]));
+    }
+
+    /// DEC-23, DEC-23.2: 0 4 2 5's three speeds in the order they are stored (1200 first, so older settings keep
+    /// theirs); a value from newer firmware reads 1200.
+    #[test]
+    fn speeds_in_stored_order() {
+        let app = App::new(crate::tests::set(), crate::tests::alert());
+        let mut got = [0u16; 4];
+        for (v, g) in got.iter_mut().enumerate() {
+            app.set.pocsag_fast = v as u8;
+            *g = app.pager_baud();
+        }
+        assert_eq!(got, [1200, 2400, 512, 1200]);
+        assert_eq!(crate::settings::PAGER_SPEEDS, ["1200", "2400", "512"]);
     }
 }

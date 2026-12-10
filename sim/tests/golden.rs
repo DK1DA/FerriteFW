@@ -442,5 +442,13 @@ fn acars_matches_its_goldens() {
     }
     r.wait(1000);
     failures.extend(check("acars-crc-bad", &r.sim.screen_rgb()));
+    // ACARS-7.1: the oldest, a ground station's squitter: its airport, station and other frequency
+    r.press(Key::Exit);
+    for _ in 0..3 {
+        r.press(Key::Up);
+    }
+    r.press(Key::Menu);
+    r.wait(1000);
+    failures.extend(check("acars-squitter", &r.sim.screen_rgb()));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

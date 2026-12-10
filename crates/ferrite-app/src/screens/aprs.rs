@@ -59,6 +59,15 @@ impl Cursor {
     pub(crate) fn follow_to(self, sel: u16) -> Cursor {
         Cursor { sel, top: sel.saturating_sub(self.sel.saturating_sub(self.top)) }
     }
+
+    /// APRS-3.2: the heard list's selection moved to `sel` by stations heard (`n` now, `vis` a page). A page at the
+    /// list's top stays there while the station picked is still on it, so the stations heard show above it (the
+    /// row picked moves down); further down the row is kept where it was ([`Cursor::follow_to`]). Either way the
+    /// page never scrolls past a full one (Discord report, Dec 9, 2026: new stations went above a half-empty page).
+    pub(crate) fn heard_to(self, sel: u16, n: u16, vis: u16) -> Cursor {
+        let top = if self.top == 0 && sel < vis { 0 } else { self.follow_to(sel).top };
+        Cursor { sel, top: top.min(n.saturating_sub(vis)) }
+    }
 }
 
 impl Aprs {
@@ -79,8 +88,9 @@ impl Aprs {
         if key(self.cur.sel) == Some(self.call) {
             return self;
         }
-        match (0..d.stations()).find(|&i| key(i) == Some(self.call)) {
-            Some(i) => Aprs { cur: self.cur.follow_to(i), ..self },
+        let n = d.stations();
+        match (0..n).find(|&i| key(i) == Some(self.call)) {
+            Some(i) => Aprs { cur: self.cur.heard_to(i, n, ROWS2), ..self },
             None => self,
         }
     }
@@ -162,16 +172,26 @@ impl View for Aprs {
 impl Aprs {
     fn draw(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let data = cx.store.data();
-        app.page(lcd, self.station);
-        if !app.gate((self, data.version(), cx.dev.clock_min)) {
+        // Each station its own page: one with fewer rows (no Mic-E status, a shorter message) left the last one's
+        // bottom rows behind (Discord report, Dec 4, 2026). The list keeps one page as it moves.
+        app.page(lcd, (self.station, if self.station { self.call } else { 0 }));
+        // DISP-31: a station's age and its Message line change between clock minutes with the store untouched
+        // (ferrite#508), so the station page is gated on what it draws: the station, with its age as shown
+        let shown = data.station(self.cur.sel).filter(|_| self.station).map(|mut s| {
+            last_message(&mut s, data, cx.dev.clock_min);
+            s
+        });
+        let mut age = Buf::<12>::new();
+        let drawn = shown.map(|s| {
+            age_text(s.ago_s, &mut age);
+            crate::data::Station { ago_s: 0, ..s }
+        });
+        if !app.gate((self, data.version(), cx.dev.clock_min, drawn, age.as_bytes())) {
             return;
         }
         if self.station {
-            match data.station(self.cur.sel) {
-                Some(mut s) => {
-                    last_message(&mut s, data, cx.dev.clock_min);
-                    station(app, lcd, &s, data, cx.live, cx.dev)
-                }
+            match shown {
+                Some(s) => station(app, lcd, &s, data, cx.live, cx.dev),
                 None => app.empty(lcd, b"No such station", b"The heard list changed"),
             }
             return;

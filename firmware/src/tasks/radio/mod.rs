@@ -235,6 +235,9 @@ struct Radio {
     aprs_sq: [ferrite_core::aprssq::AprsSq; 2],
     /// PWR-26.9: the APRS slot's squelch as the DSP task last heard it ([`DspCmd::Squelch`]).
     aprs_open_sent: bool,
+    /// APRS-21.2.1: the slots that deferred to the APRS slot in the last watch turn. A scan on one steps on:
+    /// it has no chip of its own there, so it would wait for an answer forever (ferrite#487).
+    deferred: u8,
     ssb_at: SsbAt,
     /// TERM-29.4 (a bench test): slots received on the other band's chip (`bk swap`); 0 outside the bench builds.
     swap: u8,
@@ -341,10 +344,16 @@ struct Radio {
     /// the `tx` build's).
     scan_tx: bool,
     tone_level: u8,
+    /// SND-15 ([`RadioCmd::AudioFilters`]): the voice filters turned off, as REG_2B bits, on transmit and receive.
+    #[cfg(feature = "tx")]
+    tx_af_off: u16,
+    rx_af_off: u16,
     /// The beep volume's tone gain (SND-3, 0 7 5 2: `tonegen::beep_gain`).
     beep_gain: u8,
     /// The DAC beep's level (1-11, `hal::tone`), from the beep volume (SND-3: Low, Mid, High -> 5, 7, 9).
     beep_level: u8,
+    /// TONE-21: 0 7 5 7's talk permit sequence ([`RadioCmd::PermitStep`]); all 0 ms: none.
+    permit: [ferrite_core::permit::Step; ferrite_core::permit::SLOTS],
     hf: Option<HfOn>,
     /// HF-23.1 (ferrite#130): a key-up ended while HF mode runs: its receive route, tune and speaker go back on the
     /// next tick (the unkey leaves the BK path and the speaker off, and the UI doesn't send HF mode again).
@@ -521,6 +530,8 @@ struct Tx {
     end: [u8; 4],
     /// TONE-8.1 (ferrite#296): the end tone just sent on air, to play on the radio's own speaker after the unkey.
     end_heard: tonegen::EndHeard,
+    /// TONE-21.2: PTT let go during a talk permit unkeyed as a cut already; the UI's release that follows does nothing.
+    permit_cut: bool,
     tail: [bool; 4],
     slot: u8,
     /// 0 8 8 3's phase (0 55 Hz, 1-3 the CTCSS phase shifts), 0 8 6 2's CW ID (0 off, 1 every 10 min, 2 on unkey)
@@ -838,6 +849,7 @@ pub async fn task() {
         soft_sq: [ferrite_core::softsq::SoftSq::DEFAULT; 2],
         aprs_sq: [ferrite_core::aprssq::AprsSq::NEW; 2],
         aprs_open_sent: false,
+        deferred: 0,
         ssb_at: None,
         swap: 0,
         sq_key: [None; 2],
@@ -888,8 +900,12 @@ pub async fn task() {
         hints: [Hint::new(); SLOTS],
         scan_tx: false,
         tone_level: 1,
+        #[cfg(feature = "tx")]
+        tx_af_off: 0,
+        rx_af_off: 0,
         beep_gain: tonegen::beep_gain(3), // Mid
         beep_level: 7,
+        permit: [(0, 0); ferrite_core::permit::SLOTS],
         hf: None,
         hf_resume: false,
         sat: None,
@@ -930,6 +946,7 @@ pub async fn task() {
             adc: false,
             end: [0; 4],
             end_heard: tonegen::EndHeard::new(),
+            permit_cut: false,
             tail: [false; 4],
             slot: 0,
             phase: 0,
@@ -1067,6 +1084,7 @@ pub async fn task() {
         #[cfg(not(feature = "bench"))]
         let debug = core::future::pending::<core::convert::Infallible>();
         let mut did_tick = false;
+        crate::restart::mark_radio(ferrite_core::hangmark::radio::WAIT); // SAFE-8.4
         match select4(RADIO.receive(), Timer::at(wake), debug, test).await {
             Either4::Fourth(_ev) => {
                 #[cfg(all(feature = "tx", feature = "bench"))]
@@ -1077,6 +1095,7 @@ pub async fn task() {
                 continue;
             }
             Either4::First(c) => {
+                crate::restart::mark_radio(ferrite_core::hangmark::radio::CMD);
                 r.cmd(c).await;
                 // MODE-7: commands are taken first, but the tick still runs on time between them.
                 if tick_at.is_some_and(|t| now_ms() >= t) {

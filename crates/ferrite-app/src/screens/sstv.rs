@@ -6,11 +6,11 @@ use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::keys::{KeyEvent, Press};
-use crate::sstv::{headers, mode_secs, views, SEND_MODES, VIEW_CARD};
+use crate::sstv::{header, headers, mode_secs, views, SEND_MODES, VIEW_CARD};
 use crate::slot::Item;
 use crate::{App, Screen};
 use ferrite_core::keys::Key;
-use ferrite_core::sstv::{self, Header, HEADER_LEN, LINES, ROW_LEN, SLOTS, TEST_CARD, WIDTH};
+use ferrite_core::sstv::{self, LINES, ROW_LEN, SLOTS, TEST_CARD, WIDTH};
 use ferrite_ui::assets::*;
 use ferrite_ui::gfx::*;
 use ferrite_ui::panel::Panel;
@@ -41,15 +41,6 @@ pub fn open(app: &mut App) -> Screen {
     }
     app.sstv_enter();
     Screen::Sstv(Sstv { send: None })
-}
-
-/// The header of slot `s` (None: empty, or the test card).
-fn header(st: &impl ChannelStore, s: u8) -> Option<Header> {
-    if s >= SLOTS {
-        return None;
-    }
-    let mut b = [0xFFu8; HEADER_LEN];
-    st.data().data_read(sstv::slot_addr(s), &mut b).then(|| Header::decode(&b)).flatten()
 }
 
 impl Sstv {
@@ -242,7 +233,7 @@ impl Sstv {
                     }
                 }
                 None if v < sstv::FIRST_RX => {
-                    let _ = ufmt::uwrite!(l1, "To send {}: empty", v + 1);
+                    l1.set(b"Nothing to send yet");
                     l2.set(b"Console writes pictures here");
                 }
                 None => l1.set(b"Nothing received yet"),

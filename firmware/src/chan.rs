@@ -1,7 +1,7 @@
 //! The channels between the tasks (types in ferrite_core::msg): a command channel per owner and the snapshots the
-//! UI draws from. All static. A sender to a full channel waits, tries again on its next pass, or, where an old
-//! message is worth less than a late one, drops it (`try_send`: the input sampler's keys and knob steps, the pager's
-//! pages, SAME alerts).
+//! UI draws from. All static. Not every send is kept when a channel is full: most senders wait or send again on
+//! their next pass, but a few use `try_send` and let the message go, where a late one would be no use (keys and knob
+//! steps from the input sampler, decoded pager pages, SAME alerts).
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex as M;
 use embassy_sync::channel::Channel;
