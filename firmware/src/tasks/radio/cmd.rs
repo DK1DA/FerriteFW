@@ -203,7 +203,7 @@ impl Radio {
                     self.chans.skip_once(i, &mut self.scans[i], now)
                 } else {
                     let r = Range { skipped: if self.preset_slot as usize == i { &self.preset_skips[..self.preset_n as usize] } else { &[] }, ..self.ranges[i] };
-                    self.scans[i].skip_once(&r, now)
+                    self.scans[i].skip_once(&scan::Walk::Range(r), now)
                 };
                 self.scan_out(i, o);
             }
@@ -213,7 +213,7 @@ impl Radio {
                     self.chans.dir(i, &mut self.scans[i], up, now)
                 } else {
                     let r = Range { skipped: if self.preset_slot as usize == i { &self.preset_skips[..self.preset_n as usize] } else { &[] }, ..self.ranges[i] };
-                    self.scans[i].dir(up, &r, now)
+                    self.scans[i].dir(up, &scan::Walk::Range(r), now)
                 };
                 self.scan_out(i, o);
             }

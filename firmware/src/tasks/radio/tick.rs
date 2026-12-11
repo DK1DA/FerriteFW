@@ -435,7 +435,7 @@ impl Radio {
                 self.chans.tick(i, &mut self.scans[i], now, open)
             } else {
                 let r = Range { skipped: if self.preset_slot as usize == i { &self.preset_skips[..self.preset_n as usize] } else { &[] }, ..self.ranges[i] };
-                self.scans[i].tick(&r, now, open)
+                self.scans[i].tick(&scan::Walk::Range(r), now, open)
             };
             if o.ended {
                 self.chans_end(i, o.hit.is_some()); // SCAN-28: ended on a hit (Resume "Stop"), it keeps the hit's
