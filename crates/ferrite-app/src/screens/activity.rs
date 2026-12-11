@@ -111,8 +111,10 @@ pub struct RadioUi {
     /// HF-3, HF-19: the last HF command put the SI4732 in a sideband (USB, LSB, CW), and when a command asked for
     /// the patch's load (entering a sideband from AM or from off) while no progress has come from the Radio task
     /// yet: the screen shows the load from that first frame, not the tuned screen for the second before the task
-    /// reports its progress. 0: none.
+    /// reports its progress. 0: none. Held until the task's progress has been seen (`hf_patch_seen`) and then its
+    /// end, so a report from before the command (the last load's end, a stale "in") never ends it early.
     pub hf_ssb: bool,
+    pub hf_patch_seen: bool,
     pub hf_patch_at: u32,
     pub hf_entry: u32,
     /// A channel scan's list still going out to the Radio task ([`crate::chanscan`]), the store's channel version
@@ -205,6 +207,7 @@ impl RadioUi {
             hf_counted: false,
             hf_seeking: false,
             hf_ssb: false,
+            hf_patch_seen: false,
             hf_patch_at: 0,
             hf_entry: 0,
             feed: None,
@@ -491,7 +494,7 @@ impl App {
             Mode::Counter => self.out.push(RadioCmd::Counter(false)),
             Mode::Fm => {} // the broadcast's stop is the reconciler's (MODE-5)
             Mode::Hf => {
-                (self.radio.hf_ssb, self.radio.hf_patch_at) = (false, 0); // HF-19: off, so the next sideband loads
+                (self.radio.hf_ssb, self.radio.hf_patch_seen, self.radio.hf_patch_at) = (false, false, 0); // HF-19: off, so the next sideband loads
                 self.out.push(RadioCmd::Hf { freq: self.set.hf.freq, mode: self.set.hf.mode, on: false })
             }
             Mode::Sat => {

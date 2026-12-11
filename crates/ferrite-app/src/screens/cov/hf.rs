@@ -95,6 +95,38 @@ fn sideband_entry_loads_from_the_first_frame() {
     t.reads("hf freq=");
 }
 
+/// HF-3, HF-19: the readback taken right after the key that opens HF mode in a sideband (MENU 0 3, then 3), before
+/// any tick or draw, already says the load (`hf loading=0`), and keeps saying it while the Radio task's last
+/// report is still the previous session's "in" (on black the readback 0.05 s after the key showed the tuned screen
+/// with that report's S3); a progress report from before the command (a load left part way) doesn't end it either:
+/// only the task's progress seen, then its end.
+#[test]
+fn sideband_entry_reads_loading_before_any_tick() {
+    for stale in [255, 40] {
+        let mut t = T::ready();
+        t.dev.selftest.ssb_patch = true;
+        t.draw();
+        (t.app.set.hf.freq, t.app.set.hf.mode) = (707_400, 4); // 7.074 MHz LSB
+        t.live.mode = ModeLive::Off;
+        t.taps(&[Key::Menu, Key::Digit(0), Key::Digit(3)]);
+        hf_live(&mut t, stale); // the task's last word, from before this entry
+        t.app.key_down(Key::Digit(3), t.t, &t.s);
+        t.app.key_up(Key::Digit(3), t.t + 50, &t.s);
+        let u = t.ui();
+        assert!(u.contains("screen Hf"), "{u}");
+        let want = if stale < 100 { "hf loading=40" } else { "hf loading=0" };
+        assert!(u.contains(want), "stale {stale}, before any tick: {u}");
+        t.wait(500);
+        t.reads(want);
+        hf_live(&mut t, 0); // the task's 0 as the power-up starts
+        t.wait(1000);
+        t.reads("hf loading=0");
+        hf_live(&mut t, 255);
+        t.wait(100);
+        t.reads("hf freq=7.07400");
+    }
+}
+
 /// HF-20: with the patch, * goes through AM, USB, LSB, CW (FM only from 18 MHz); SSB shows its BFO, steps and
 /// filters.
 #[test]

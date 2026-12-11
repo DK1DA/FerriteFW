@@ -544,6 +544,23 @@ fn progress(live: &LiveAll) -> u8 {
 /// starts the power-up, a few ms after the command), so a load the task didn't start can't hold the screen.
 const PATCH_WAIT_MS: u32 = 3_000;
 
+/// HF-19: the load asked for ([`send`]) holds the screen until the Radio task's progress has been seen and then
+/// its end (a report from before the command, the last load's "in", doesn't end it), or [`PATCH_WAIT_MS`] pass
+/// with no progress seen (a load the task didn't start).
+fn patch_wait(app: &mut App, live: &LiveAll) {
+    let r = &mut app.radio;
+    if r.hf_patch_at == 0 {
+        return;
+    }
+    let streaming = matches!(live.mode, ModeLive::Hf { loading, .. } if loading < 100);
+    r.hf_patch_seen |= streaming;
+    // signed: a command's time a hair past the tick's isn't a wait of 49 days
+    let waited = app.now.wrapping_sub(r.hf_patch_at) as i32;
+    if r.hf_patch_seen && !streaming || !r.hf_patch_seen && waited >= PATCH_WAIT_MS as i32 {
+        r.hf_patch_at = 0;
+    }
+}
+
 /// A seek that has found nothing by this gives up (the receiver stays where it stopped). Longer than the Radio
 /// task's own limit (15 s, then cancelled where it got to, which it reports): giving up first, as at 15 s, missed
 /// that report, so the screen kept the old frequency while the receiver sat elsewhere, and the next seek took
@@ -568,7 +585,7 @@ pub(crate) fn send(app: &mut App) {
     // screen shows the load from this frame (the Radio task's first progress comes after the command)
     let ssb = h.ssb() && h.freq < SSB_TOP;
     if ssb && !app.radio.hf_ssb && app.radio.ssb_patch {
-        app.radio.hf_patch_at = app.now.max(1);
+        (app.radio.hf_patch_at, app.radio.hf_patch_seen) = (app.now.max(1), false);
     } else if !ssb {
         app.radio.hf_patch_at = 0;
     }
@@ -981,11 +998,7 @@ impl View for Hf {
         } else {
             me.heard = khz;
         }
-        // HF-19: the load asked for has started (the task's progress takes over), or never came
-        let at = app.radio.hf_patch_at;
-        if at != 0 && (loading(live) < 100 && matches!(live.mode, ModeLive::Hf { .. }) || app.now.wrapping_sub(at) >= PATCH_WAIT_MS) {
-            app.radio.hf_patch_at = 0;
-        }
+        patch_wait(app, live);
         if !self.loaded && !(app.radio.ssb_patch && (loading(live) < 100 || app.radio.hf_patch_at != 0)) {
             me.loaded = true;
             app.radio.hf_tuned_at = app.now;
