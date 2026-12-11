@@ -63,7 +63,7 @@ fn no_parts_every_fallback() {
 /// as the reason (its own sentence is in the pack).
 fn link_refusal_without_pack(r: &mut Radio) {
     use ferrite_core::link::{self as wire, msg, what, MAX_WIRE, PROTOCOL};
-    let mut ask = |r: &mut Radio, ty: u8, seq: u8, payload: &[u8]| {
+    let ask = |r: &mut Radio, ty: u8, seq: u8, payload: &[u8]| {
         let mut w = [0u8; MAX_WIRE];
         let n = wire::build(ty, seq, payload, &mut w).unwrap();
         let mut bytes = vec![0u8];
