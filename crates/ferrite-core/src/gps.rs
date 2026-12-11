@@ -77,7 +77,8 @@ fn field(body: &[u8], i: usize) -> Option<&[u8]> {
     body.split(|&c| c == b',').nth(i)
 }
 
-/// Unsigned decimal with up to `frac` fractional digits, scaled by 10^frac. None when empty or bad.
+/// Unsigned decimal with up to `frac` fractional digits, scaled by 10^frac. None when empty, bad, or too big for an
+/// i64 once scaled (checked: fifteen digits scaled by 10^5 overflowed, ferrite#534).
 fn fixed(s: &[u8], frac: u32) -> Option<i64> {
     if s.is_empty() || s.len() > 15 {
         return None;
@@ -94,13 +95,13 @@ fn fixed(s: &[u8], frac: u32) -> Option<i64> {
                     }
                     seen += 1;
                 }
-                v = v * 10 + (c - b'0') as i64;
+                v = v.checked_mul(10)?.checked_add((c - b'0') as i64)?;
             }
             _ => return None,
         }
     }
     for _ in seen..frac {
-        v *= 10;
+        v = v.checked_mul(10)?;
     }
     Some(v)
 }
@@ -126,7 +127,9 @@ fn coord(s: &[u8], h: &[u8], out: &mut i32) {
     }
     let (deg, min_e5) = (v / 10_000_000, v % 10_000_000);
     let e7 = deg * 10_000_000 + (min_e5 * 10 + 3) / 6; // minutes / 60, rounded
-    *out = if h[0] == b'S' || h[0] == b'W' { -e7 } else { e7 } as i32;
+    // a number past i32 would have wrapped into some other position: refused (as drivers/nmea, #163)
+    let Ok(e7) = i32::try_from(e7) else { return };
+    *out = if h[0] == b'S' || h[0] == b'W' { -e7 } else { e7 };
 }
 
 fn hexval(c: u8) -> Option<u8> {
@@ -437,6 +440,20 @@ mod tests {
         assert_eq!(unix_time(290_224, 0), Some(1_709_164_800)); // 29 Feb 2024
         assert_eq!(unix_time(0, 0), None);
         assert_eq!(unix_time(320_126, 0), None);
+    }
+
+    /// A number too long for its field is refused and the last good position kept (ferrite#534, as drivers/nmea's
+    /// #163 fix): fifteen digits of latitude scaled to 1e-7 degree overflowed an i64, and a coordinate past i32
+    /// wrapped into some other position.
+    #[test]
+    fn overlong_numbers_are_refused() {
+        let mut n = Nmea::new();
+        feed(&mut n, &["GPRMC,183413.00,A,4900.60000,N,12305.40000,W,0.0,,290926,,,A"]);
+        assert_eq!(n.lat_e7, 490_100_000);
+        feed(&mut n, &["GPRMC,183413.00,A,999999999999999,N,12305.40000,W,0.0,,290926,,,A"]);
+        assert_eq!(n.lat_e7, 490_100_000, "fifteen digits: refused, not overflowed");
+        feed(&mut n, &["GNGGA,000000.00,99968438368563,S,17959.99999,E,2,12,99.9,-420.5,M,,M,,"]);
+        assert_eq!(n.lat_e7, 490_100_000, "past i32: kept, not wrapped");
     }
 
     #[test]
