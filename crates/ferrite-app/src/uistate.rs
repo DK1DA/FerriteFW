@@ -37,7 +37,7 @@ use crate::term::cmd::Line;
 use crate::{App, Screen};
 use ferrite_core::freq::Freq10;
 use ferrite_core::keys::{self as k, Key};
-use ferrite_core::msg::{Device, GpsState, LiveAll, SLOTS};
+use ferrite_core::msg::{Device, LiveAll, SLOTS};
 use ferrite_ui::text::Buf;
 use ferrite_ui::widgets as w;
 use ufmt::uwrite;
@@ -302,6 +302,9 @@ fn hang_place(l: &mut Line, at: Option<u32>) {
     }
 }
 
+/// [`ferrite_core::msg::GpsState`]'s names, in its order.
+const GPS_WORDS: &str = "off searching fix";
+
 /// ` key=n`.
 fn kn(l: &mut Line, key: &str, n: u32) {
     let _ = uwrite!(l, " {}={}", key, n);
@@ -314,6 +317,15 @@ pub(crate) fn kns(l: &mut Line, keys: &str, vals: &[u32]) {
         l.push(b" ");
         l.push(k);
         let _ = uwrite!(l, "={}", v);
+    }
+}
+
+/// `head` then word `i` of the space-separated `words` (an enum's names in one string, not a table of slices).
+#[inline(never)]
+pub(crate) fn kw(l: &mut Line, head: &str, words: &str, i: usize) {
+    l.push(head.as_bytes());
+    if let Some(w) = words.as_bytes().split(|&c| c == b' ').nth(i) {
+        l.push(w);
     }
 }
 
@@ -348,19 +360,8 @@ fn keyed_remote_mode(app: &App, live: &LiveAll, l: &mut Line) {
     }
     kn(l, "remote", app.remote_keyed() as u32);
     use screens::activity::Mode;
-    l.push(b" mode=");
-    l.push(match app.radio.mode {
-        Mode::Off => b"off".as_slice(),
-        Mode::Scope => b"scope",
-        Mode::Strip => b"strip",
-        Mode::Tone => b"tone",
-        Mode::Counter => b"counter",
-        Mode::Fm => b"fm",
-        Mode::Hf => b"hf",
-        Mode::Xb => b"xb",
-        Mode::Sat => b"sat",
-        Mode::Acars => b"acars",
-    });
+    const _: () = assert!(Mode::Acars as usize == 9);
+    kw(l, " mode=", "off scope strip tone counter fm hf xb sat acars", app.radio.mode as usize);
 }
 
 /// The compact status (LINK-19, `UI` what=2; the terminal's `ui status`): one short line for a slow link
@@ -473,11 +474,7 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
             });
         }
         kns(l, "scan watch inbox alert", &[b.scan as u32, b.watch as u32, b.inbox as u32, b.alert as u32]);
-        l.push(match b.gps {
-            GpsState::Off => b" gps=off".as_slice(),
-            GpsState::Searching => b" gps=searching",
-            GpsState::Fix => b" gps=fix",
-        });
+        kw(l, " gps=", GPS_WORDS, b.gps as usize);
         // SBAR-8: bt_on (a grey icon), and bt connected (blue); dry TX-48, SBAR-22; lpm PWR-24, SBAR-24; vox SBAR-25;
         // spk SBAR-26
         let v = [b.bt_on as u32, b.bt as u32, cx.dev.battery_pct as u32, b.battery_low as u32, b.battery_cutoff as u32, b.dry as u32, b.lpm as u32, b.vox as u32, b.spk as u32];
@@ -1668,22 +1665,9 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
             kns(l, "layout found", &[own, found]);
         }
         3 => {
-            l.push(match t.cal {
-                CalState::Unknown => b"cal state=unknown".as_slice(),
-                CalState::Ok => b"cal state=ok",
-                CalState::Blank => b"cal state=blank",
-                CalState::Invalid => b"cal state=invalid",
-                CalState::CrcMismatch => b"cal state=crc_mismatch",
-            });
-            l.push(match t.cal_fault {
-                CalFault::None => b" fault=none".as_slice(),
-                CalFault::PaCurve => b" fault=pa_curve",
-                CalFault::LevelOrder => b" fault=level_order",
-                CalFault::Windows => b" fault=windows",
-                CalFault::Trim => b" fault=trim",
-                CalFault::ToneGain => b" fault=tone_gain",
-                CalFault::Unchecked => b" fault=unchecked",
-            });
+            const _: () = assert!(CalState::CrcMismatch as usize == 4 && CalFault::Unchecked as usize == 6);
+            kw(l, "cal state=", "unknown ok blank invalid crc_mismatch", t.cal as usize);
+            kw(l, " fault=", "none pa_curve level_order windows trim tone_gain unchecked", t.cal_fault as usize);
             let _ = uwrite!(l, " at={},{},{}", t.cal_at[0], t.cal_at[1], t.cal_at[2]);
             let _ = uwrite!(l, " battery_trim={}", t.battery_trim);
         }
@@ -1704,11 +1688,7 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
             kns(l, "mv pct low cutoff spkmic", &[dev.battery_mv as u32, dev.battery_pct as u32, dev.battery_low as u32, dev.battery_cutoff as u32, dev.spkmic as u32]);
         }
         7 => {
-            l.push(match dev.gps {
-                GpsState::Off => b"gps state=off".as_slice(),
-                GpsState::Searching => b"gps state=searching",
-                GpsState::Fix => b"gps state=fix",
-            });
+            kw(l, "gps state=", GPS_WORDS, dev.gps as usize);
             kns(l, "sats clock bt_on bt", &[dev.sats as u32, dev.clock_min.is_some() as u32, app.bt_on() as u32, dev.bt as u32]);
         }
         9 => {
