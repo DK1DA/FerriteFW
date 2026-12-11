@@ -620,44 +620,63 @@ impl Default for AprsLive {
 }
 
 impl AprsLive {
-    pub const fn new() -> Self {
-        AprsLive {
-            heard: [const { Cell::new(None) }; HEARD_MAX as usize],
-            det: [const { Cell::new(None) }; DET],
-            out: [const { Cell::new(None) }; OUT],
-            next_id: Cell::new(1),
-            acks: [const { Cell::new(None) }; ACKS],
-            seen: [const { Cell::new((0, 0)) }; SEEN],
-            seen_at: Cell::new(0),
-            query: Cell::new(None),
-            general: Cell::new(None),
-            last_general: Cell::new(None),
-            dupes: [const { Cell::new((0, 0)) }; DUPES],
-            dupe_at: Cell::new(0),
-            digi: Cell::new(None),
-            digi_at: Cell::new(0),
-            last_digi: Cell::new(None),
-            last_auto: Cell::new(None),
-            reply_due: Cell::new(None),
-            replied: [const { Cell::new(None) }; REPLIED],
-            replied_at: Cell::new(0),
-            beacon_last: Cell::new(None),
-            beacon_now: Cell::new(false),
-            beacons: Cell::new(0),
-            after_voice: Cell::new(false),
-            waiting: Cell::new(false),
-            fix_wait: Cell::new(None),
-            on_since: Cell::new(None),
-            now_s: Cell::new(0),
-            echo: Cell::new(false),
-            echo_by: Cell::new(Buf::new()),
-            sent: SentLog::new(),
-            sent_key: Cell::new(0),
-            sending: Cell::new(Sending::Nothing),
-            readings: Cell::new((0, None, 0)),
-            notices: [const { Cell::new(None) }; NOTICES],
-            traffic: Traffic::new(),
-            malformed: Cell::new((0, 0)),
+    pub fn new() -> Self {
+        let mut s = core::mem::MaybeUninit::uninit();
+        // SAFETY: `init_at` writes every field (`init_fields!` checks).
+        unsafe {
+            Self::init_at(s.as_mut_ptr());
+            s.assume_init()
+        }
+    }
+
+    /// [`AprsLive::new`] written in place at `p` (SBAR-23: the store holding it is made in its static, never on the
+    /// stack). The arrays are written element by element; the all-zero parts from a constant (a memset).
+    ///
+    /// # Safety
+    /// `p` must be valid for writes and aligned.
+    #[inline(always)]
+    pub unsafe fn init_at(p: *mut Self) {
+        use ferrite_core::inplace::fill;
+        // SAFETY: the caller's.
+        unsafe {
+            ferrite_core::init_fields!(p, AprsLive {
+                heard => |q| fill(q, || Cell::new(None)),
+                det => |q| fill(q, || Cell::new(None)),
+                out => |q| fill(q, || Cell::new(None)),
+                next_id: Cell::new(1),
+                acks => |q| fill(q, || Cell::new(None)),
+                seen => |q| fill(q, || Cell::new((0, 0))),
+                seen_at: Cell::new(0),
+                query: Cell::new(None),
+                general: Cell::new(None),
+                last_general: Cell::new(None),
+                dupes => |q| fill(q, || Cell::new((0, 0))),
+                dupe_at: Cell::new(0),
+                digi: Cell::new(None),
+                digi_at: Cell::new(0),
+                last_digi: Cell::new(None),
+                last_auto: Cell::new(None),
+                reply_due: Cell::new(None),
+                replied => |q| fill(q, || Cell::new(None)),
+                replied_at: Cell::new(0),
+                beacon_last: Cell::new(None),
+                beacon_now: Cell::new(false),
+                beacons: Cell::new(0),
+                after_voice: Cell::new(false),
+                waiting: Cell::new(false),
+                fix_wait: Cell::new(None),
+                on_since: Cell::new(None),
+                now_s: Cell::new(0),
+                echo: Cell::new(false),
+                echo_by: Cell::new(Buf::new()),
+                sent: (const { SentLog::new() }),
+                sent_key: Cell::new(0),
+                sending: Cell::new(Sending::Nothing),
+                readings: Cell::new((0, None, 0)),
+                notices => |q| fill(q, || Cell::new(None)),
+                traffic: (const { Traffic::new() }),
+                malformed: Cell::new((0, 0)),
+            })
         }
     }
 

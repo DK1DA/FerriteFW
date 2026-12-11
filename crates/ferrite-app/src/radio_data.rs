@@ -33,16 +33,35 @@ impl Default for RadioData {
 }
 
 impl RadioData {
-    pub const fn new() -> Self {
-        RadioData {
-            aprs: AprsLive::new(),
-            acars: crate::acars::AcarsLive::new(),
-            cfg: Cell::new(AprsCfg::DEFAULT),
-            callsign: Cell::new(Buf::new()),
-            gps: GpsData::new(),
-            draft: Cell::new(Draft { to: Buf::new(), text: Buf::new() }),
-            ver: Cell::new(0),
-            kiss: Cell::new((0, 0)),
+    pub fn new() -> Self {
+        let mut s = core::mem::MaybeUninit::uninit();
+        // SAFETY: `init_at` writes every field (`init_fields!` checks).
+        unsafe {
+            Self::init_at(s.as_mut_ptr());
+            s.assume_init()
+        }
+    }
+
+    /// [`RadioData::new`] written in place at `p` (SBAR-23: the store holding it is made in its static, never on
+    /// the stack; [`ferrite_core::init_fields!`]).
+    ///
+    /// # Safety
+    /// `p` must be valid for writes and aligned.
+    #[inline(always)]
+    pub unsafe fn init_at(p: *mut Self) {
+        // SAFETY: the caller's.
+        unsafe {
+            ferrite_core::init_fields!(p, RadioData {
+                aprs => |q| AprsLive::init_at(q),
+                // All zero (`Log::new`, an unborrowed RefCell): a memset.
+                acars: (const { crate::acars::AcarsLive::new() }),
+                cfg: Cell::new(AprsCfg::DEFAULT),
+                callsign: Cell::new(Buf::new()),
+                gps: GpsData::new(),
+                draft: Cell::new(Draft { to: Buf::new(), text: Buf::new() }),
+                ver: Cell::new(0),
+                kiss: Cell::new((0, 0)),
+            })
         }
     }
 

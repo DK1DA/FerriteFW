@@ -33,7 +33,22 @@ pub struct Flash<N: Nor> {
 
 impl<N: Nor> Flash<N> {
     pub fn new(nor: N) -> Self {
-        Flash { nor: RefCell::new(nor), redirect: Cell::new(None), scratch: Cell::new(0), pending: Cell::new(None), pend: RefCell::new([0xFF; PEND_MAX]), stale: Cell::new(u128::MAX) }
+        let mut s = core::mem::MaybeUninit::uninit();
+        // SAFETY: `init` writes every field of the slot.
+        unsafe {
+            Self::init(s.as_mut_ptr(), nor);
+            s.assume_init()
+        }
+    }
+
+    /// [`Flash::new`] written in place at `p` (SBAR-23: the store is made in its static, never on the stack).
+    ///
+    /// # Safety
+    /// `p` must be valid for writes and aligned.
+    #[inline(always)]
+    pub(crate) unsafe fn init(p: *mut Self, nor: N) {
+        // SAFETY: the caller's.
+        unsafe { ferrite_core::init_fields!(p, Flash { nor: RefCell::new(nor), redirect: Cell::new(None), scratch: Cell::new(0), pending: Cell::new(None), pend: RefCell::new([0xFF; PEND_MAX]), stale: Cell::new(u128::MAX) }) }
     }
 
     pub fn into_inner(self) -> N {

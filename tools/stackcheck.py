@@ -10,6 +10,11 @@ their stack to whatever they preempt: the UI task's deepest draw among it. Since
 Each function's frame is read from its prologue (push, vpush, sub sp) and followed through its direct calls (bl,
 b.w); calls through pointers (a `dyn Panel`, a closure) are not, so a sum is a floor for those and, for paths that
 never run together, a ceiling. It prints each task's deepest path and the stack's room, and fails (exit 1) when:
+  - any task's deepest path (UI, Radio, input, DSP with SSTV's decoder in) is over the stack's room, on its own
+    (SAFE-8.1, SBAR-23: tx-bench's UI task, 37.7 KB through `store::make` against 29 KB, restarted at every
+    power-on with no fault line, Dec 10, 2026);
+  - `store::make`'s own frame passes STORE_MAKE_MAX: the store (18 KB) is made in place in its static, and a big
+    frame there means it is built on the stack again (that restart: a 30 KB frame);
   - the DSP task's path on every block of audio (no decoder or stream being changed) passes DSP_STEADY_MAX;
   - the DSP task's path while APRS's decoder is put in or taken out passes DSP_AFSK_SET_MAX.
 -v prints each path's functions.
@@ -41,6 +46,10 @@ TASKS = {
     "radio": "5tasks5radio11___task_task26___task_task_inner_function0E4poll",
     "input": "5tasks5input11___task_task26___task_task_inner_function0E4poll",
 }
+# SBAR-23: the store's making (`store::make`), whose frame stays small while the store is made in place in its
+# static (`FlashStore::init`); about 1.6 KB of small temporaries on Dec 10, 2026 (30 KB when it was built on the stack).
+STORE_MAKE = r"7ferrite5store4make$"
+STORE_MAKE_MAX = 3 * 1024
 # Paths that run only when a decoder or the PC's audio stream is changed, or for SSTV, ACARS and DSC alone.
 DSP_RARE = ["7Decoder3set", "8set_sstv", "9set_acars", "7set_dsc", "8set_afsk", "6Stream3set", "9push_sstv", "10push_acars", "8push_dsc"]
 
@@ -239,15 +248,30 @@ def main():
             for a in path:
                 print(f"      {funcs[a]['frame']:6d}  {short(funcs[a]['name'])}")
 
-    print(f"stack room {top - end} B (statics end 0x{end:08x})")
+    room = top - end
+    print(f"stack room {room} B (statics end 0x{end:08x})")
+    worst = {}
     for k in ("ui", "radio", "input"):
-        d, p = deepest(funcs, root[k])
-        show(f"{k} task, deepest", d, p)
+        worst[k] = deepest(funcs, root[k])
+        show(f"{k} task, deepest", *worst[k])
     steady = deepest(funcs, root["dsp"], DSP_RARE)
     show("dsp task, every block", *steady)
     afsk = deepest(funcs, root["dsp"], [s for s in DSP_RARE if s not in ("7Decoder3set", "8set_afsk")])
     show("dsp task, APRS decoder in or out", *afsk)
-    show("dsp task, deepest (SSTV's decoder in)", *deepest(funcs, root["dsp"]))
+    worst["dsp"] = deepest(funcs, root["dsp"])
+    show("dsp task, deepest (SSTV's decoder in)", *worst["dsp"])
+    # SAFE-8.1, SBAR-23: each task's deepest path on its own, `store::make` included, fits the stack.
+    for k, (d, p) in worst.items():
+        if d > room:
+            via = max(p, key=lambda a: funcs[a]["frame"])
+            fail.append(f"the {k} task's deepest path is {d} B, over the stack's room of {room} B (its biggest frame: {short(funcs[via]['name'])}, {funcs[via]['frame']} B)")
+    make = [a for a, f in funcs.items() if re.search(STORE_MAKE, f["name"])]
+    if not make:
+        fail.append("no store::make in the image: SBAR-23's check sees nothing (renamed?)")
+    else:
+        print(f"  {'store::make, its frame':34s} {funcs[make[0]]['frame']:6d} B")
+        if funcs[make[0]]["frame"] > STORE_MAKE_MAX:
+            fail.append(f"store::make's frame is {funcs[make[0]]['frame']} B (at most {STORE_MAKE_MAX}): the store is built on the stack, not in place (SBAR-23)")
     # SAFE-8.6: the store's wait only from the main loop's store work, and its stack.
     rt = [a for a, f in funcs.items() if f["name"] == "main"] + [a for a in [handler(funcs, "18___cortex_m_rt_main")] if a is not None]
     pause = [a for a, f in funcs.items() if PAUSE in f["name"]]
