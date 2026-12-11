@@ -134,7 +134,7 @@ const ROWS: [(&str, Val<()>); 20] = [
     }),
     ("GPS", |c, b| {
         // GPS-26: the module asleep between fixes, and when it wakes (the row is short: "Fix · sleep 42 s").
-        match (c.dev.gps, c.dev.gps_phase) {
+        match (c.app.gps_shown(c.dev), c.dev.gps_phase) {
             (GpsState::Off, _) => b.set(b"Off"),
             (GpsState::Fix, GpsPhase::Standby(s)) => {
                 let _ = uwrite!(b, "Fix \u{b7} sleep {} s", s);

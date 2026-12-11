@@ -187,6 +187,22 @@ impl App {
         c
     }
 
+    /// SBAR-7, GPS-6: the GPS state the bar and the Status page show. Off and On follow the setting on the next
+    /// frame (the GPS task reports about once a second, so its word lagged a change by up to 2 s): Off (or Low
+    /// Power Mode) no icon, On searching until the task reports a fix. Auto shows what the task reports, as
+    /// the module may be off (GPS-1.5).
+    pub fn gps_shown(&self, dev: &ferrite_core::msg::Device) -> ferrite_core::msg::GpsState {
+        use ferrite_core::msg::GpsState;
+        if self.set.gps == crate::settings::GPS_AUTO && !self.low_power() {
+            return dev.gps;
+        }
+        match (self.gps_cfg().on, dev.gps) {
+            (false, _) => GpsState::Off,
+            (true, GpsState::Off) => GpsState::Searching,
+            (true, g) => g,
+        }
+    }
+
     /// GPS-1.5: Auto's state (whether it has the module powered, the clock's power-on fix).
     pub fn gps_auto(&self) -> &crate::gpsdata::GpsAuto {
         &self.gps_auto
