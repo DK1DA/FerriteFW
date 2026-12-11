@@ -23,7 +23,7 @@ use crate::io::Flash;
 use crate::logs::{self, Contacts, Ring, Waypoints};
 use crate::members::{zkey, At, Members, ALL, DIRTY_WORDS, FREE, ZCACHE};
 use crate::records::*;
-use crate::settings::{self, FlashSource, MAX_PAYLOAD};
+use crate::settings::{self, FlashSource, MAX_PAYLOAD, SAVE_LEN};
 use crate::{block, scratch, Crc32, Nor, NorError, Result, SECTOR};
 use ferrite_app::aprs::AprsCfg;
 use core::cell::{Cell, RefCell};
@@ -247,8 +247,9 @@ pub struct FlashStore<N: Nor, D: Data> {
     running: Cell<bool>,
     /// The running job is a channel write (LINK-41.1: only those let a link's channel records queue behind them).
     running_write: Cell<bool>,
-    /// The settings and slots being saved, and whether a save is under way (the UI leaves the buffer alone).
-    save_buf: RefCell<[u8; MAX_PAYLOAD]>,
+    /// The settings and slots being saved, and whether a save is under way (the UI leaves the buffer alone). Sized
+    /// to this firmware's payload ([`SAVE_LEN`], ferrite#521), not to the most a read accepts.
+    save_buf: RefCell<[u8; SAVE_LEN]>,
     saving: Cell<bool>,
     events: Ring,
     msgs: Ring,
@@ -341,7 +342,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 queued: Cell::new(0),
                 running: Cell::new(false),
                 running_write: Cell::new(false),
-                save_buf: RefCell::new([0; MAX_PAYLOAD]),
+                save_buf: RefCell::new([0; SAVE_LEN]),
                 saving: Cell::new(false),
                 events: Ring::new(EVENT_LOG.start, EVENT_LOG.end, logs::EVENT_END),
                 msgs: Ring::new(MESSAGES.start, MESSAGES.end, logs::MSG_END),
@@ -1212,6 +1213,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             let mut buf = self.save_buf.borrow_mut();
             let mut sink = SliceSink { buf: &mut buf[..], len: 0, over: false };
             payload(app, &mut sink);
+            debug_assert!(!sink.over, "ferrite#521: the payload outgrew settings::SAVE_LEN");
             if sink.over {
                 return false;
             }
