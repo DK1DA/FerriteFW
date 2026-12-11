@@ -300,7 +300,8 @@ struct Desc<'a> {
 }
 
 impl Desc<'_> {
-    /// The next line: Some(its buffer) if it is the one wanted.
+    /// The next line: Some(its buffer) if it is the one wanted. Out of line: called from every line written.
+    #[inline(never)]
     fn ln(&mut self) -> Option<&mut Line> {
         let me = self.n == self.want;
         self.n += 1;
