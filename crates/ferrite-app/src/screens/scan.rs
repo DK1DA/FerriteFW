@@ -172,12 +172,12 @@ fn preset_skip(app: &mut App, s: u8, i: u8, f: ferrite_core::freq::Freq10, store
     let d = store.data();
     let Some(p) = d.preset(i) else { return };
     if p.skips as usize >= ferrite_core::link::PRESET_SKIPS_MAX {
-        return app.show_toast(b"Skip list full", b"48 per preset", false);
+        return app.toast_t(b"Skip list full", txt!("48 per preset"));
     }
     let mut fs = [0; SKIP_CHUNK];
     fs[0] = f;
     if !d.request(Op::PresetSkips { preset: i, at: p.skips, count: p.skips + 1, f: fs }) {
-        return app.show_toast(b"Not saved", b"try again", false);
+        return app.toast_t(b"Not saved", txt!("try again"));
     }
     app.out.push(RadioCmd::ScanRangeSet { slot: s, what: RANGE_SKIP, f });
     app.out.push(RadioCmd::ScanSkip { slot: s });
@@ -518,7 +518,7 @@ pub(crate) fn lasting_skip(app: &mut App, s: u8, store: &impl ChannelStore) {
         return preset_skip(app, s, i, f, store);
     }
     if !sl.on_channel() {
-        return app.show_toast(b"No skip list", b"* skips it once", false);
+        return app.toast_t(b"No skip list", txt!("* skips it once"));
     }
     let zones = core::iter::once(sl.zone).chain((0..10 as ZoneId).filter(|z| app.radio.zones & 1 << z != 0));
     let Some(mut c) = zones.filter_map(|z| channel_on(app, store, z, f)).next() else {
@@ -558,7 +558,7 @@ pub fn ago(ms: u32, b: &mut Buf<16>) {
 pub(crate) fn skip(app: &mut App, s: u8) {
     if app.rx_mask & 1 << s != 0 || app.radio.hits[0].what != 0 && app.radio.hits[0].age_ms(app.now) < 6000 {
         app.out.push(RadioCmd::ScanSkip { slot: s });
-        app.show_toast(b"Skipped", b"for this scan", false);
+        app.toast_t(b"Skipped", txt!("for this scan"));
     } else {
         app.show_toast(b"Nothing to skip", b"", false);
     }

@@ -231,7 +231,7 @@ impl View for PosEntry {
                         (set.fixed, set.fixed_alt, set.fixed_on) = (f.pos, f.alt_m.clamp(i16::MIN as i32, i16::MAX as i32) as i16, true);
                         app.show_toast(b"Fixed position", &grid(f.pos), false);
                     }
-                    None => app.show_toast(b"No GPS fix", b"wait for a lock", false),
+                    None => app.toast_t(b"No GPS fix", txt!("wait for a lock")),
                 },
                 (Key::Up | Key::Down, Short | Repeat) => {
                     s.row = if e.key == Key::Up { 3 } else { 0 };
@@ -252,7 +252,7 @@ impl View for PosEntry {
                 }
                 (Key::Hash, Short) => {
                     app.set.fixed_on = false;
-                    app.show_toast(b"Fixed position", b"none", false);
+                    app.toast_t(b"Fixed position", txt!("none"));
                 }
                 (Key::Exit, Short) => app.back(),
                 _ => {}
@@ -291,7 +291,7 @@ impl View for PosEntry {
             (Key::Hash, Short) => {
                 app.set.fixed_on = false;
                 s.n = 0;
-                app.show_toast(b"Fixed position", b"none", false);
+                app.toast_t(b"Fixed position", txt!("none"));
             }
             (Key::Exit, Short) if s.n > 0 => s.n -= 1,
             (Key::Exit, Short) => return app.back(),

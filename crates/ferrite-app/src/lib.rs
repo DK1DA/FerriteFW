@@ -370,6 +370,8 @@ pub struct App {
     pub(crate) tx_cut: bool,
     /// SAFE-14: the "PTT stuck" popup has shown this power-on.
     pub(crate) stuck_shown: bool,
+    /// UPD-22 (ferrite#470): power on found no text pack; said by the first tick, when the clock is known.
+    pack_notice_due: bool,
     pub(crate) virtual_ptt: bool,
     /// CAL-20: About last drew the calibration as "Changed" (OK asks to use it as it is).
     pub(crate) cal_changed: bool,
@@ -571,6 +573,7 @@ impl App {
             remote_ended: None,
             tx_cut: false,
             stuck_shown: false,
+            pack_notice_due: false,
             virtual_ptt: false,
             cal_changed: false,
             rkeys: remote::RemoteKeys::default(),
@@ -1189,6 +1192,7 @@ impl App {
     pub fn first_boot(&mut self) {
         self.go_home();
         self.screen = Screen::Setup(screens::setup::Setup::new(true));
+        self.pack_notice();
     }
 
     /// At power on, after the self-test: the PIN, if one is set (PIN-1, BOOT-13). Nothing reopens (as after a
@@ -1208,6 +1212,7 @@ impl App {
         } else {
             self.resume_tool();
         }
+        self.pack_notice();
     }
 
     /// BOOT-19: opens the tool due at power on, once, over home. One that refuses (Low Power Mode, PWR-24.4)
@@ -1288,6 +1293,7 @@ impl App {
         }
         let ask = screens::confirm::Ask::Reset { armed: false };
         self.screen = Screen::Confirm(screens::confirm::Confirm { ask, boot: true, since: 0 });
+        self.pack_notice();
     }
 
     /// A matrix code went down or up, mapped to a key or not: the key test shows it (KEY-2). The firmware calls
@@ -1480,6 +1486,9 @@ impl App {
     pub fn tick(&mut self, now: u32, live: &LiveAll, store: &impl ChannelStore) {
         self.radio.refusals_seen = live.tx.refusals; // TX-50
         self.tick_keys(now, store);
+        if core::mem::take(&mut self.pack_notice_due) {
+            self.show_toast(b"No text pack", b"reinstall the .ffw", false); // UPD-22
+        }
         crate::screens::scan::feed_range(self, store); // SCAN-27
         // Decision 333: the store keeps the member lists of the slots' zones (CHAN-36)
         store.slot_zones([self.slots[0].zone, self.slots[1].zone, self.slots[2].zone]);
@@ -1812,6 +1821,19 @@ impl App {
         self.keys.used(Key::Side(1));
         self.keys.used(Key::Side(2));
         self.show_toast(b"Locked:", b"hold # to unlock", false); // KEY-14
+    }
+
+    /// A toast whose body is in the text pack (UPD-22, ferrite#470): without the pack, the head alone. Heads, and
+    /// the bodies of safety and state toasts (locks, transmit, power), stay in the MCU's flash.
+    #[inline(never)]
+    pub(crate) fn toast_t(&mut self, head: &[u8], body: crate::text::Txt) {
+        self.show_toast(head, crate::text::load(body).as_bytes(), false);
+    }
+
+    /// UPD-22 (ferrite#470): at power on, a missing text pack is said once, so blank toast bodies and notes have a
+    /// reason; the self-test page names it too.
+    fn pack_notice(&mut self) {
+        self.pack_notice_due = !crate::text::present();
     }
 
     /// A toast from outside the app (the firmware's bring-up notice at boot).

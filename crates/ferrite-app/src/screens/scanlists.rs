@@ -129,7 +129,7 @@ impl View for ScanLists {
                     s.cur = Cursor { sel: n - 1, top: self.cur.top }.shown(n, ROWS2, &ALL);
                     s.page = Page::Edit(0);
                 } else {
-                    app.show_toast(b"16 presets", b"delete one first", false);
+                    app.toast_t(b"16 presets", txt!("delete one first"));
                 }
             }
             // MENU-23: the shared confirm asks.

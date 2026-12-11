@@ -528,7 +528,7 @@ const SEEK_MS: u32 = 17_000;
 fn seek(app: &mut App, up: bool) {
     let h = app.set.hf;
     if h.mode != AM || h.freq >= CHIP1_FROM {
-        return app.show_toast(b"Seek", b"AM below 18 MHz only", false);
+        return app.toast_t(b"Seek", txt!("AM below 18 MHz only"));
     }
     app.radio.hf_seeking = true;
     app.radio.hf_tuned_at = app.now;
@@ -829,7 +829,7 @@ impl View for Hf {
                 (Key::Menu, Short) | (Key::Star, Short) if e.key == Key::Menu || self.point > 1 => {
                     match self.typed(app.radio.hf_entry) {
                         Some(f) => tune_to(app, f, None),
-                        None => app.show_toast(b"HF mode", b"0.15 to 64 MHz", false),
+                        None => app.toast_t(b"HF mode", txt!("0.15 to 64 MHz")),
                     }
                     Hf { n: 0, point: 0, ..self }.put(app);
                 }

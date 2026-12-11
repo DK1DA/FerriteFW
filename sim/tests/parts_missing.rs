@@ -18,6 +18,11 @@ fn no_parts_every_fallback() {
     assert!(!ferrite_app::words::present() && ferrite_app::words::count(b"43") == 0);
     assert!(!ferrite_app::words::quick(0).is_empty() && ferrite_app::words::short(b"thanks").is_some());
     let mut r = Radio::new();
+    // UPD-22 (ferrite#470): power on says the pack is missing, in a toast from the MCU's flash.
+    r.expect_text("No text pack").expect_text("reinstall the .ffw");
+    r.wait(3500);
+    // A toast whose body is in the pack: its head alone.
+    r.menu("0 1").type_("9").expect_text("No item").expect_no_text("with that number");
     r.menu("0 1").expect_text("Watch").expect_no_text("Which slots are heard besides the active one.");
     r.menu("0 9").type_("8").press(ferrite_core::keys::Key::Left).expect_text("0 of 5").expect_text("Text pack missing");
     r.menu("0 9").type_("8").expect_text("PolyForm Noncommercial"); // About's licence: the MCU's flash (SELF-10)
@@ -51,3 +56,4 @@ fn no_parts_every_fallback() {
     assert!((64..176).all(|x| (28..140).all(|y| fb.at(x, y) == bg)), "no logo");
     assert!((60..180).any(|x| (150..190).any(|y| fb.at(x, y) != bg)), "the wordmark");
 }
+

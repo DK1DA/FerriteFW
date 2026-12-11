@@ -314,7 +314,7 @@ fn save(s: Save, app: &mut App, store: &impl ChannelStore) {
         return app.show_toast(b"Not saved:", why.split(':').next().unwrap_or(why).as_bytes(), false);
     }
     if !store.zone_room(s.zone, s.num) {
-        return app.show_toast(b"Not saved:", b"zone full (256)", false); // CHAN-35
+        return app.toast_t(b"Not saved:", txt!("zone full (256)")); // CHAN-35
     }
     let a = app.active as usize;
     let f = s.freq_of(app);

@@ -91,9 +91,9 @@ impl View for Gps {
             (Key::Hash, Short, _) => {
                 // GPS-10: a waypoint at this fix
                 if d.request(Op::MarkHere) {
-                    app.show_toast(b"Waypoint marked", b"here", false);
+                    app.toast_t(b"Waypoint marked", txt!("here"));
                 } else {
-                    app.show_toast(b"No GPS fix", b"can't mark here", false);
+                    app.toast_t(b"No GPS fix", txt!("can't mark here"));
                 }
             }
             (Key::Exit, Short, Page::Go) => app.screen = to(Page::Waypoints),

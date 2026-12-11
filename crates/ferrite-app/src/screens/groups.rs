@@ -1502,7 +1502,7 @@ impl View for Group {
                 let g = Group { row: d - 1, ..self };
                 g.open(app, false);
             }
-            (Key::Digit(_), Short) => app.show_toast(b"No item", b"with that number", false),
+            (Key::Digit(_), Short) => app.toast_t(b"No item", txt!("with that number")),
             (Key::Menu, Short) => self.open(app, true),
             (Key::Hash, Short) => reset(app, &p[..pl]),
             (Key::Star, Short) => app.do_undo(),

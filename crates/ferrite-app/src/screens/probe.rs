@@ -163,7 +163,7 @@ impl View for ToneSearch {
                 }
                 app.save_channel(self.slot, None);
                 app.back();
-                app.show_toast(b"Tone saved", b"in the channel", false);
+                app.toast_t(b"Tone saved", txt!("in the channel"));
             }
             (Key::Exit, Press::Short, false) => app.back(), // TSRCH-5: tones unchanged
             _ => {}

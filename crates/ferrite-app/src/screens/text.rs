@@ -439,19 +439,19 @@ fn keep(to: TextFor, app: &mut App, store: &impl ChannelStore) {
             // DEC-4: one capcode (21 bits, up to 2,097,151); empty keeps every capcode
             let v = t.as_bytes().iter().fold(0u32, |a, &c| a.saturating_mul(10).saturating_add((c - b'0') as u32));
             if v > ferrite_core::decoders::CAPCODE_MAX {
-                return app.show_toast(b"Capcode", b"up to 2097151", false);
+                return app.toast_t(b"Capcode", txt!("up to 2097151"));
             }
             app.set.pocsag_cap = v;
         }
         TextFor::Clock => {
             // GPS-23: a manual set, in local time; GPS time takes over when a fix comes, if 0 6 6 says "GPS"
             let Some(local) = crate::gpsdata::parse_clock(t.as_bytes()) else {
-                return app.show_toast(b"Date and time", b"like 202610081430", false);
+                return app.toast_t(b"Date and time", txt!("like 202610081430"));
             };
             let utc = crate::gpsdata::local_to_utc(local, app.set.tz);
             app.set_clock_by_hand(utc);
             app.back();
-            return app.show_toast(b"Clock", b"set", false);
+            return app.toast_t(b"Clock", txt!("set"));
         }
         TextFor::ReplyTo => {
             // APRS-57.1: empty is everyone, as *
@@ -460,14 +460,14 @@ fn keep(to: TextFor, app: &mut App, store: &impl ChannelStore) {
         TextFor::AprsPath => {
             // APRS-26: up to 2 entries like WIDE2-1, chosen at once
             if !crate::aprs::path_ok(t.as_bytes()) {
-                return app.show_toast(b"APRS path", b"like WIDE1-1,WIDE2-1", false);
+                return app.toast_t(b"APRS path", txt!("like WIDE1-1,WIDE2-1"));
             }
             app.set_aprs_custom_path(t.as_bytes());
         }
         TextFor::GridFixed | TextFor::GridWaypoint => {
             // GPS-21: 4 or 6 characters, the square's centre; anything else stays here to be fixed
             let Some(p) = super::lists::grid_pos(t.as_bytes()) else {
-                return app.show_toast(b"Grid square", b"like FN31 or FN31PR", false);
+                return app.toast_t(b"Grid square", txt!("like FN31 or FN31PR"));
             };
             app.back();
             if to == TextFor::GridFixed {
@@ -477,7 +477,7 @@ fn keep(to: TextFor, app: &mut App, store: &impl ChannelStore) {
             if store.data().request(crate::data::Op::AddWaypoint(p, Buf::from(t.as_bytes()))) {
                 app.show_toast(b"Waypoint added", t.as_bytes(), false);
             } else {
-                app.show_toast(b"Waypoint", b"no room", false);
+                app.toast_t(b"Waypoint", txt!("no room"));
             }
             return;
         }

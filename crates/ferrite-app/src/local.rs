@@ -193,9 +193,9 @@ fn leave<S: ChannelStore>(app: &mut App, store: &S) {
 /// Local has nothing to go to or scan (CHAN-34): the toast says why, "no position" or none in range.
 pub(crate) fn refuse(app: &mut App) {
     if app.local.state == State::NoPos {
-        app.show_toast(b"Local", b"no position", false);
+        app.toast_t(b"Local", txt!("no position"));
     } else {
-        app.show_toast(b"Local", b"no channels in range", false);
+        app.toast_t(b"Local", txt!("no channels in range"));
     }
 }
 

@@ -155,14 +155,14 @@ impl Pin {
 
     fn submit(self, app: &mut App) {
         if self.n < MIN {
-            return app.show_toast(b"PIN", b"4 to 6 digits", false);
+            return app.toast_t(b"PIN", txt!("4 to 6 digits"));
         }
         if self.purpose >= AGAIN {
             // The second entry must match the first.
             let first = Pin { digits: self.first, n: self.first_n, ..self };
             if first.value() != self.value() || self.first_n != self.n {
                 Pin::set(self.purpose - AGAIN).put(app);
-                return app.show_toast(b"PINs differ", b"type it again", false);
+                return app.toast_t(b"PINs differ", txt!("type it again"));
             }
             let s = &mut app.set;
             (s.pin, s.pin_len, s.pin_mode) = (self.value(), self.n, self.purpose - AGAIN);

@@ -483,6 +483,6 @@ pub(crate) fn send_beacon(app: &mut App, store: &impl ChannelStore) -> Result<()
     if !store.data().request(Op::BeaconNow) {
         return Err(("Beacon now", if app.set.callsign.as_bytes().is_empty() { "set a callsign first" } else { "callsign over 6" }));
     }
-    app.show_toast(b"Beacon now", b"done", false);
+    app.toast_t(b"Beacon now", txt!("done"));
     Ok(())
 }
