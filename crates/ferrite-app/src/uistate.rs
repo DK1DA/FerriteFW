@@ -286,6 +286,13 @@ fn q(l: &mut Line, s: &[u8]) {
     l.push(b"\"");
 }
 
+/// A space, then a quoted string.
+#[inline(never)]
+pub(crate) fn sq(l: &mut Line, s: &[u8]) {
+    l.push(b" ");
+    q(l, s);
+}
+
 /// ` key=` then a quoted string.
 fn kq(l: &mut Line, key: &str, s: &[u8]) {
     l.push(b" ");
@@ -401,8 +408,7 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
     if let Some(l) = d.ln() {
         l.push(b"screen ");
         l.push(if app.lpm_home() { b"LowPower".as_slice() } else { id(sc).as_bytes() }); // PWR-24.7
-        l.push(b" ");
-        q(l, sc.name().as_bytes());
+        sq(l, sc.name().as_bytes());
         let mut t = Buf::<10>::new();
         sc.title(app, &mut t);
         kq(l, "title", t.as_bytes());
@@ -516,8 +522,7 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         if let Some(l) = d.ln() {
             l.push(if t.center { b"popup ".as_slice() } else { b"toast " });
             q(l, t.head.as_bytes());
-            l.push(b" ");
-            q(l, t.body.as_bytes());
+            sq(l, t.body.as_bytes());
         }
     }
     if app.qmenu.is_some() {
@@ -525,10 +530,8 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
             if let Some(l) = d.ln() {
                 l.push(b"qmenu ");
                 q(l, key.as_bytes());
-                l.push(b" ");
-                q(l, name.as_bytes());
-                l.push(b" ");
-                q(l, v.as_bytes());
+                sq(l, name.as_bytes());
+                sq(l, v.as_bytes());
             }
         }
     }
@@ -538,10 +541,8 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
     if let Some(l) = d.ln() {
         l.push(b"hints");
         for (k, v) in sc.hints(app).as_slice() {
-            l.push(b" ");
-            q(l, k.as_bytes());
-            l.push(b" ");
-            q(l, v.as_bytes());
+            sq(l, k.as_bytes());
+            sq(l, v.as_bytes());
         }
     }
 }
@@ -552,8 +553,7 @@ fn row(d: &mut Desc, num: u8, name: &[u8], value: &[u8], sel: bool, dot: bool, g
     if let Some(l) = d.ln() {
         let _ = uwrite!(l, "row {} ", num);
         q(l, name);
-        l.push(b" ");
-        q(l, value);
+        sq(l, value);
         for (on, w) in [(sel, " sel"), (dot, " dot"), (grey, " grey")] {
             if on {
                 l.push(w.as_bytes());
@@ -567,8 +567,7 @@ fn help(d: &mut Desc, at: &[u8], text: &[u8]) {
     if let Some(l) = d.ln() {
         l.push(b"help ");
         q(l, at);
-        l.push(b" ");
-        q(l, text);
+        sq(l, text);
     }
 }
 
@@ -616,8 +615,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
             if let Some(l) = d.ln() {
                 l.push(b"recent");
                 for r in app.recent.iter().flatten() {
-                    l.push(b" ");
-                    q(l, r.label().as_bytes());
+                    sq(l, r.label().as_bytes());
                 }
                 if a.row >= advanced::RECENT {
                     kn(l, "sel", (a.row - advanced::RECENT) as u32 + 1);
@@ -674,10 +672,8 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 if let Some(l) = d.ln() {
                     l.push(b"message ");
                     q(l, head.as_bytes());
-                    l.push(b" ");
-                    q(l, b.as_bytes());
-                    l.push(b" ");
-                    q(l, text.as_bytes());
+                    sq(l, b.as_bytes());
+                    sq(l, text.as_bytes());
                 }
             } else if !matches!(i.page, info::Page::Help(_)) {
                 let p = info::def(i.page);
@@ -695,8 +691,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 value::text_of(app, v.item, cur, &mut t);
                 l.push(b"value ");
                 q(l, v.item.name().as_bytes());
-                l.push(b" ");
-                q(l, t.as_bytes());
+                sq(l, t.as_bytes());
                 if let Some(why) = app.greyed(v.item) {
                     kq(l, "grey", why.as_bytes());
                 }
@@ -922,8 +917,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 if let Some(l) = d.ln() {
                     l.push(b"pos ");
                     q(l, a.as_bytes());
-                    l.push(b" ");
-                    q(l, b.as_bytes());
+                    sq(l, b.as_bytes());
                 }
                 for (name, v) in gps::tile_names().zip(tiles) {
                     row(d, 0, name, v.as_bytes(), false, false, false);
@@ -933,8 +927,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                     match &p.near {
                         Some((name, dist, deg)) => {
                             q(l, name.as_bytes());
-                            l.push(b" ");
-                            q(l, dist.as_bytes());
+                            sq(l, dist.as_bytes());
                             kn(l, "deg", *deg as u32);
                         }
                         None => l.push(b"\"\" \"None: # marks one here\""),
@@ -952,10 +945,8 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                     let (title, sub, age, _) = aprs::traffic_row(&r, data, app.set.units);
                     l.push(b"traffic ");
                     q(l, title.as_bytes());
-                    l.push(b" ");
-                    q(l, sub.as_bytes());
-                    l.push(b" ");
-                    q(l, age.as_bytes());
+                    sq(l, sub.as_bytes());
+                    sq(l, age.as_bytes());
                     if i == st.cur.sel {
                         l.push(b" sel");
                     }
@@ -1282,17 +1273,14 @@ fn zones_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, z: screens::zones::Zones,
     if let Some(l) = d.ln() {
         l.push(b"preview ");
         q(l, p.head.as_bytes());
-        l.push(b" ");
-        q(l, p.state.as_bytes());
+        sq(l, p.state.as_bytes());
     }
     for r in p.rows.iter().flatten() {
         if let Some(l) = d.ln() {
             l.push(b"pvrow ");
             q(l, r.name.as_bytes());
-            l.push(b" ");
-            q(l, r.place.as_bytes());
-            l.push(b" ");
-            q(l, r.freq.as_bytes());
+            sq(l, r.place.as_bytes());
+            sq(l, r.freq.as_bytes());
         }
     }
     if let Some(l) = d.ln() {
