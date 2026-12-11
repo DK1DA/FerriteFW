@@ -534,6 +534,33 @@ fn loading(live: &LiveAll) -> u8 {
     }
 }
 
+/// HF-3: the progress bar's percent: the Radio task's, or 0 before its first report (a report of 100 or more is
+/// the last load's end, or none).
+fn progress(live: &LiveAll) -> u8 {
+    Some(loading(live)).filter(|&p| p < 100).unwrap_or(0)
+}
+
+/// HF-19: a load asked for shows this long at most with no progress from the Radio task (it reports 0 as it
+/// starts the power-up, a few ms after the command), so a load the task didn't start can't hold the screen.
+const PATCH_WAIT_MS: u32 = 3_000;
+
+/// HF-19: the load asked for ([`send`]) holds the screen until the Radio task's progress has been seen and then
+/// its end (a report from before the command, the last load's "in", doesn't end it), or [`PATCH_WAIT_MS`] pass
+/// with no progress seen (a load the task didn't start).
+fn patch_wait(app: &mut App, live: &LiveAll) {
+    let r = &mut app.radio;
+    if r.hf_patch_at == 0 {
+        return;
+    }
+    let streaming = matches!(live.mode, ModeLive::Hf { loading, .. } if loading < 100);
+    r.hf_patch_seen |= streaming;
+    // signed: a command's time a hair past the tick's isn't a wait of 49 days
+    let waited = app.now.wrapping_sub(r.hf_patch_at) as i32;
+    if r.hf_patch_seen && !streaming || !r.hf_patch_seen && waited >= PATCH_WAIT_MS as i32 {
+        r.hf_patch_at = 0;
+    }
+}
+
 /// A seek that has found nothing by this gives up (the receiver stays where it stopped). Longer than the Radio
 /// task's own limit (15 s, then cancelled where it got to, which it reports): giving up first, as at 15 s, missed
 /// that report, so the screen kept the old frequency while the receiver sat elsewhere, and the next seek took
@@ -554,6 +581,15 @@ fn seek(app: &mut App, up: bool) {
 pub(crate) fn send(app: &mut App) {
     (app.radio.hf_tuned_at, app.radio.hf_counted) = (app.now, false);
     let h = &app.set.hf;
+    // HF-19: a sideband on the SI4732 (below 30 MHz, HF-10.1) after AM, chip 1 or off streams the patch in; the
+    // screen shows the load from this frame (the Radio task's first progress comes after the command)
+    let ssb = h.ssb() && h.freq < SSB_TOP;
+    if ssb && !app.radio.hf_ssb && app.radio.ssb_patch {
+        (app.radio.hf_patch_at, app.radio.hf_patch_seen) = (app.now.max(1), false);
+    } else if !ssb {
+        app.radio.hf_patch_at = 0;
+    }
+    app.radio.hf_ssb = ssb;
     app.out.push(RadioCmd::Hf { freq: h.freq, mode: h.mode, on: true });
 }
 
@@ -746,15 +782,15 @@ impl Hf {
     }
 
     /// HF-3, HF-19: the patch's progress shows while the Radio task reports it streaming (a sideband after AM, or
-    /// entering on one); entering in AM shows none.
+    /// entering on one), and from the command that asked for it until that first report; entering in AM shows none.
     fn patch_loading(self, app: &App, live: &LiveAll) -> bool {
-        app.radio.ssb_patch && matches!(live.mode, ModeLive::Hf { loading, .. } if loading < 100)
+        app.radio.ssb_patch && (app.radio.hf_patch_at != 0 || matches!(live.mode, ModeLive::Hf { loading, .. } if loading < 100))
     }
 
     /// The screen's values (HF-15) for the readback.
     pub(crate) fn shown(self, app: &App, live: &LiveAll) -> Shown {
         let h = app.set.hf;
-        let pct = loading(live);
+        let pct = progress(live);
         let (rssi, snr) = match live.mode {
             ModeLive::Hf { rssi, snr, .. } => (rssi, snr),
             _ => (-127, 0),
@@ -962,7 +998,8 @@ impl View for Hf {
         } else {
             me.heard = khz;
         }
-        if !self.loaded && !(app.radio.ssb_patch && loading(live) < 100) {
+        patch_wait(app, live);
+        if !self.loaded && !(app.radio.ssb_patch && (loading(live) < 100 || app.radio.hf_patch_at != 0)) {
             me.loaded = true;
             app.radio.hf_tuned_at = app.now;
         }
@@ -976,7 +1013,7 @@ impl View for Hf {
     }
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
-        let pct = loading(cx.live);
+        let pct = progress(cx.live);
         let loading = self.patch_loading(app, cx.live);
         app.new_page(lcd, Mix::new().h(&self.menu).get());
         let h = app.set.hf;

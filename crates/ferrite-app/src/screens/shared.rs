@@ -567,7 +567,7 @@ impl App {
             h12: self.set.clock == 1, // SBAR-2.1: MENU 0 6 6's 12 h
             // SBAR-2: the callsign stands in for a clock with no time source.
             call: if dev.clock_min.is_none() { Buf::from(self.set.callsign.as_bytes()) } else { Buf::new() },
-            gps: dev.gps,
+            gps: self.gps_shown(dev), // SBAR-7: follows 0 6 1 at once
             bt_on: self.bt_on(), // SBAR-8 (never in Low Power Mode, PWR-24)
             bt: dev.bt,
             battery: ferrite_core::battery::bars(dev.battery_pct), // SBAR-9: stock's bars, at the thresholds

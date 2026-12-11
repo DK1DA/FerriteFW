@@ -1490,6 +1490,18 @@ fn hf_36_same_mode_retune_keeps_the_speaker() {
     assert!(!keep(false, true, SiUp::Am, false), "onto a BK4829 (18 MHz and up in AM): quiet first");
 }
 
+/// PWR-23.5, HF-19 (decision 351): leaving HF mode powers the SI4732 down when HF's last tune was on it, or
+/// whenever it is up in SSB, so every sideband entry streams the patch again (the patch itself is the driver's to
+/// track: si4732's `patch_gone_with_every_power_up`).
+#[test]
+fn hf_19_leaving_powers_the_si4732_down() {
+    use chip::{hf_off_powers_down as down, SiUp};
+    assert!(down(true, SiUp::Ssb), "HF on the SI4732 in a sideband");
+    assert!(down(true, SiUp::Am), "HF on the SI4732 in AM");
+    assert!(down(false, SiUp::Ssb), "up in SSB though HF's last tune wasn't marked the SI4732's");
+    assert!(!down(false, SiUp::Other), "chip 1's range, the SI4732 already off: nothing");
+}
+
 /// DEC-23.2: 512 baud is the 1.2K mode (REG_58 0x00C1 with the enable bit) with the bit clock (REG_72, tone 2's
 /// word) set for 512, as 1200 and 2400 set theirs.
 #[test]

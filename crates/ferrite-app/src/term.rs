@@ -43,7 +43,8 @@ pub trait Sink {
     fn put(&mut self, b: &[u8]);
 }
 
-/// Terminal size limits (TERM-15): the prompt keeps what fits in the width.
+/// Terminal size limits: the prompt keeps what fits in the width (the size question outlived the VT100 pages,
+/// decision 570).
 pub const MIN_COLS: u8 = 80;
 pub const MAX_COLS: u8 = 200;
 pub const MIN_ROWS: u8 = 24;

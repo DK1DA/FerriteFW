@@ -296,7 +296,7 @@ impl Term {
                 match b {
                     b'A' => K::Up,
                     b'R' => {
-                        // The cursor position report: the terminal's size (TERM-15).
+                        // The cursor position report: the terminal's size (the prompt's width).
                         let (r, c) = (self.num[0], self.num[1]);
                         if r > 0 && c > 0 {
                             self.set_size(c, r);

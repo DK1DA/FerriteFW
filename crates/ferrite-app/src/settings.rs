@@ -265,8 +265,8 @@ pub struct Settings {
     pub scope_line: u8,
     pub scope_wf: bool,
     pub scope_mode: u8,
-    /// Unused, kept so the record's length stays: it held 0 9 9 3's Terminal colour (TERM-18) until the VT100
-    /// pages went (Dec 10, 2026). Never read; whatever an older record left there has no effect.
+    /// Unused, kept so the record's length stays: it held 0 9 9 3's Terminal colour until the VT100 pages went
+    /// (Dec 10, 2026, decision 570). Never read; whatever an older record left there has no effect.
     pub spare_colour: u8,
     /// 0 5 3: APRS mode, slot C as the APRS slot (APRS-15 – APRS-22; the takeover itself comes in milestone 5).
     pub aprs_mode: bool,

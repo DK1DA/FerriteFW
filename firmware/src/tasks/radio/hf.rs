@@ -34,7 +34,11 @@ impl Radio {
     pub(super) async fn hf(&mut self, freq: Freq10, mode: u8, on: bool) {
         self.seek_cancel(); // HF-31: a retune or off ends a seek
         if !on {
-            if self.hf.take().is_some_and(|h| h.si) {
+            // PWR-23.5, HF-19: the SI4732 powered down (and held in reset) on leaving, when HF's last tune was on it
+            // or whenever it is up in SSB, so the next sideband streams the patch again
+            let last_si = self.hf.take().is_some_and(|h| h.si);
+            let down = radio_chip::hf_off_powers_down(last_si, self.si_up());
+            if down {
                 let _ = broadcast(&mut self.si, BroadcastCmd::Off, self.si_opts).await;
             }
             self.tuned = [None; 2];
@@ -43,23 +47,25 @@ impl Radio {
             let mut s = Steps::default();
             let _ = self.path.rx(Rx::Bk(Sel::rx(f)), Cause::HfReceiver, now_ms() as u32, &mut s);
             self.run(&s).await;
-            log(b"hf off", 0);
+            log(b"hf off, si4732 powered down ", down as u32); // PWR-23.5
             return;
         }
         // HF-10.1 (decision 446): SSB and CW stay on the SI4732 to 30 MHz (chip 1 has no SSB), an experiment past 18
         let si = freq < mhz(18) || matches!(mode, MODE_USB | MODE_LSB | MODE_CW) && freq < mhz(30);
         let was = self.hf.replace(HfOn { freq, mode, si });
+        if si && matches!(mode, MODE_USB | MODE_LSB | MODE_CW) && !self.si.patched() {
+            // HF-3, HF-19: a load is coming (the power-up, the patch, the crystal's wait): its progress at 0 now, so
+            // the screen shows the load through the power-up, not the tuned screen until the first records go
+            self.live.mode = ModeLive::Hf { freq, rssi: -127, snr: 0, si4732: true, loading: 0 };
+            LIVE.sender().send(self.live);
+        }
         for n in 0..2u8 {
             if !(n == 1 && !si) {
                 self.tune_chip(n, None).await;
             }
         }
         // HF-36 (ferrite#313, decision 500): a same-mode retune on the SI4732 keeps the speaker amplifier on
-        let up = match self.si.mode() {
-            Some(SiMode::Am) => radio_chip::SiUp::Am,
-            Some(SiMode::Ssb) => radio_chip::SiUp::Ssb,
-            _ => radio_chip::SiUp::Other,
-        };
+        let up = self.si_up();
         let want_ssb = matches!(mode, MODE_USB | MODE_LSB | MODE_CW);
         if !radio_chip::hf_keeps_speaker(si, was.is_some_and(|h| h.si), up, want_ssb) {
             speaker(false);
@@ -91,13 +97,22 @@ impl Radio {
         self.hf_poll();
     }
 
+    /// What the SI4732 is up in (HF-36, HF-19).
+    fn si_up(&self) -> radio_chip::SiUp {
+        match self.si.mode() {
+            Some(SiMode::Am) => radio_chip::SiUp::Am,
+            Some(SiMode::Ssb) => radio_chip::SiUp::Ssb,
+            _ => radio_chip::SiUp::Other,
+        }
+    }
+
     /// HF-19: the SI4732 in SSB (USB, LSB; CW as USB [`ferrite_core::ssb::CW_PITCH_HZ`] low): powered up with the
     /// patch and the patch streamed in when it isn't in SSB yet (HF-3's progress), then tuned to its 28 kHz grid
     /// point with the rest on the BFO (HF-19.1); a move that keeps the grid point and sideband only sets the BFO.
     async fn si_ssb(&mut self, freq: Freq10, mode: u8) -> Result<(), si4732::Error> {
         let d = &mut BusyDelay;
         let (khz, usb, bfo) = ferrite_core::ssb::tune(freq, mode == MODE_USB, mode == MODE_CW);
-        if self.si.mode() != Some(SiMode::Ssb) {
+        if !self.si.patched() {
             self.ssb_at = None;
             if self.si.mode().is_some() {
                 self.si.power_down(d)?;
@@ -119,6 +134,7 @@ impl Radio {
             // crystal's 550 ms before the first tune (stock waits it out first)
             let up = now_ms();
             self.ssb_patch(freq).await?;
+            self.si.patch_done(); // HF-19: only a whole patch; any power-up (AM, FM, SSB) or power-down clears it
             let settled = up + 550;
             if now_ms() < settled {
                 Timer::after_millis(settled - now_ms()).await;

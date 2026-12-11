@@ -468,6 +468,13 @@ pub fn hf_keeps_speaker(si: bool, was_si: bool, up: SiUp, want_ssb: bool) -> boo
     si && was_si && up == if want_ssb { SiUp::Ssb } else { SiUp::Am }
 }
 
+/// PWR-23.5, HF-19: leaving HF mode, whether the SI4732 is powered down (and held in reset): when HF's last tune
+/// was on it (`last_on_si`), or whenever it is up in SSB (only HF mode runs SSB), so it never stays powered after HF
+/// mode and the next sideband streams the patch again (the driver's `patched` goes with the power-down).
+pub fn hf_off_powers_down(last_on_si: bool, up: SiUp) -> bool {
+    last_on_si || up == SiUp::Ssb
+}
+
 /// What the transmitting chip is set to before the path plan keys it (TX-23).
 #[cfg(feature = "tx")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

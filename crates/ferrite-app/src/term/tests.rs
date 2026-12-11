@@ -227,8 +227,9 @@ fn never_overfills_the_sink() {
     assert!(r.bottom().contains("Theme"), "{}", r.vt.text());
 }
 
-/// TERM-15: the reply to the size question sets the size; arrows (CSI and SS3) and other keys' sequences are taken
-/// whole and dropped, Up bringing the last command back; ESC then another byte is Esc, then that byte.
+/// TERM-16: Up brings the last command back (CSI or SS3), Esc clears the line, Ctrl-L prints the banner again; other
+/// keys' sequences are taken whole and dropped; ESC then another byte is Esc, then that byte. The reply to the size
+/// question still sets the size (the prompt's width).
 #[test]
 fn escape_sequences() {
     let mut r = Rig::main();

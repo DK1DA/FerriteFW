@@ -574,3 +574,40 @@ fn readback_enum_words() {
     status_line(&t.app, &t.live, &mut l);
     assert!(String::from_utf8_lossy(l.as_bytes()).contains(" mode=acars "), "{:?}", l.as_bytes());
 }
+
+/// SBAR-7, GPS-6, GPS-1: the bar's GPS mark follows 0 6 1 on the first frame after it changes, not the GPS task's
+/// next report (about once a second; on black the readback kept `gps=searching` 1.7 to 2 s after Off): Off is no
+/// icon at once, On is searching at once (then fix once the task reports one); Auto shows what the task reports,
+/// as the module may be off (GPS-1.5). The Status page's GPS row says the same as the bar.
+#[test]
+fn gps_icon_follows_the_setting_at_once() {
+    use crate::settings::{GPS_AUTO, GPS_OFF, GPS_ON};
+    let mut t = T::new();
+    let gps = |t: &T, g: GpsState| {
+        let v = ui_dev(t, &Device { gps: g, ..Default::default() });
+        let bar = find(&v, "bar");
+        let w = bar.split(" gps=").nth(1).and_then(|s| s.split(' ').next()).unwrap_or("?").to_owned();
+        (w, t.app.gps_shown(&Device { gps: g, ..Default::default() }))
+    };
+    t.app.settings_mut().gps = GPS_ON;
+    assert_eq!(gps(&t, GpsState::Fix), ("fix".to_owned(), GpsState::Fix), "On, a fix reported");
+    t.app.settings_mut().gps = GPS_OFF;
+    assert_eq!(gps(&t, GpsState::Fix).0, "off", "Off: no icon, before the task's report (it still says fix)");
+    assert_eq!(gps(&t, GpsState::Searching).0, "off");
+    t.app.settings_mut().gps = GPS_ON;
+    assert_eq!(gps(&t, GpsState::Off).0, "searching", "On: searching at once, the task still saying off");
+    assert_eq!(gps(&t, GpsState::Fix).0, "fix", "then the fix the task reports");
+    t.app.settings_mut().gps = GPS_AUTO;
+    for g in [GpsState::Off, GpsState::Searching, GpsState::Fix] {
+        assert_eq!(gps(&t, g).1, g, "Auto: as the task reports");
+    }
+    // The Status page's GPS row, as the bar.
+    t.open(Dest::Status);
+    t.wait(300);
+    for (set, dev, row) in [(GPS_OFF, GpsState::Fix, "Off"), (GPS_ON, GpsState::Off, "Searching")] {
+        t.app.settings_mut().gps = set;
+        let v = ui_dev(&t, &Device { gps: dev, ..Default::default() });
+        let l = v.iter().find(|l| l.contains("\"GPS\"")).unwrap_or_else(|| panic!("no GPS row in {v:#?}"));
+        assert!(l.contains(&std::format!("\"{row}\"")), "{l}");
+    }
+}
