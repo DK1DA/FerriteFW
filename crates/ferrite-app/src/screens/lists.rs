@@ -128,7 +128,7 @@ crate::screens::shared::mix_fields!(Cursor { sel, top });
 
 impl Cursor {
     /// The next shown index after (d > 0) or before `from`, if any.
-    fn next(from: u16, d: i32, n: u16, keep: &impl Fn(u16) -> bool) -> Option<u16> {
+    fn next(from: u16, d: i32, n: u16, keep: &dyn Fn(u16) -> bool) -> Option<u16> {
         if d > 0 {
             (from + 1..n).find(|&i| keep(i))
         } else {
@@ -137,7 +137,7 @@ impl Cursor {
     }
 
     /// The first shown index.
-    pub fn first(n: u16, keep: &impl Fn(u16) -> bool) -> Cursor {
+    pub fn first(n: u16, keep: &dyn Fn(u16) -> bool) -> Cursor {
         let i = (0..n).find(|&i| keep(i)).unwrap_or(0);
         Cursor { sel: i, top: i }
     }
@@ -147,7 +147,7 @@ impl Cursor {
     /// Once round the list, the steps left are taken modulo the shown items it found: a fast turn over a sparse
     /// view (a band view on a full radio: a few channels among 4000 records) went round it again for each, a pass
     /// over the records each time (sim/tests/limits.rs, Nov 17, 2026).
-    pub fn step(self, d: i32, n: u16, vis: u16, keep: &impl Fn(u16) -> bool) -> Cursor {
+    pub fn step(self, d: i32, n: u16, vis: u16, keep: &dyn Fn(u16) -> bool) -> Cursor {
         let mut sel = self.sel;
         let mut left = d.unsigned_abs().min(n as u32);
         let mut taken = 0u32;
@@ -173,7 +173,7 @@ impl Cursor {
     }
 
     /// Scrolls so `sel` is on the page.
-    pub fn shown(self, n: u16, vis: u16, keep: &impl Fn(u16) -> bool) -> Cursor {
+    pub fn shown(self, n: u16, vis: u16, keep: &dyn Fn(u16) -> bool) -> Cursor {
         let (sel, mut top) = (self.sel, self.top);
         if sel < top || !keep(top) {
             top = sel;
@@ -196,7 +196,7 @@ impl Cursor {
 
     /// DISP-24: whether there are shown items above the page or below its `rows` (a full page of `vis`).
     /// Cheap for a dense filter: each side stops at the first kept item found.
-    pub fn more(self, n: u16, vis: u16, rows: usize, keep: &impl Fn(u16) -> bool) -> bool {
+    pub fn more(self, n: u16, vis: u16, rows: usize, keep: &dyn Fn(u16) -> bool) -> bool {
         if (0..self.top.min(n)).any(keep) {
             return true;
         }
@@ -219,7 +219,7 @@ impl Cursor {
     }
 
     /// The indexes on the page, top first, through `f(row, index)`.
-    pub fn rows(self, n: u16, vis: u16, keep: &impl Fn(u16) -> bool, mut f: impl FnMut(usize, u16)) -> usize {
+    pub fn rows(self, n: u16, vis: u16, keep: &dyn Fn(u16) -> bool, mut f: impl FnMut(usize, u16)) -> usize {
         let mut row = 0;
         let mut i = self.top;
         while row < vis as usize && i < n {
@@ -380,7 +380,7 @@ impl App {
     /// DISP-24: the scroll cue beside a list page drawn by [`Cursor::rows`] (`rows` of `vis`, `h` each, from
     /// [`LIST_Y`]); the thumb's place is the top index's share of `n` (for a filtered list, of the whole store).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn list_cue(&mut self, lcd: &mut impl Panel, cur: Cursor, n: u16, vis: u16, h: i32, rows: usize, keep: &impl Fn(u16) -> bool) {
+    pub(crate) fn list_cue(&mut self, lcd: &mut impl Panel, cur: Cursor, n: u16, vis: u16, h: i32, rows: usize, keep: &dyn Fn(u16) -> bool) {
         let more = cur.more(n, vis, rows, keep);
         self.scroll_cue(lcd, (0, vis as usize), LIST_Y, vis as i32 * h, more, cur.top as u32, vis as u32, n as u32);
     }
