@@ -1,20 +1,30 @@
-//! String tables as one string: a list's items NUL-separated in flash instead of a table of 8-byte slices.
+//! String tables as one string: a list's items, each ended by a NUL, in flash instead of a table of 8-byte slices.
+//! Read with a plain byte loop (core's `char` splitting is generic code that lands in fast flash).
 
-/// Item `i` of a NUL-separated list (None past the end).
+/// The items of a NUL-ended list, in order.
+#[derive(Clone)]
+pub struct Iter(&'static str);
+
+impl Iterator for Iter {
+    type Item = &'static str;
+
+    fn next(&mut self) -> Option<&'static str> {
+        let n = self.0.as_bytes().iter().position(|&c| c == 0)?;
+        let item = self.0.get(..n)?;
+        self.0 = self.0.get(n + 1..)?;
+        Some(item)
+    }
+}
+
+/// A NUL-ended list's items.
+pub fn items(list: &'static str) -> Iter {
+    Iter(list)
+}
+
+/// Item `i` of a NUL-ended list (None past the end).
 #[inline(never)]
 pub fn nth(list: &'static str, i: usize) -> Option<&'static str> {
-    let b = list.as_bytes();
-    let (mut start, mut k) = (0, 0);
-    for (j, &c) in b.iter().enumerate() {
-        if c == 0 {
-            if k == i {
-                return list.get(start..j);
-            }
-            k += 1;
-            start = j + 1;
-        }
-    }
-    if k == i { list.get(start..) } else { None }
+    items(list).nth(i)
 }
 
 #[cfg(test)]
@@ -23,7 +33,8 @@ mod tests {
 
     #[test]
     fn items_by_number() {
-        let l = "\0News\0Sport";
+        let l = "\0News\0Sport\0";
         assert_eq!((nth(l, 0), nth(l, 1), nth(l, 2), nth(l, 3)), (Some(""), Some("News"), Some("Sport"), None));
+        assert_eq!(items(l).count(), 3);
     }
 }

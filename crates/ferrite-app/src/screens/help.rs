@@ -14,7 +14,7 @@ pub(crate) type Row = (&'static str, &'static str);
 
 /// A table's rows: "key|action" items, each ended by a NUL (one string, not a table of slice pairs).
 pub(crate) fn rows_of(t: &'static str) -> impl Iterator<Item = Row> + Clone {
-    t.split_terminator('\0').map(|r| r.split_once('|').unwrap_or(("", r)))
+    ferrite_core::strtab::items(t).map(|r| r.split_once('|').unwrap_or(("", r)))
 }
 
 /// Where the action column starts; keys are drawn in bold from x = 8, as in the hint bar.

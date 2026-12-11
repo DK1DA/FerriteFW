@@ -199,16 +199,16 @@ impl App {
 /// The programme types (BCR-26.8): RBDS's North American list (NRSC-4) in the US and Canada, RDS's (EN 50067)
 /// elsewhere; empty for 0 (none) and RBDS's unassigned 24-28. At most 15 characters: the card's header holds
 /// "123 · " and the name beside "muted". Consts, so in slow flash (read twice a second at most).
-/// The programme types by number, NUL-separated (`strtab::nth`).
+/// The programme types by number, each NUL-ended (`strtab::nth`).
 const PTY_RBDS: &str = "\
     \0News\0Information\0Sports\0Talk\0Rock\0Classic rock\0Adult hits\0Soft rock\0Top 40\0Country\0\
     Oldies\0Soft\0Nostalgia\0Jazz\0Classical\0Rhythm & blues\0Soft R&B\0Language\0Religious music\0\
-    Religious talk\0Personality\0Public\0College\0\0\0\0\0\0Weather\0Emergency test\0Emergency";
+    Religious talk\0Personality\0Public\0College\0\0\0\0\0\0Weather\0Emergency test\0Emergency\0";
 const PTY_RDS: &str = "\
     \0News\0Current affairs\0Information\0Sport\0Education\0Drama\0Culture\0Science\0Varied\0Pop music\0\
     Rock music\0Easy listening\0Light classical\0Classical\0Other music\0Weather\0Finance\0Children's\0\
     Social affairs\0Religion\0Phone-in\0Travel\0Leisure\0Jazz\0Country\0National music\0Oldies\0\
-    Folk music\0Documentary\0Alarm test\0Alarm";
+    Folk music\0Documentary\0Alarm test\0Alarm\0";
 
 pub fn pty_name(pty: u8, region: Option<Region>) -> &'static str {
     let rbds = matches!(region, Some(Region::Us | Region::Canada));

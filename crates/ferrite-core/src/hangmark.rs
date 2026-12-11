@@ -93,19 +93,19 @@ pub mod radio {
     pub const SLEEP: u8 = 18;
 }
 
-const TASKS: &str = "-\0ui\0storage\0link\0gps";
+const TASKS: &str = "-\0ui\0storage\0link\0gps\0";
 // SAFE-8.5: from clock.autostep on, `clocktree::Step` in its declared order
 const UI_STEPS: &str = "\
     wait\0ports\0link\0aprs\0store\0gps\0draw\0lights\0input\0tick\0sat\0clock.tick\0clock.autostep\0\
     clock.crystal\0clock.apb\0clock.plloff\0clock.dividers\0clock.pllconfig\0clock.lock\0clock.pll\0\
-    clock.autostepoff";
-const WORK_STEPS: &str = "wait\0work";
-const IRQS: &str = "-\0radio\0dsp\0input";
+    clock.autostepoff\0";
+const WORK_STEPS: &str = "wait\0work\0";
+const IRQS: &str = "-\0radio\0dsp\0input\0";
 const RADIO_STEPS: &str = "\
     wait\0cmd\0tick\0hf\0sat\0acars\0xb\0tx\0scope\0counter\0tsearch\0squelch\0decoders\0scan\0watch\0\
-    path\0audio\0apply\0sleep";
+    path\0audio\0apply\0sleep\0";
 
-/// The names are NUL-separated strings (`strtab::nth`), not tables of slices.
+/// The names are NUL-ended lists (`strtab::nth`), not tables of slices.
 fn name(names: &'static str, i: u8) -> &'static str {
     crate::strtab::nth(names, i as usize).unwrap_or("?")
 }
@@ -121,7 +121,7 @@ pub fn names(marks: u32) -> [&'static str; 4] {
     let b = marks.to_le_bytes();
     let steps = match b[THREAD] {
         task::UI => UI_STEPS,
-        task::NONE => "-",
+        task::NONE => "-\0",
         _ => WORK_STEPS,
     };
     let step = if b[THREAD] == task::NONE { "-" } else { name(steps, b[STEP]) };
@@ -144,8 +144,8 @@ mod tests {
         assert_eq!(names(marks(task::NONE, 3, irq::DSP, radio::SLEEP)), ["-", "-", "dsp", "sleep"]);
         assert_eq!(names(marks(9, 9, 9, 99)), ["?", "?", "?", "?"]);
         assert_eq!(names(0), ["-", "-", "-", "wait"]);
-        assert_eq!(RADIO_STEPS.split('\0').count(), radio::SLEEP as usize + 1);
-        assert_eq!(UI_STEPS.split('\0').count(), ui::CLOCK_STEP as usize + 9);
+        assert_eq!(crate::strtab::items(RADIO_STEPS).count(), radio::SLEEP as usize + 1);
+        assert_eq!(crate::strtab::items(UI_STEPS).count(), ui::CLOCK_STEP as usize + 9);
         assert_eq!(names(marks(task::UI, ui::CLOCK_STEP + 1, 0, 0))[1], "clock.crystal");
     }
 }

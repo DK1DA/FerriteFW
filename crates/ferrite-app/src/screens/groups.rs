@@ -39,7 +39,7 @@ pub struct Items(&'static str);
 
 impl Items {
     pub fn iter(self) -> ItemIter {
-        self.0.split_terminator('\0').map(Entry)
+        ferrite_core::strtab::items(self.0).map(Entry)
     }
 
     pub fn len(self) -> usize {
@@ -60,7 +60,7 @@ impl Items {
     }
 }
 
-pub type ItemIter = core::iter::Map<core::str::SplitTerminator<'static, char>, fn(&'static str) -> Entry>;
+pub type ItemIter = core::iter::Map<ferrite_core::strtab::Iter, fn(&'static str) -> Entry>;
 
 impl IntoIterator for Items {
     type Item = Entry;
