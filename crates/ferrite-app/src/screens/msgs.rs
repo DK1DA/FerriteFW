@@ -379,9 +379,8 @@ impl View for Msgs {
                 app.empty(lcd, b"No such message", b"");
             }
             if let Some(m) = k.and_then(|k| data.message(k)) {
-                let (mut time, mut st, mut age) = (Buf::<12>::new(), Buf::<16>::new(), Buf::<12>::new());
+                let (mut time, mut st) = (Buf::<12>::new(), Buf::<16>::new());
                 let c = row(&m, &mut time, &mut st);
-                age_text(m.ago_s, &mut age);
                 // APRS-6.5: a message to us says which of our addresses it was sent to (with or without the SSID)
                 let mut to = Buf::<16>::new();
                 if m.inbound && !m.to.is_empty() {
@@ -391,19 +390,9 @@ impl View for Msgs {
                     to.push(if m.inbound { b"Received" } else { b"Sent" });
                 }
                 let top = Row2 { tag: if m.inbound { b"From" } else { b"To" }, title: m.peer.as_bytes(), big: true, right: time.as_bytes(), sub: to.as_bytes(), ..Row2::default() };
-                if app.dirty(R_TOP, Mix::new().h(&top).get()) {
-                    row2(lcd, 22, &top, w::Cue::default());
-                }
-                let mut b = Buf::<40>::new();
                 // The clock time is in the header: here how long ago, and for a sent message its state.
-                let y = app.kv(lcd, 0, 58, 0, &w::KV_DETAIL, b"Age", if m.ago_s == crate::data::AGO_UNKNOWN { &b"Before restart"[..] } else { ferrite_ui::v!(b, "{} ago", Txt(age.as_bytes())) }, TEXT, false);
                 let (l, v): (&[u8], &[u8]) = if m.inbound { (b"", b"") } else { (b"State", st.as_bytes()) };
-                app.kv(lcd, 1, y, 0, &w::KV_DETAIL, l, v, c, false);
-                if app.dirty(R_NOTE, Mix::new().h(&m.text).get()) {
-                    ferrite_ui::canvas::banded(lcd, 0, 100, 240, 196, BG, |b| {
-                        wrap(b, 8, 104, 224, 296, m.text.as_bytes(), TEXT);
-                    });
-                }
+                opened(app, lcd, &top, m.ago_s, (l, v, c), &m.text);
             }
             return;
         }
@@ -492,22 +481,28 @@ impl View for Msgs {
 
 /// APRS-6.4: a message to everyone, opened: as a message to us, its addressee (CQ, QST or ALL) under the sender.
 fn notice_page(app: &mut App, lcd: &mut impl Panel, clock_min: Option<u16>, n: &crate::data::Notice) {
-    let (mut time, mut age) = (Buf::<12>::new(), Buf::<12>::new());
+    let mut time = Buf::<12>::new();
     clock_text(clock_min, n.ago_s, &mut time);
-    age_text(n.ago_s, &mut age);
     let mut sub = Buf::<16>::new();
     sub.push(b"To ");
     sub.push(n.to.as_bytes());
     let top = Row2 { tag: b"From", title: n.from.as_bytes(), big: true, right: time.as_bytes(), sub: sub.as_bytes(), ..Row2::default() };
-    if app.dirty(R_TOP, Mix::new().h(&top).get()) {
-        row2(lcd, 22, &top, w::Cue::default());
+    opened(app, lcd, &top, n.ago_s, (b"", b"", TEXT), &n.text);
+}
+
+/// An opened message or notice's page (APRS-6.4, APRS-6.5): the header row, how long ago, a second detail (a sent
+/// message's state: label, value, colour), the text.
+fn opened(app: &mut App, lcd: &mut impl Panel, top: &Row2, ago_s: u32, (l, v, c): (&[u8], &[u8], u16), text: &Buf<67>) {
+    if app.dirty(R_TOP, Mix::new().h(top).get()) {
+        row2(lcd, 22, top, w::Cue::default());
     }
-    let mut b = Buf::<40>::new();
-    let y = app.kv(lcd, 0, 58, 0, &w::KV_DETAIL, b"Age", ferrite_ui::v!(b, "{} ago", Txt(age.as_bytes())), TEXT, false);
-    app.kv(lcd, 1, y, 0, &w::KV_DETAIL, b"", b"", TEXT, false);
-    if app.dirty(R_NOTE, Mix::new().h(&n.text).get()) {
+    let (mut age, mut b) = (Buf::<12>::new(), Buf::<40>::new());
+    age_text(ago_s, &mut age);
+    let y = app.kv(lcd, 0, 58, 0, &w::KV_DETAIL, b"Age", if ago_s == crate::data::AGO_UNKNOWN { &b"Before restart"[..] } else { ferrite_ui::v!(b, "{} ago", Txt(age.as_bytes())) }, TEXT, false);
+    app.kv(lcd, 1, y, 0, &w::KV_DETAIL, l, v, c, false);
+    if app.dirty(R_NOTE, Mix::new().h(text).get()) {
         ferrite_ui::canvas::banded(lcd, 0, 100, 240, 196, BG, |b| {
-            wrap(b, 8, 104, 224, 296, n.text.as_bytes(), TEXT);
+            wrap(b, 8, 104, 224, 296, text.as_bytes(), TEXT);
         });
     }
 }
@@ -702,16 +697,21 @@ type Cand = (Buf<16>, bool, usize);
 /// Candidate `i` for `keys` after `head` (TEXT-2, TEXT-4): the dictionary's matches best first, each followed by
 /// its short form, and by a phrase's when the words before it in `head` complete one (see you + later → CUL).
 fn candidate(keys: &[u8], head: &[u8], i: usize) -> Option<Cand> {
-    let mut k = 0;
+    let mut k = i;
     for n in 0.. {
         let w = crate::words::nth(keys, n)?;
+        if k == 0 {
+            return Some((w.text, w.caps, 0));
+        }
+        k -= 1;
+        // the word's short form, then a phrase's, each when there is one; only the one picked is copied out
         let short = crate::words::short(w.text.as_bytes()).map(|s| (s, 0));
         let phrase = crate::words::phrase(head, w.text.as_bytes());
-        for c in [Some((w.text, w.caps, 0)), short.map(|(s, d)| (Buf::from(s), true, d)), phrase.map(|(s, d)| (Buf::from(s), true, d))].into_iter().flatten() {
-            if k == i {
-                return Some(c);
+        for (s, d) in [short, phrase].into_iter().flatten() {
+            if k == 0 {
+                return Some((Buf::from(s), true, d));
             }
-            k += 1;
+            k -= 1;
         }
     }
     None
@@ -1114,21 +1114,19 @@ impl View for Compose {
                 (s.key, s.tail) = (0, 0);
                 s.case = 0;
             }
-            // APRS-50: the comment as typed is kept; an empty one is none
-            (Key::Menu, Short) if s.comment_on() => {
-                app.back();
-                let gone = app.aprs_cfg().comment_text().is_empty();
-                return app.toast_t("Comment".as_bytes(), if gone { txt!("cleared") } else { txt!("kept") });
-            }
-            // APRS-57: the reply as typed; an empty one sends none
-            (Key::Menu, Short) if s.reply_on() => {
-                app.back();
-                let gone = app.aprs_cfg().reply_text().is_empty();
-                return app.toast_t("Auto reply".as_bytes(), if gone { txt!("cleared") } else { txt!("kept") });
-            }
+            // APRS-50: the comment as typed is kept, an empty one is none; APRS-57: the reply as typed, an empty
+            // one sends none; a quick message (TEXT-7) is kept
             (Key::Menu, Short) if s.quick_edit_on() => {
                 app.back();
-                return app.show_toast("Quick message".as_bytes(), b"kept", false);
+                let cfg = app.aprs_cfg();
+                let (what, gone): (&str, _) = if s.comment_on() {
+                    ("Comment", cfg.comment_text().is_empty())
+                } else if s.reply_on() {
+                    ("Auto reply", cfg.reply_text().is_empty())
+                } else {
+                    ("Quick message", false)
+                };
+                return app.toast_t(what.as_bytes(), if gone { txt!("cleared") } else { txt!("kept") });
             }
             (Key::Menu, Short) => return send(app, store),
             _ => return,
