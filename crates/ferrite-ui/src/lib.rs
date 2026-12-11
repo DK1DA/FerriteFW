@@ -36,6 +36,7 @@ pub mod prof;
 pub mod qr;
 pub mod reader;
 pub mod theme;
+mod thunk;
 pub mod text;
 pub mod widgets;
 

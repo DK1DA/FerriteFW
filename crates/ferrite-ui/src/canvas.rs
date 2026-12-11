@@ -11,6 +11,7 @@
 use crate::font4::{Font4, Mask4};
 use crate::gfx::Gfx;
 use crate::panel::Panel;
+use crate::thunk::Draw;
 
 /// Pixels in one band: 240 x 8.
 pub const BAND_PX: usize = 1920;
@@ -533,9 +534,10 @@ impl RleCache {
 /// once, recorded, and the recording is replayed into each band (DISP-29); a drawing too big to record runs once
 /// per band. On the host (`std`) a last pass hands the text hints to the panel, for the simulator's screen reading.
 #[inline]
-pub fn banded<P: Panel>(lcd: &mut P, x: i32, y: i32, w: i32, h: i32, bg: u16, mut draw: impl FnMut(&mut Band)) {
-    region(lcd, x, y, w, h, bg, &mut draw);
+pub fn banded<P: Panel, F: FnMut(&mut Band)>(lcd: &mut P, x: i32, y: i32, w: i32, h: i32, bg: u16, mut draw: F) {
+    region(lcd, x, y, w, h, bg, Draw::new(&mut draw));
 }
+
 
 /// [`banded`] for part of the screen drawn again (a box gone, the screen under it repainted): the drawing covers
 /// more than the region, and is meant to be cut at its edges. The same as [`banded`] on the radio; the host's
@@ -550,14 +552,14 @@ pub fn banded_part<P: Panel>(lcd: &mut P, x: i32, y: i32, w: i32, h: i32, bg: u1
 /// [`banded`]'s body, one copy for every caller: generic, it was copied into each call site, and DISP-29's recording
 /// branch made those copies 18 KB of slow flash (Oct 23, 2026).
 #[inline(never)]
-fn region(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, bg: u16, draw: &mut dyn FnMut(&mut Band)) {
+fn region(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, bg: u16, mut draw: Draw) {
     if w <= 0 || h <= 0 {
         return;
     }
     if let Some(r) = lcd.rec() {
         // inside a recording: the region, its drawing, its end (DISP-29)
         r.band(x, y, w, h, bg);
-        draw(&mut thru(lcd));
+        draw.run(&mut thru(lcd));
         if let Some(r) = lcd.rec() {
             r.put(&[OP_END]);
         }
@@ -565,7 +567,7 @@ fn region(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, bg: u16, draw: &m
     }
     if lcd.offscreen() {
         Gfx::fill(lcd, x, y, w, h, bg);
-        return draw(&mut thru(lcd));
+        return draw.run(&mut thru(lcd));
     }
     band_out(lcd, x, y, w, h, bg, draw);
 }
@@ -573,12 +575,12 @@ fn region(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, bg: u16, draw: &m
 /// What a region's bands draw: its recording, or the drawing itself once per band.
 enum Src<'a> {
     Rec(&'a [u8]),
-    Draw(&'a mut dyn FnMut(&mut Band)),
+    Draw(Draw<'a>),
 }
 
 /// [`banded`]'s bands: the buffer, and the recording at its start, live in this frame alone.
 #[inline(never)]
-fn band_out(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, bg: u16, draw: &mut dyn FnMut(&mut Band)) {
+fn band_out(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, bg: u16, mut draw: Draw) {
     let mut buf = [0u16; BAND_PX];
     // SAFETY: the first REC_MAX_PX pixels as bytes (u8 has no alignment, and any bytes are valid u16s after).
     let bytes = unsafe { core::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<u8>(), REC_MAX_PX * 2) };
@@ -586,7 +588,7 @@ fn band_out(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, bg: u16, draw: 
     if !rec.over {
         ran();
         let t0 = crate::prof::now();
-        draw(&mut thru(&mut rec));
+        draw.run(&mut thru(&mut rec));
         crate::prof::add(crate::prof::REC, t0);
     }
     let n = if rec.over { 0 } else { rec.n };
@@ -650,7 +652,7 @@ fn bands(lcd: &mut dyn Panel, px: &mut [u16], x: i32, y: i32, w: i32, h: i32, bg
                 Src::Rec(r) => replay(r, &mut band, false, &mut at),
                 Src::Draw(d) => {
                     ran();
-                    d(&mut band)
+                    d.run(&mut band)
                 }
             }
         }
@@ -667,7 +669,7 @@ fn bands(lcd: &mut dyn Panel, px: &mut [u16], x: i32, y: i32, w: i32, h: i32, bg
         let mut band = Band { buf: &mut [], x, y, w, h, win: (0, 0, 0, 0), cur: (0, 0), fwd: Some(lcd), thru: false, mask: None };
         match &mut src {
             Src::Rec(r) => replay(r, &mut band, false, &mut RleCache::default()),
-            Src::Draw(d) => d(&mut band),
+            Src::Draw(d) => d.run(&mut band),
         }
     }
 }
@@ -807,25 +809,25 @@ fn next_bit(b: &[u32], mut c: i32, end: i32, set: bool) -> i32 {
 /// As [`banded`], for a shape drawn over what is already on screen (a popup with rounded corners): only the
 /// pixels `draw` paints go to the panel, a run at a time, so the rest keeps what was under it.
 #[inline]
-pub fn banded_over<P: Panel>(lcd: &mut P, x: i32, y: i32, w: i32, h: i32, mut draw: impl FnMut(&mut Band)) {
-    over(lcd, x, y, w, h, &mut draw);
+pub fn banded_over<P: Panel, F: FnMut(&mut Band)>(lcd: &mut P, x: i32, y: i32, w: i32, h: i32, mut draw: F) {
+    over(lcd, x, y, w, h, Draw::new(&mut draw));
 }
 
 /// [`banded_over`]'s body, one copy for every caller (as [`region`]).
 #[inline(never)]
-fn over(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, draw: &mut dyn FnMut(&mut Band)) {
+fn over(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, mut draw: Draw) {
     if w <= 0 || h <= 0 {
         return;
     }
     if lcd.offscreen() {
-        return draw(&mut thru(lcd));
+        return draw.run(&mut thru(lcd));
     }
     band_over(lcd, x, y, w, h, draw);
 }
 
 /// [`banded_over`]'s bands: the buffer and mask live in this frame alone.
 #[inline(never)]
-fn band_over(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, draw: &mut dyn FnMut(&mut Band)) {
+fn band_over(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, mut draw: Draw) {
     let w = w.min(BAND_PX as i32);
     let rows = (BAND_PX as i32 / w).max(1);
     let mut buf = [0u16; BAND_PX];
@@ -838,7 +840,7 @@ fn band_over(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, draw: &mut dyn
         {
             let mut band =
                 Band { buf: &mut buf[..n], x, y: by, w, h: bh, win: (0, 0, 0, 0), cur: (0, 0), fwd: None, thru: false, mask: Some(&mut mask) };
-            draw(&mut band);
+            draw.run(&mut band);
         }
         for r in 0..bh {
             let mut c = 0;
@@ -861,7 +863,7 @@ fn band_over(lcd: &mut dyn Panel, x: i32, y: i32, w: i32, h: i32, draw: &mut dyn
     }
     if cfg!(feature = "std") {
         let mut band = Band { buf: &mut [], x, y, w, h, win: (0, 0, 0, 0), cur: (0, 0), fwd: Some(lcd), thru: false, mask: None };
-        draw(&mut band);
+        draw.run(&mut band);
     }
 }
 
