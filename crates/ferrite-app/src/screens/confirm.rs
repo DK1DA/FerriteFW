@@ -234,13 +234,6 @@ impl View for Confirm {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let (mut title, goes, kept, _) = words(self.ask);
-        // LINK-19.9: the readback's `ask "title" goes="..." kept="..."`
-        if let Some(l) = lcd.line_hint() {
-            l.push(b"ask ");
-            rb::q(l, title.as_bytes());
-            rb::kq(l, "goes", goes.map(crate::text::load).as_ref().map_or(&b""[..], |t| t.as_bytes()));
-            rb::kq(l, "kept", crate::text::load(kept).as_bytes());
-        }
         if self.since != 0 {
             title = ["Resetting in 3 s", "Resetting in 2 s", "Resetting in 1 s"][(app.now.wrapping_sub(self.since) / 1000).min(2) as usize];
         }

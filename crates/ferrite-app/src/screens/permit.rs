@@ -150,13 +150,6 @@ impl View for Permit {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, _cx: &Cx<impl ChannelStore>) {
         let on = app.set.permit_on;
-        // LINK-19.9, TONE-21: the readback's `permit on=1 col=N total="..."` (each step's pitch and length are rows)
-        if let Some(l) = lcd.line_hint() {
-            l.push(b"permit");
-            rb::kn(l, "on", on as u32);
-            rb::kn(l, "col", self.col as u32);
-            rb::kq(l, "total", total_text(app).as_bytes());
-        }
         if app.dirty(1, Mix::new().h(&on).get()) {
             let t: &[u8] = if on { b"On: plays at each PTT key-up" } else { b"Off: # turns it on" };
             w::field(lcd, 8, 224, 30, 48, 43, t, const { &w::st(&UI_12, SUB, BG, Align::Left) });

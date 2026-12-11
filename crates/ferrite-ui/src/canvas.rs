@@ -142,15 +142,6 @@ impl Panel for Band<'_> {
         }
     }
 
-    // Out of line: every screen that writes a readback line calls it (fast flash by name, memory.x).
-    #[inline(never)]
-    fn line_hint(&mut self) -> Option<&mut crate::text::Buf<256>> {
-        match &mut self.fwd {
-            Some(p) => p.line_hint(),
-            None => None,
-        }
-    }
-
     fn text_only(&self) -> bool {
         match &self.fwd {
             Some(p) if self.thru => p.text_only(),

@@ -173,7 +173,7 @@ fn refused_tool_stays_home() {
 /// The line under the PIN boxes (PIN-2, PIN-3): the attempts left or the wait.
 fn pin_note(t: &T) -> std::string::String {
     let Screen::Pin(p) = t.app.screen() else { panic!("not the PIN: {:?}", t.app.screen()) };
-    std::string::String::from_utf8_lossy(p.note(&t.app).0.as_bytes()).into_owned()
+    std::string::String::from_utf8_lossy(p.shown(&t.app).2.as_bytes()).into_owned()
 }
 
 /// Types digits on the PIN screen.

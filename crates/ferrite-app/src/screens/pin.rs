@@ -95,8 +95,7 @@ impl Pin {
 
     /// The line under the boxes (PIN-3): the wait after three wrong PINs, or the attempts left; amber once one
     /// was wrong.
-    #[inline(never)]
-    pub(crate) fn note(self, app: &App) -> (Buf<32>, bool) {
+    fn note(self, app: &App) -> (Buf<32>, bool) {
         let wait = self.waiting(app);
         let mut line = Buf::<32>::new();
         if wait > 0 {
@@ -111,14 +110,16 @@ impl Pin {
         (line, false)
     }
 
-    /// The heading and the line under it.
-    fn heading(self) -> (&'static [u8], &'static [u8]) {
-        match self.purpose {
-            AGAIN.. => (b"New PIN again", b"The same digits once more."),
-            SET.. => (b"New PIN", b"4 to 6 digits."),
-            CHANGE | OFF => (b"Current PIN", b"The PIN set on this radio."),
-            _ => (b"Enter PIN", b"This radio has a PIN."),
-        }
+    /// What the screen shows, for the UI readback (LINK-19): the heading, how many digits are typed (never the
+    /// digits), and the line under them.
+    pub(crate) fn shown(self, app: &App) -> (&'static str, u8, Buf<32>) {
+        let head = match self.purpose {
+            AGAIN.. => "New PIN again",
+            SET.. => "New PIN",
+            CHANGE | OFF => "Current PIN",
+            _ => "Enter PIN",
+        };
+        (head, self.n, self.note(app).0)
     }
 
     /// Seconds still to wait (PIN-3), rounded up: the wait owed, less what has run since it began counting in
@@ -389,7 +390,12 @@ impl View for Pin {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, _: &Cx<impl ChannelStore>) {
         let set = self.new_pin();
-        let (head, t) = self.heading();
+        let (head, t): (&[u8], &[u8]) = match self.purpose {
+            AGAIN.. => (b"New PIN again", b"The same digits once more."),
+            SET.. => (b"New PIN", b"4 to 6 digits."),
+            CHANGE | OFF => (b"Current PIN", b"The PIN set on this radio."),
+            _ => (b"Enter PIN", b"This radio has a PIN."),
+        };
         if app.dirty(R_TOP, Mix::new().h(&head).get()) {
             w::field(lcd, 10, 220, 40, 66, 60, head, const { &w::st(&UI_15B, TEXT, BG, Align::Center) });
             w::field(lcd, 10, 220, 70, 88, 84, t, const { &w::st(&UI_12, SUB, BG, Align::Center) });
@@ -422,14 +428,6 @@ impl View for Pin {
         // manual only.
         if self.blocks() && app.dirty(R_HELP, Mix::new().h(&app.set.owner).h(&app.set.email_more).h(&app.set.callsign).get()) {
             owner_lines(app, lcd);
-        }
-        // LINK-19.9, PIN-2, PIN-3: the readback's `pin "heading" typed="***" note="..."`: a star per digit typed (never
-        // the digits), the wait or attempts left
-        if let Some(l) = lcd.line_hint() {
-            l.push(b"pin ");
-            rb::q(l, self.heading().0);
-            rb::kq(l, "typed", &b"******"[..(self.n as usize).min(6)]);
-            rb::kq(l, "note", self.note(app).0.as_bytes());
         }
     }
 

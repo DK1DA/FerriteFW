@@ -13,8 +13,6 @@ use ferrite_ui::gfx::*;
 use ferrite_ui::panel::Panel;
 use ferrite_ui::text::Buf;
 use ferrite_ui::widgets::{self as w, Row, StatusBar};
-/// The readback's line writers, for the lines a screen writes as it draws (LINK-19.9, `Panel::line_hint`).
-pub(crate) use crate::uistate as rb;
 
 // Regions. Screens reuse the numbers; a screen change clears the content and forgets every hash.
 /// A region's hash after its box was just filled with its background: [`App::dirty_shape`] draws it without a

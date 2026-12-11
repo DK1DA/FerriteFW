@@ -340,14 +340,6 @@ impl View for Setup {
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let (page, ask) = (self.page, self.ask());
         let single = self.flags & SINGLE != 0;
-        // LINK-19.9: the readback's `setup page=N of=N head="..."`
-        if let Some(l) = lcd.line_hint() {
-            let (page, of, head) = self.heading();
-            l.push(b"setup");
-            rb::kn(l, "page", page as u32);
-            rb::kn(l, "of", of as u32);
-            rb::kq(l, "head", head.as_bytes());
-        }
         app.new_page(lcd, Mix::new().h(&page).get()); // the region page's cue too: drawn again on a return
         if lcd.text_only() {
             // LINK-19: the readback's rows and the summary's note (the summary's rows are its table's)

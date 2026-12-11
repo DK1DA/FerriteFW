@@ -93,10 +93,6 @@ impl ferrite_ui::panel::Panel for Rows<'_, '_> {
         help(self.0, at, text);
     }
 
-    fn line_hint(&mut self) -> Option<&mut Line> {
-        self.0.ln()
-    }
-
     fn offscreen(&self) -> bool {
         true
     }
@@ -300,8 +296,7 @@ struct Desc<'a> {
 }
 
 impl Desc<'_> {
-    /// The next line: Some(its buffer) if it is the one wanted. Out of line: called from every line written.
-    #[inline(never)]
+    /// The next line: Some(its buffer) if it is the one wanted.
     fn ln(&mut self) -> Option<&mut Line> {
         let me = self.n == self.want;
         self.n += 1;
@@ -315,7 +310,7 @@ impl Desc<'_> {
 }
 
 /// A string in double quotes: `"` and `\` escaped, the font's arrows as `^ v < >`, other control bytes as `?`.
-pub(crate) fn q(l: &mut Line, s: &[u8]) {
+fn q(l: &mut Line, s: &[u8]) {
     l.push(b"\"");
     for &c in s {
         match c {
@@ -332,7 +327,7 @@ pub(crate) fn q(l: &mut Line, s: &[u8]) {
 }
 
 /// ` key=` then a quoted string.
-pub(crate) fn kq(l: &mut Line, key: &str, s: &[u8]) {
+fn kq(l: &mut Line, key: &str, s: &[u8]) {
     l.push(b" ");
     l.push(key.as_bytes());
     l.push(b"=");
@@ -348,12 +343,12 @@ fn hang_place(l: &mut Line, at: Option<u32>) {
 }
 
 /// ` key=n`.
-pub(crate) fn kn(l: &mut Line, key: &str, n: u32) {
+fn kn(l: &mut Line, key: &str, n: u32) {
     let _ = uwrite!(l, " {}={}", key, n);
 }
 
 /// MHz with five decimals (10 Hz steps): "146.52000".
-pub(crate) fn mhz(l: &mut Line, f: Freq10) {
+fn mhz(l: &mut Line, f: Freq10) {
     let frac = f % 100_000;
     let _ = uwrite!(l, "{}.", f / 100_000);
     let mut d = 10_000;
@@ -363,7 +358,7 @@ pub(crate) fn mhz(l: &mut Line, f: Freq10) {
     }
 }
 
-pub(crate) fn letter(s: u8) -> u8 {
+fn letter(s: u8) -> u8 {
     b'A' + s
 }
 
@@ -666,14 +661,213 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
             aprs_card_line(app, cx, d);
             aprs_sq_line(app, cx, d);
         }
+        Screen::Advanced(a) => {
+            if let Some(l) = d.ln() {
+                l.push(b"recent");
+                for r in app.recent.iter().flatten() {
+                    l.push(b" ");
+                    q(l, r.label().as_bytes());
+                }
+                if a.row >= advanced::RECENT {
+                    kn(l, "sel", (a.row - advanced::RECENT) as u32 + 1);
+                }
+            }
+        }
+        Screen::Options(o) => {
+            if o.confirm {
+                let all = opts::rows(o.of);
+                let (label, _, h) = all[o.row as usize % all.len()];
+                ask(d, label.as_bytes(), b"?", crate::text::load(h).as_bytes());
+            }
+        }
         Screen::Status(s) => table(app, cx, &status::PAGE, Some(s.row), d),
         Screen::Link(l) if l.page == link::LinkPage::Status => table(app, cx, &link::STATUS, None, d),
+        Screen::Info(i) => {
+            let mut b = Buf::<40>::new();
+            if let Some((head, text, _)) = info::message(i.page, cx.dev, app.transferring(), &mut b) {
+                if let Some(l) = d.ln() {
+                    l.push(b"message ");
+                    q(l, head.as_bytes());
+                    l.push(b" ");
+                    q(l, b.as_bytes());
+                    l.push(b" ");
+                    q(l, text.as_bytes());
+                }
+            }
+        }
+        Screen::Value(v) => {
+            if let Some(l) = d.ln() {
+                let (cur, _) = value::cur(app, v.item);
+                let mut t = Buf::<16>::new();
+                value::text_of(app, v.item, cur, &mut t);
+                l.push(b"value ");
+                q(l, v.item.name().as_bytes());
+                l.push(b" ");
+                q(l, t.as_bytes());
+                if let Some(why) = app.greyed(v.item) {
+                    kq(l, "grey", why.as_bytes());
+                }
+            }
+        }
+        Screen::Confirm(c) => {
+            let (title, goes, kept, _) = confirm::words(c.ask);
+            if let Some(l) = d.ln() {
+                l.push(b"ask ");
+                q(l, title.as_bytes());
+                kq(l, "goes", goes.map(crate::text::load).as_ref().map_or(&b""[..], |t| t.as_bytes()));
+                kq(l, "kept", crate::text::load(kept).as_bytes());
+            }
+        }
+        Screen::Coming(c) => {
+            if let Some(l) = d.ln() {
+                let mut h = Buf::<32>::new();
+                c.dest.heading(&mut h);
+                l.push(b"coming ");
+                q(l, h.as_bytes());
+            }
+        }
+        Screen::TxRefused(t) => {
+            if let Some(l) = d.ln() {
+                l.push(b"refused");
+                slot_word(l, t.slot);
+                kq(l, "why", transmit::short(t.why).as_bytes());
+                kn(l, "beeps", app.refusal_beeps as u32); // SND-4: refusal beeps sent since power-on
+                if let Some((path, name, _)) = transmit::fix(app, t.why) {
+                    kq(l, "fix", path.as_bytes()); // TX-20: the menu path that fixes it, and what it is
+                    kq(l, "fixes", name.as_bytes());
+                }
+            }
+        }
+        Screen::Transmit(t) => {
+            if let Some(l) = d.ln() {
+                l.push(b"transmit");
+                slot_word(l, t.slot);
+                kn(l, "remote", app.remote_keyed() as u32);
+                kn(l, "dial", t.dial as u32);
+                kn(l, "secs", app.now.wrapping_sub(app.radio.t0) / 1000);
+                kn(l, "dry", app.dry_tx() as u32); // TX-48: "Dry TX: no RF" shown
+            }
+        }
+        Screen::Emergency(e) => {
+            if let Some(l) = d.ln() {
+                l.push(if e.aprs { b"aprs" as &[u8] } else { b"emergency" });
+                slot_word(l, e.slot);
+            }
+        }
+        Screen::Entry(e) => {
+            // LINK-19.4: what the entry screen draws: the digits, the slot and what they are for, the rows under them,
+            // the amber note and the help (the screen's own `Entry::info`, so the two can't differ).
+            let info = e.info(app, cx.store, cx.dev);
+            if let Some(l) = d.ln() {
+                l.push(b"entry ");
+                q(l, &e.buf[..e.n as usize % (e.buf.len() + 1)]);
+                slot_word(l, app.active);
+                kq(l, "what", e.what());
+                if !info.note.is_empty() {
+                    kq(l, "note", info.note);
+                }
+            }
+        }
         Screen::Zones(z) => zones_lines(app, cx, z, d),
+        Screen::Text(_) => {
+            if let Some(l) = d.ln() {
+                l.push(b"text ");
+                q(l, app.text.as_bytes());
+            }
+        }
         Screen::Hf(h) => hf_lines(app, cx, h, d),
         Screen::Sat(s) => sat_lines(app, &s, d),
         Screen::Sstv(s) => sstv_lines(app, cx, &s, d),
         Screen::Acars(a) => acars_lines(app, cx, &a, d),
+        Screen::Pin(p) => {
+            // PIN-2, PIN-3: the heading, a star per digit typed (never the digits), the wait or attempts left
+            if let Some(l) = d.ln() {
+                let (head, n, note) = p.shown(app);
+                l.push(b"pin ");
+                q(l, head.as_bytes());
+                kq(l, "typed", &b"******"[..(n as usize).min(6)]);
+                kq(l, "note", note.as_bytes());
+            }
+        }
+        Screen::ToneSearch(ts) => {
+            // TSRCH-2: the tone found ("" while searching), the slot's signal, the question, the last hits
+            if let Some(l) = d.ln() {
+                let mut t = Buf::<16>::new();
+                crate::slot::tone_text(ts.shown(app, cx.live), &mut t);
+                l.push(b"tsearch");
+                slot_word(l, ts.slot);
+                kq(l, "found", t.as_bytes());
+                let lv = cx.live.slots[ts.slot as usize];
+                kn(l, "open", lv.squelch_open as u32);
+                kq(l, "s", w::s_text(lv.rssi).as_bytes());
+                kn(l, "ask", ts.ask_tx as u32);
+                l.push(b" hits=");
+                let mut hits = Buf::<64>::new();
+                for h in app.radio.hits.iter().filter(|h| h.what != 0) {
+                    crate::slot::tone_text(h.what as u16, &mut t);
+                    if !hits.is_empty() {
+                        hits.push(b",");
+                    }
+                    hits.push(t.as_bytes());
+                }
+                q(l, hits.as_bytes());
+            }
+        }
+        Screen::Counter(c) => {
+            // TSRCH-6, TSRCH-11: the frequency (0 while listening) and level shown, live or the last hit's, held
+            if let Some(l) = d.ln() {
+                let (f, rssi, now) = c.shown(app, cx.live);
+                l.push(b"counter freq=");
+                mhz(l, f);
+                kq(l, "s", if f == 0 { Buf::new() } else { w::s_text(rssi) }.as_bytes());
+                kn(l, "meter", if f == 0 { 0 } else { w::meter_level(rssi) as u32 });
+                kn(l, "live", now as u32);
+                kn(l, "hold", c.hold as u32);
+            }
+        }
+        Screen::Permit(p) => {
+            // TONE-21: each step's pitch and length, the one picked, and the length played
+            if let Some(l) = d.ln() {
+                let _ = uwrite!(l, "permit on={} col={}", app.set.permit_on as u8, p.col);
+                kq(l, "total", super::screens::permit::total_text(app).as_bytes());
+            }
+        }
+        Screen::Squelch(sq) => {
+            // SQL-7, SQL-12: the level, open or closed, the live signal and the noise floor beside it
+            if let Some(l) = d.ln() {
+                let lv = cx.live.slots[app.active as usize];
+                let _ = uwrite!(l, "squelch level={}", app.sq_level(app.active));
+                kn(l, "open", lv.squelch_open as u32);
+                kq(l, "s", w::s_text(lv.rssi).as_bytes());
+                kq(l, "floor", sq.floor_text(lv.rssi, lv.squelch_open).as_bytes());
+            }
+        }
+        Screen::Scope(sc) => {
+            if let Some(l) = d.ln() {
+                l.push(b"scope centre=");
+                mhz(l, app.radio.centre);
+                kn(l, "step", scope::step_of(app) as u32 * 10);
+                let n = scope::bars_n(app);
+                kn(l, "bars", n as u32);
+                if let ferrite_core::msg::ModeLive::Scope { bars, n: swept, sweeps, .. } = cx.live.mode {
+                    let swept = (swept as usize).min(n);
+                    kn(l, "swept", swept as u32);
+                    kn(l, "blank", bars[..swept].iter().filter(|&&b| b == 0).count() as u32);
+                    kn(l, "sweeps", sweeps as u32);
+                }
+                l.push(b" marker=");
+                mhz(l, scope::bar_freq(app.radio.centre, scope::step_of(app), n, sc.marker as i32));
+                kn(l, "listen", sc.listen as u32);
+            }
+        }
         Screen::Crossband(c) => xb_lines(app, cx, c, d),
+        Screen::Setup(s) => {
+            let (page, of, head) = s.heading();
+            if let Some(l) = d.ln() {
+                let _ = uwrite!(l, "setup page={} of={}", page, of);
+                kq(l, "head", head.as_bytes());
+            }
+        }
         Screen::Compose(c) => {
             if let Some(l) = d.ln() {
                 let (to, count, text, field) = c.shown(app, cx.store);
@@ -1086,19 +1280,20 @@ fn zones_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, z: screens::zones::Zones,
     }
 }
 
-/// A question with its options in the hint bar: `ask "title" text="..."` (LINK-19.9: the options' confirm).
-#[inline(never)]
-pub(crate) fn ask(l: &mut Line, what: &[u8], tail: &[u8], text: crate::text::Txt) {
-    l.push(b"ask ");
-    let mut t = Buf::<48>::new();
-    t.push(what);
-    t.push(tail);
-    q(l, t.as_bytes());
-    kq(l, "text", crate::text::load(text).as_bytes());
+/// A question with its options in the hint bar: `ask "title" ...`.
+fn ask(d: &mut Desc, what: &[u8], tail: &[u8], text: &[u8]) {
+    if let Some(l) = d.ln() {
+        l.push(b"ask ");
+        let mut t = Buf::<48>::new();
+        t.push(what);
+        t.push(tail);
+        q(l, t.as_bytes());
+        kq(l, "text", text);
+    }
 }
 
 /// ` slot=A` (or HF).
-pub(crate) fn slot_word(l: &mut Line, s: u8) {
+fn slot_word(l: &mut Line, s: u8) {
     if (s as usize) < SLOTS {
         let _ = uwrite!(l, " slot={}", letter(s) as char);
     } else {
