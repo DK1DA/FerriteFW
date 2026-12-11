@@ -14,6 +14,7 @@ use super::text::TextFor;
 use super::{Cx, Hints, View};
 use crate::chan::{Channel, ChannelStore, FLAG_APRS, FLAG_RX_ONLY, MAX_CHANNELS};
 use crate::chfield::{ChField, Ctx, Op};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{chan_label, Item};
 use crate::{App, Screen, EDIT_IDLE_MS};
@@ -297,11 +298,11 @@ impl View for ChEdit {
 
     fn hints(self, app: &App) -> Hints {
         if app.undo.is_some() {
-            Hints::new(&[("Knob", "Change"), ("*", "Undo"), ("BACK", "Done")])
+            hints!("Knob" "Change", "*" "Undo", "BACK" "Done")
         } else if matches!(self.cell, NAME | FREQ) {
-            Hints::new(&[(ARROWS_4, "Pick"), ("OK", "Type"), ("BACK", "Done")])
+            hints!(ARROWS "Pick", "OK" "Type", "BACK" "Done")
         } else {
-            Hints::new(&[(ARROWS_4, "Pick"), ("Knob", "Change"), ("BACK", "Done")])
+            hints!(ARROWS "Pick", "Knob" "Change", "BACK" "Done")
         }
     }
 }

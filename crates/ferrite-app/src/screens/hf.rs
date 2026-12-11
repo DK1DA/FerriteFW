@@ -20,6 +20,7 @@ use super::nav::Dest;
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
 use ferrite_core::freq::{mhz, Freq10};
@@ -1093,15 +1094,15 @@ impl View for Hf {
 
     fn hints(self, _: &App) -> Hints {
         if !self.loaded {
-            Hints::new(&[("BACK", "Cancel")])
+            hints!("BACK" "Cancel")
         } else if self.menu {
-            Hints::new(&[("Knob", "Change"), ("0", "Full menu"), ("BACK", "Back")])
+            hints!("Knob" "Change", "0" "Full menu", "BACK" "Back")
         } else if self.n > 0 && self.point > 1 {
-            Hints::new(&[("*/OK", "Go"), ("BACK", "Cancel")]) // VFO-24
+            hints!("*/OK" "Go", "BACK" "Cancel") // VFO-24
         } else if self.n > 0 {
-            Hints::new(&[("*", "Point"), ("OK", "Go"), ("BACK", "Cancel")])
+            hints!("*" "Point", "OK" "Go", "BACK" "Cancel")
         } else {
-            Hints::new(&[("Knob", "Tune"), (ARROWS_LR, "Step"), ("Hold MENU", "More")])
+            hints!("Knob" "Tune", LR "Step", "Hold MENU" "More")
         }
     }
 }

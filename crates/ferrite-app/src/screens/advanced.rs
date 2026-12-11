@@ -8,6 +8,7 @@ use super::shared::*;
 use super::status::Status;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
 use ferrite_core::keys::Key;
@@ -152,7 +153,7 @@ impl View for Advanced {
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[(ARROWS_UD, "Move"), ("OK", "Open"), ("BACK", "Back")]) // digits jump: the rows show them
+        hints!(UD "Move", "OK" "Open", "BACK" "Back") // digits jump: the rows show them
     }
 }
 

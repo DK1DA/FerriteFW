@@ -9,6 +9,7 @@ use super::forms::picker;
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{Item, QUICK};
 use crate::{App, MENU_TIMEOUT_MS};
@@ -250,9 +251,9 @@ impl View for Value {
     fn hints(self, app: &App) -> Hints {
         // Four pairs don't fit at 12 px (see edit.rs); # Default still works.
         if app.undo.is_some() && cur(app, self.item).0 == self.old {
-            Hints::new(&[("Knob", "Change"), ("*", "Undo"), ("BACK", "Back")])
+            hints!("Knob" "Change", "*" "Undo", "BACK" "Back")
         } else {
-            Hints::new(&[("Knob", "Change"), ("OK", "Keep"), ("BACK", "Undo")])
+            hints!("Knob" "Change", "OK" "Keep", "BACK" "Undo")
         }
     }
 }

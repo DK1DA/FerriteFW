@@ -14,6 +14,7 @@ use super::setup::ExtendTx;
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::settings::*;
 use crate::slot::Item;
@@ -1520,9 +1521,9 @@ impl View for Group {
 
     fn hints(self, app: &App) -> Hints {
         if app.set_undo.is_some() || app.undo.is_some() {
-            Hints::new(&[("Knob", "Change"), ("*", "Undo"), ("BACK", "Back")]) // MENU-22
+            hints!("Knob" "Change", "*" "Undo", "BACK" "Back") // MENU-22
         } else {
-            Hints::new(&[("Knob", "Change"), ("OK", "Open"), ("BACK", "Back")])
+            hints!("Knob" "Change", "OK" "Open", "BACK" "Back")
         }
     }
 }

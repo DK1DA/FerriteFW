@@ -562,6 +562,19 @@ fn every_hint_bar_fits() {
     assert!(bad.is_empty(), "hint bars that overflow:\n{}", bad.into_iter().collect::<Vec<_>>().join("\n"));
 }
 
+/// KEY-9 (ferrite#470): a packed hint set gives back its pairs as written, the common pairs (one byte each) and the
+/// arrow keys among them.
+#[test]
+fn packed_hints_read_back_as_written() {
+    let h = crate::hints!("BACK" "Back", LR "Freq", "OK" "Save").list();
+    assert_eq!(h.as_slice(), [("BACK", "Back"), ("\x1b\x1a", "Freq"), ("OK", "Save")]);
+    let h = crate::hints!(UD "Move", "Hold MENU" "More").list();
+    assert_eq!(h.as_slice(), [("\x18\x19", "Move"), ("Hold MENU", "More")]);
+    let h = crate::hints!("0-9 * #" "Type", ARROWS "Pick", "PTT" "Talk").list();
+    assert_eq!(h.as_slice(), [("0-9 * #", "Type"), ("\x1b\x18\x19\x1a", "Pick"), ("PTT", "Talk")]);
+    assert!(crate::screens::Hints::NONE.list().as_slice().is_empty());
+}
+
 #[test]
 fn hints_fit() {
     let mut t = T::new();

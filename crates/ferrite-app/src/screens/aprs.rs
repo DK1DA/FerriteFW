@@ -17,6 +17,7 @@ use super::table::{Table, Val};
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::data::{Data, Draft, Op, SentBeacon, Station};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
 use ferrite_core::keys::Key;
@@ -164,9 +165,9 @@ impl View for Aprs {
 
     fn hints(self, _: &App) -> Hints {
         if self.station {
-            Hints::new(&[("OK", "Msg"), ("#", "Wpt"), ("Hold MENU", "Contact")]) // APRS-41: hold MENU: Save contact
+            hints!("OK" "Msg", "#" "Wpt", "Hold MENU" "Contact") // APRS-41: hold MENU: Save contact
         } else {
-            Hints::new(&[(ARROWS_UD, "Move"), ("OK", "Open"), ("Hold MENU", "More")])
+            hints!(UD "Move", "OK" "Open", "Hold MENU" "More")
         }
     }
 }
@@ -334,7 +335,7 @@ impl View for Sent {
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[(ARROWS_UD, "Move"), ("BACK", "Back")])
+        hints!(UD "Move", "BACK" "Back")
     }
 }
 
@@ -480,7 +481,7 @@ impl View for Traffic {
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[(ARROWS_UD, "Move"), ("OK", "Open"), ("BACK", "Back")])
+        hints!(UD "Move", "OK" "Open", "BACK" "Back")
     }
 }
 

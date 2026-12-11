@@ -16,6 +16,7 @@ use super::parts;
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{band_name, tone_text};
 use crate::{App, Screen};
@@ -355,9 +356,9 @@ impl View for Crossband {
 
     fn hints(self, app: &App) -> Hints {
         if running(app) {
-            Hints::new(&[("Any key", "Stop"), ("SIDE1", "Listen")])
+            hints!("Any key" "Stop", "SIDE1" "Listen")
         } else {
-            Hints::new(&[("Knob", "Change"), ("#", "Start"), ("BACK", "Back")])
+            hints!("Knob" "Change", "#" "Start", "BACK" "Back")
         }
     }
 }

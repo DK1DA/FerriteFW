@@ -12,6 +12,7 @@
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
 use ferrite_core::keys::Key;
@@ -192,6 +193,10 @@ impl View for Permit {
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[("Knob", if self.col == 0 { "Pitch" } else { "Length" }), ("OK", "Hear"), ("#", "On/off")])
+        if self.col == 0 {
+            hints!("Knob" "Pitch", "OK" "Hear", "#" "On/off")
+        } else {
+            hints!("Knob" "Length", "OK" "Hear", "#" "On/off")
+        }
     }
 }

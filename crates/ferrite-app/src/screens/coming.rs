@@ -7,6 +7,7 @@ use super::nav::{self, Dest};
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, MENU_TIMEOUT_MS};
 use ferrite_core::keys::Key;
@@ -95,9 +96,9 @@ impl View for Coming {
 
     fn hints(self, _: &App) -> Hints {
         match self.dest {
-            Dest::Transmit => Hints::new(&[("PTT", "Release: home")]),
-            Dest::Group(_) | Dest::Sub(..) => Hints::new(&[("1-9", "Open"), ("BACK", "Back")]),
-            _ => Hints::new(&[("BACK", "Back")]),
+            Dest::Transmit => hints!("PTT" "Release: home"),
+            Dest::Group(_) | Dest::Sub(..) => hints!("1-9" "Open", "BACK" "Back"),
+            _ => hints!("BACK" "Back"),
         }
     }
 }

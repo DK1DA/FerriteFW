@@ -10,6 +10,7 @@ use super::text::TextFor;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::data::{Contact, Data, Draft, Op};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
 use ferrite_core::keys::Key;
@@ -245,7 +246,7 @@ impl View for Contacts {
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[("OK", "Message"), ("#", "New"), ("Hold MENU", "More")])
+        hints!("OK" "Message", "#" "New", "Hold MENU" "More")
     }
 }
 

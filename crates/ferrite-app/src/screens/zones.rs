@@ -20,6 +20,7 @@ use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::{Channel, ChannelStore, FLAG_HIDDEN, MAX_CHANNELS, NO_ZONE, ZoneId};
 use crate::data::{Op, Pos, ZoneCfg};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::local::LOCAL;
 use crate::slot::chan_label;
@@ -925,9 +926,9 @@ impl View for Zones {
 
     fn hints(self, _: &App) -> Hints {
         match self.edit() {
-            Some(_) => Hints::new(&[(ARROWS_UD, "Move"), ("Knob", "Change"), ("#", "Reset")]),
-            None if self.on_nearby() => Hints::new(&[("OK", "Open"), ("#", "New"), ("BACK", "Back")]),
-            None => Hints::new(&[("OK", "Use"), ("ABC", "Edit"), ("#", "New")]), // KEY-9: three; \* still deletes (CHAN-12)
+            Some(_) => hints!(UD "Move", "Knob" "Change", "#" "Reset"),
+            None if self.on_nearby() => hints!("OK" "Open", "#" "New", "BACK" "Back"),
+            None => hints!("OK" "Use", "ABC" "Edit", "#" "New"), // KEY-9: three; \* still deletes (CHAN-12)
         }
     }
 }

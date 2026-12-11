@@ -5,6 +5,7 @@
 
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::settings::SAME_CODES;
 use crate::{App, Screen, MENU_TIMEOUT_MS};
@@ -136,9 +137,9 @@ impl View for SameCodes {
 
     fn hints(self, _: &App) -> Hints {
         if self.edit {
-            Hints::new(&[("0-9", "Type"), ("OK", "Keep"), ("BACK", "Delete")])
+            hints!("0-9" "Type", "OK" "Keep", "BACK" "Delete")
         } else {
-            Hints::new(&[("OK", "Edit"), ("*", "Clear"), ("BACK", "Back")])
+            hints!("OK" "Edit", "*" "Clear", "BACK" "Back")
         }
     }
 }

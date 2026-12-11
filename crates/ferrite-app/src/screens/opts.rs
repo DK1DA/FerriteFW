@@ -10,6 +10,7 @@ use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use super::contacts::Sel;
 use crate::data::Op;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
 use ferrite_core::keys::Key;
@@ -404,9 +405,9 @@ impl View for Options {
 
     fn hints(self, _: &App) -> Hints {
         if self.confirm {
-            Hints::new(&[("OK", "Confirm"), ("BACK", "Keep")])
+            hints!("OK" "Confirm", "BACK" "Keep")
         } else {
-            Hints::new(&[("OK", "Do it"), ("0", "Full menu"), ("BACK", "Back")])
+            hints!("OK" "Do it", "0" "Full menu", "BACK" "Back")
         }
     }
 }

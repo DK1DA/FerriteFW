@@ -7,7 +7,7 @@
 
 use super::forms::{field_box, keypad, para};
 use super::shared::*;
-use super::{Cx, Hints, View};
+use super::{Cx, HintList, Hints, View};
 use crate::chan::{ChannelStore, ZoneId};
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
@@ -379,12 +379,19 @@ impl View for Text {
         }
     }
 
-    fn hints(self, app: &App) -> Hints {
+    fn hints(self, _: &App) -> Hints {
+        Hints::NONE // built by hint_list (Screen::hints)
+    }
+}
+
+impl Text {
+    /// The hint bar (KEY-9): built at run time, so not a packed set ([`super::Screen::hints`]).
+    pub(crate) fn hint_list(self, app: &App) -> HintList {
         let back = if app.text.is_empty() { ("BACK", "Back") } else { ("BACK", "Delete") };
         if self.to.kind() == Kind::Digits {
-            return Hints::new(&[("OK", "Keep"), back]);
+            return HintList::new(&[("OK", "Keep"), back]);
         }
-        Hints::new(&[("#", MODES[self.next_mode() as usize]), ("OK", "Keep"), back])
+        HintList::new(&[("#", MODES[self.next_mode() as usize]), ("OK", "Keep"), back])
     }
 }
 
@@ -546,4 +553,3 @@ mod tests {
         assert_eq!(b.as_bytes(), b"-");
     }
 }
-

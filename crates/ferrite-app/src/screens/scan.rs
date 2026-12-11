@@ -13,6 +13,7 @@ use super::activity::Hit;
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::{ChannelStore, FLAG_SKIP, ZoneId};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{band_name, chan_label, BANDS, band_near};
 use crate::App;
@@ -455,17 +456,17 @@ impl View for Scan {
 
     fn hints(self, app: &App) -> Hints {
         if self.list {
-            return Hints::new(&[("OK", "Tune"), ("Hold 9", "Save"), ("BACK", "Back")]);
+            return hints!("OK" "Tune", "Hold 9" "Save", "BACK" "Back");
         }
         if app.scan_hit[self.slot as usize] != 0 && app.slot(self.slot).on_channel() {
-            Hints::new(&[("*", "Skip"), ("#", "Skip always"), (ARROWS_UD, "Go on")])
+            hints!("*" "Skip", "#" "Skip always", UD "Go on")
         } else if app.scan_hit[self.slot as usize] != 0 {
-            Hints::new(&[("*", "Skip"), (ARROWS_UD, "Go on"), ("SIDE2", "Stop")])
+            hints!("*" "Skip", UD "Go on", "SIDE2" "Stop")
         } else if app.slot(self.slot).on_channel() {
             // SCAN-23.2: OK for the hits here too; ▲▼ still set the direction, unlabelled for room
-            Hints::new(&[("0-9", "Zones"), ("OK", "Hits"), ("SIDE2", "Stop")])
+            hints!("0-9" "Zones", "OK" "Hits", "SIDE2" "Stop")
         } else {
-            Hints::new(&[(ARROWS_UD, "Direction"), ("OK", "Hits"), ("SIDE2", "Stop")])
+            hints!(UD "Direction", "OK" "Hits", "SIDE2" "Stop")
         }
     }
 }

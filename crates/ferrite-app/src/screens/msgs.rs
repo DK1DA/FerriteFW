@@ -9,9 +9,10 @@ use super::log::wrap;
 use super::nav::Dest;
 use super::opts::Of;
 use super::shared::*;
-use super::{Cx, Hints, View};
+use super::{Cx, HintList, Hints, View};
 use crate::chan::ChannelStore;
 use crate::data::{Draft, Message, MsgState, Op};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
 use ferrite_core::keys::Key;
@@ -482,9 +483,9 @@ impl View for Msgs {
 
     fn hints(self, _: &App) -> Hints {
         if self.open {
-            Hints::new(&[("OK", "Reply"), (ARROWS_UD, "Next"), ("BACK", "List")])
+            hints!("OK" "Reply", UD "Next", "BACK" "List")
         } else {
-            Hints::new(&[("OK", "Open"), ("#", "New"), ("Hold MENU", "More")])
+            hints!("OK" "Open", "#" "New", "Hold MENU" "More")
         }
     }
 }
@@ -1316,16 +1317,23 @@ impl View for Compose {
         }
     }
 
-    fn hints(self, app: &App) -> Hints {
+    fn hints(self, _: &App) -> Hints {
+        Hints::NONE // built by hint_list (Screen::hints)
+    }
+}
+
+impl Compose {
+    /// The hint bar (KEY-9): built at run time, so not a packed set ([`super::Screen::hints`]).
+    pub(crate) fn hint_list(self, app: &App) -> HintList {
         let pred = self.pred(app) && self.field == 1;
         if self.field == 0 && self.list & LISTED != 0 {
-            Hints::new(&[("Knob", "Pick"), ("OK", "Use"), (ARROWS_LR, "Group")]) // APRS-38
+            hints!("Knob" "Pick", "OK" "Use", LR "Group").list() // APRS-38
         } else if self.field == 0 {
-            Hints::new(&[("OK", "Next"), ("#", "Case"), ("BACK", "Delete")])
+            hints!("OK" "Next", "#" "Case", "BACK" "Delete").list()
         } else if pred && !app.text.is_empty() {
-            Hints::new(&[("Knob", "Word"), ("*", "Space"), ("#", "abc")]) // TEXT-11
+            hints!("Knob" "Word", "*" "Space", "#" "abc").list() // TEXT-11
         } else if pred && self.list & LISTED != 0 {
-            Hints::new(&[("Knob", "Pick"), ("OK", "Insert"), ("*", "Write")]) // TEXT-6.1
+            hints!("Knob" "Pick", "OK" "Insert", "*" "Write").list() // TEXT-6.1
         } else {
             // TEXT-10: # names the mode it goes to: abc, ABC, 123, T9 (a service's message: back to abc)
             let next = match (pred, self.case) {
@@ -1336,7 +1344,7 @@ impl View for Compose {
                 (false, _) => "T9",
             };
             let ok = if self.quick_edit_on() { ("OK", "Keep") } else { ("OK", "Send") };
-            if pred { Hints::new(&[ok, ("1", "Mark"), ("#", next)]) } else { Hints::new(&[ok, ("#", next), ("BACK", "Delete")]) }
+            if pred { HintList::new(&[ok, ("1", "Mark"), ("#", next)]) } else { HintList::new(&[ok, ("#", next), ("BACK", "Delete")]) }
         }
     }
 }
@@ -1620,6 +1628,6 @@ impl View for QuickMsgs {
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[("OK", "Edit"), ("#", "Factory"), ("BACK", "Back")])
+        hints!("OK" "Edit", "#" "Factory", "BACK" "Back")
     }
 }

@@ -14,6 +14,7 @@ use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::data::{Dtmf, Op, DTMF_MEMS};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
 use ferrite_core::keys::Key;
@@ -207,9 +208,9 @@ impl View for DtmfPad {
 
     fn hints(self, _: &App) -> Hints {
         if self.list {
-            Hints::new(&[("OK", "Open"), ("#", "Name"), ("*", "Clear")])
+            hints!("OK" "Open", "#" "Name", "*" "Clear")
         } else {
-            Hints::new(&[("0-9 * #", "Type"), ("OK", "Send"), ("BACK", "Delete")])
+            hints!("0-9 * #" "Type", "OK" "Send", "BACK" "Delete")
         }
     }
 }

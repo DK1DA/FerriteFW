@@ -12,6 +12,7 @@ use super::parts::{self, wrap};
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{band_name, mode_chip, tone_text, Item};
 use crate::{App, Screen};
@@ -642,9 +643,9 @@ impl View for Transmit {
 
     fn hints(self, app: &App) -> Hints {
         if app.remote_keyed() {
-            return Hints::new(&[("PTT", "Stop remote")]); // LINK-20: a press on the radio ends it
+            return hints!("PTT" "Stop remote"); // LINK-20: a press on the radio ends it
         }
-        Hints::new(&[("PTT", "Release to stop")])
+        hints!("PTT" "Release to stop")
     }
 }
 
@@ -840,9 +841,9 @@ impl View for TxRefused {
 
     fn hints(self, app: &App) -> Hints {
         if fix(app, self.why).is_some() {
-            Hints::new(&[("OK", "Go there"), ("BACK", "Close")])
+            hints!("OK" "Go there", "BACK" "Close")
         } else {
-            Hints::new(&[("BACK", "Close")])
+            hints!("BACK" "Close")
         }
     }
 }
@@ -922,6 +923,6 @@ impl View for Emergency {
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[("PTT", "Transmit"), ("BACK", "Cancel")])
+        hints!("PTT" "Transmit", "BACK" "Cancel")
     }
 }

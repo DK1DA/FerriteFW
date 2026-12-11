@@ -9,6 +9,7 @@ use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::data::{Data, Fix, Op, WpSrc};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
 use ferrite_core::keys::Key;
@@ -126,10 +127,10 @@ impl View for Gps {
 
     fn hints(self, _: &App) -> Hints {
         match self.page {
-            Page::Position => Hints::new(&[(ARROWS_LR, "Sats"), ("#", "Mark"), ("Hold MENU", "More")]),
-            Page::Satellites => Hints::new(&[(ARROWS_LR, "Position"), ("#", "Mark"), ("BACK", "Back")]),
-            Page::Waypoints => Hints::new(&[("OK", "Go to"), ("#", "Mark"), ("Hold MENU", "More")]),
-            Page::Go => Hints::new(&[(ARROWS_UD, "Next"), ("BACK", "List")]),
+            Page::Position => hints!(LR "Sats", "#" "Mark", "Hold MENU" "More"),
+            Page::Satellites => hints!(LR "Position", "#" "Mark", "BACK" "Back"),
+            Page::Waypoints => hints!("OK" "Go to", "#" "Mark", "Hold MENU" "More"),
+            Page::Go => hints!(UD "Next", "BACK" "List"),
         }
     }
 }

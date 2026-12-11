@@ -13,6 +13,7 @@ use super::shared::*;
 use super::text::TextFor;
 use super::{Cx, Hints, View};
 use crate::chan::{ChanWrite, Channel, ChannelStore, MAX_CHANNELS, NO_ZONE, ZoneId};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{band_near, chan_label, offset_text, tone_at, tone_index, tone_text, SlotCfg, BANDS, DEFAULT_CFG, SQ_GLOBAL, STEPS};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
@@ -254,9 +255,9 @@ impl View for Save {
 
     fn hints(self, _: &App) -> Hints {
         match self.at() {
-            F::Name | F::Freq => Hints::new(&[(ARROWS_UD, "Move"), ("OK", "Type"), ("BACK", "Cancel")]),
-            F::Save => Hints::new(&[(ARROWS_UD, "Move"), ("OK", "Save"), ("BACK", "Cancel")]),
-            _ => Hints::new(&[("Knob", "Change"), ("OK", "Save"), ("BACK", "Cancel")]),
+            F::Name | F::Freq => hints!(UD "Move", "OK" "Type", "BACK" "Cancel"),
+            F::Save => hints!(UD "Move", "OK" "Save", "BACK" "Cancel"),
+            _ => hints!("Knob" "Change", "OK" "Save", "BACK" "Cancel"),
         }
     }
 }

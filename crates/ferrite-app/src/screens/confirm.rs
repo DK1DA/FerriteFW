@@ -4,6 +4,7 @@
 //! then hold # for 3 s. Other screens ask with [`ask`] (the browser's delete, the zones list, tone search's "TX
 //! too?").
 
+use crate::hints;
 use crate::text::Txt;
 use super::forms::para;
 use super::nav::Dest;
@@ -297,17 +298,17 @@ impl View for Confirm {
     fn hints(self, app: &App) -> Hints {
         if matches!(self.ask, Ask::ToneTx(_)) {
             return if app.slot(app.active).on_channel() {
-                Hints::new(&[("OK", "TX too"), ("#", "Save"), ("BACK", "RX only")])
+                hints!("OK" "TX too", "#" "Save", "BACK" "RX only")
             } else {
-                Hints::new(&[("OK", "TX too"), ("BACK", "RX only")])
+                hints!("OK" "TX too", "BACK" "RX only")
             };
         }
         match words(self.ask).3 {
-            "Reset" if self.ask == (Ask::Reset { armed: true }) => Hints::new(&[("Hold #", "Reset"), ("BACK", "Cancel")]),
-            "Reset" => Hints::new(&[("OK", "Next"), ("BACK", "Cancel")]),
-            "Set" => Hints::new(&[("OK", "Set"), ("BACK", "Cancel")]),
-            "Copy" => Hints::new(&[("OK", "Copy"), ("BACK", "Cancel")]),
-            _ => Hints::new(&[("OK", "Delete"), ("BACK", "Cancel")]),
+            "Reset" if self.ask == (Ask::Reset { armed: true }) => hints!("Hold #" "Reset", "BACK" "Cancel"),
+            "Reset" => hints!("OK" "Next", "BACK" "Cancel"),
+            "Set" => hints!("OK" "Set", "BACK" "Cancel"),
+            "Copy" => hints!("OK" "Copy", "BACK" "Cancel"),
+            _ => hints!("OK" "Delete", "BACK" "Cancel"),
         }
     }
 }

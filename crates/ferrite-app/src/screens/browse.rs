@@ -13,6 +13,7 @@ use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::{Channel, ChannelStore, FLAG_HIDDEN, NO_ZONE, ZoneId};
 use crate::data::Op;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{chan_label, shift_text, tone_text, MODES};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
@@ -449,12 +450,12 @@ impl View for Browse {
 
     fn hints(self, _: &App) -> Hints {
         match (self.view, self.mode) {
-            (PICKER, _) => Hints::new(&[(ARROWS_UD, "Move"), ("OK", "Open"), ("BACK", "Back")]),
-            (V_BROADCAST, Mode::List) => Hints::new(&[(ARROWS_UD, "Move"), ("OK", "Listen"), ("BACK", "Views")]),
-            (_, Mode::List) => Hints::new(&[(ARROWS_UD, "Move"), ("OK", "Actions"), ("BACK", "Views")]),
-            (_, Mode::Actions(_)) => Hints::new(&[(ARROWS_UD, "Move"), ("OK", "Do it"), ("BACK", "List")]),
-            (_, Mode::Move) => Hints::new(&[("Knob", "Zone"), ("OK", "Move"), ("BACK", "Cancel")]),
-            (_, Mode::Renumber) => Hints::new(&[("Knob", "Number"), (ARROWS_LR, "10"), ("OK", "Set")]),
+            (PICKER, _) => hints!(UD "Move", "OK" "Open", "BACK" "Back"),
+            (V_BROADCAST, Mode::List) => hints!(UD "Move", "OK" "Listen", "BACK" "Views"),
+            (_, Mode::List) => hints!(UD "Move", "OK" "Actions", "BACK" "Views"),
+            (_, Mode::Actions(_)) => hints!(UD "Move", "OK" "Do it", "BACK" "List"),
+            (_, Mode::Move) => hints!("Knob" "Zone", "OK" "Move", "BACK" "Cancel"),
+            (_, Mode::Renumber) => hints!("Knob" "Number", LR "10", "OK" "Set"),
         }
     }
 }

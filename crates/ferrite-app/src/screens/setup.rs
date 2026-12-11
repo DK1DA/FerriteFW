@@ -13,6 +13,7 @@ use super::groups::set_extend;
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::settings::*;
 use crate::slot::Item;
@@ -489,14 +490,14 @@ impl View for Setup {
 
     fn hints(self, _: &App) -> Hints {
         if self.flags & SINGLE != 0 {
-            Hints::new(&[("OK", "Done"), ("BACK", "Back")])
+            hints!("OK" "Done", "BACK" "Back")
         } else if self.page == LAST {
-            Hints::new(&[("OK", "Start"), ("BACK", "Previous")])
+            hints!("OK" "Start", "BACK" "Previous")
         } else if matches!(self.ask(), Ask::Callsign | Ask::Owner) {
             // KEY-12: where you type, # is the letters' mode, not Skip
-            Hints::new(&[("OK", "Next"), ("BACK", "Previous"), ("#", "Mode")])
+            hints!("OK" "Next", "BACK" "Previous", "#" "Mode")
         } else {
-            Hints::new(&[("OK", "Next"), ("BACK", "Previous"), ("#", "Skip")])
+            hints!("OK" "Next", "BACK" "Previous", "#" "Skip")
         }
     }
 }
@@ -720,6 +721,6 @@ impl View for ExtendTx {
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[("OK", "Turn on"), ("BACK", "Keep off")])
+        hints!("OK" "Turn on", "BACK" "Keep off")
     }
 }

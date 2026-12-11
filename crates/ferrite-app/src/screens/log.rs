@@ -9,6 +9,7 @@ use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::data::{Event, Op, Src};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
 use ferrite_core::keys::Key;
@@ -205,9 +206,9 @@ impl View for Log {
 
     fn hints(self, _: &App) -> Hints {
         if self.detail {
-            Hints::new(&[(ARROWS_UD, "Next"), ("#", "Go"), ("BACK", "List")])
+            hints!(UD "Next", "#" "Go", "BACK" "List")
         } else {
-            Hints::new(&[("OK", "Open"), ("#", "Go"), (ARROWS_LR, "Source")])
+            hints!("OK" "Open", "#" "Go", LR "Source")
         }
     }
 }

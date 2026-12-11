@@ -3,10 +3,10 @@
 //! 8; SCAN-11; C13), which live in the Radio task's RAM for this scan only.
 
 use super::lists::*;
-use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::data::{Op, RangePreset};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{band_of, MODES, STEPS};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
@@ -305,10 +305,10 @@ impl View for ScanLists {
 
     fn hints(self, _: &App) -> Hints {
         match self.page {
-            Page::Presets => Hints::new(&[("OK", "Edit"), ("SIDE2", "Scan"), ("#", "New")]),
-            Page::Edit(1 | 2) => Hints::new(&[("OK", "Type"), ("Knob", "Change"), ("BACK", "Done")]), // MENU-31
-            Page::Edit(_) => Hints::new(&[(ARROWS_UD, "Move"), ("Knob", "Change"), ("BACK", "Done")]),
-            Page::Skips => Hints::new(&[("OK", "Unskip"), ("#", "Clear all"), ("BACK", "Back")]),
+            Page::Presets => hints!("OK" "Edit", "SIDE2" "Scan", "#" "New"),
+            Page::Edit(1 | 2) => hints!("OK" "Type", "Knob" "Change", "BACK" "Done"), // MENU-31
+            Page::Edit(_) => hints!(UD "Move", "Knob" "Change", "BACK" "Done"),
+            Page::Skips => hints!("OK" "Unskip", "#" "Clear all", "BACK" "Back"),
         }
     }
 }
