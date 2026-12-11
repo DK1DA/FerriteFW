@@ -497,6 +497,17 @@ impl View for Entry {
             });
         }
         let Info { rows, note } = self.info(app, cx.store, cx.dev);
+        // LINK-19.4, LINK-19.9: the readback's `entry "digits" slot=A what="..." note="..."`: the digits, the slot and
+        // what they are for and the amber note (the rows under them and the help follow as `row` and `help`)
+        if let Some(l) = lcd.line_hint() {
+            l.push(b"entry ");
+            rb::q(l, &self.buf[..self.n as usize % (self.buf.len() + 1)]);
+            rb::slot_word(l, a);
+            rb::kq(l, "what", self.what());
+            if !note.is_empty() {
+                rb::kq(l, "note", note);
+            }
+        }
         for (i, (label, v, c)) in rows.iter().enumerate() {
             app.kv(lcd, i, 116 + 22 * i as i32, 22, &w::KV_STATUS, label, v.as_bytes(), *c, false);
         }

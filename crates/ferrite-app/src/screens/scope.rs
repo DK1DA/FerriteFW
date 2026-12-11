@@ -335,6 +335,23 @@ impl View for Scope {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let step = step_of(app);
+        // LINK-19.9: the readback's `scope centre=MHz step=Hz bars=N swept=N blank=N sweeps=N marker=MHz listen=0`
+        if let Some(l) = lcd.line_hint() {
+            l.push(b"scope centre=");
+            rb::mhz(l, app.radio.centre);
+            rb::kn(l, "step", step as u32 * 10);
+            let n = bars_n(app);
+            rb::kn(l, "bars", n as u32);
+            if let ModeLive::Scope { bars, n: swept, sweeps, .. } = cx.live.mode {
+                let swept = (swept as usize).min(n);
+                rb::kn(l, "swept", swept as u32);
+                rb::kn(l, "blank", bars[..swept].iter().filter(|&&b| b == 0).count() as u32);
+                rb::kn(l, "sweeps", sweeps as u32);
+            }
+            l.push(b" marker=");
+            rb::mhz(l, bar_freq(app.radio.centre, step, n, self.marker as i32));
+            rb::kn(l, "listen", self.listen as u32);
+        }
         let (centre, bars, n, sweeps, open) = match cx.live.mode {
             ModeLive::Scope { centre, bars, n, sweeps, open, .. } => (centre, bars, (n as usize).clamp(1, SCOPE_BARS), sweeps, open),
             _ => (app.radio.centre, [0; SCOPE_BARS], bars_n(app), 0, false),

@@ -147,11 +147,21 @@ impl View for Value {
         let qi = QUICK.iter().position(|&q| q == item);
         let mut vt = Buf::<16>::new();
         text_of(app, item, v, &mut vt);
+        let grey = app.greyed(item);
+        // LINK-19.9: the readback's `value "name" "text"` (the text without the mode's width) and why it is grey
+        if let Some(l) = lcd.line_hint() {
+            l.push(b"value ");
+            rb::q(l, item.name().as_bytes());
+            l.push(b" ");
+            rb::q(l, vt.as_bytes());
+            if let Some(why) = grey {
+                rb::kq(l, "grey", why.as_bytes());
+            }
+        }
         if item == Item::Mode {
             // VFO-4.1: the mode with its width, so FM and NFM read apart (the heading's default stays the name)
             vt.push(mode_width(vt.as_bytes()).as_bytes());
         }
-        let grey = app.greyed(item);
         // The box's frame and heading: number, name, default and whose.
         let mut def = Buf::<32>::new();
         let mut dt = Buf::<16>::new();
