@@ -127,12 +127,12 @@ fn band_name(b: usize) -> &'static str {
 }
 
 /// Steps in 10 Hz: AM 1, 5, 9, 10 kHz; USB/LSB/CW 10, 50, 100 Hz, 1 kHz; chip 1 FM the home steps.
-const STEPS_AM: [u32; 4] = [100, 500, 900, 1_000];
+const STEPS_AM: [u16; 4] = [100, 500, 900, 1_000];
 /// HF-12.2 (ferrite#437): 10 Hz, 100 Hz, 500 Hz, 1 kHz; the 25 Hz fine tune (BFO) does finer.
-const STEPS_SSB: [u32; 4] = [1, 10, 50, 100];
+const STEPS_SSB: [u16; 4] = [1, 10, 50, 100];
 /// The SSB steps' 100 Hz: the first step in USB, LSB and CW (HF-32.1, HF-34).
 const SSB_100HZ: u8 = 1;
-const STEPS_FM: [u32; 4] = [500, 1_000, 1_250, 2_500];
+const STEPS_FM: [u16; 4] = [500, 1_000, 1_250, 2_500];
 /// The steps' names, four per receiver (AM, SSB, chip 1 FM), each NUL-ended (one string, as [`BAND_NAMES`]).
 const STEP_NAMES: &str = "1 kHz\x005 kHz\x009 kHz\x0010 kHz\0\
     10 Hz\x00100 Hz\x00500 Hz\x001 kHz\0\
@@ -394,7 +394,7 @@ impl HfMem {
     }
 
     fn step(&self) -> u32 {
-        [STEPS_AM, STEPS_SSB, STEPS_FM][self.rx()][self.step as usize % 4]
+        [STEPS_AM, STEPS_SSB, STEPS_FM][self.rx()][self.step as usize % 4] as u32
     }
 
     /// HF-35: the SI4732's AM_CHANNEL_FILTER for the bandwidth ([`BW_NAMES`]' first four are in its order: 6, 4, 3, 2 kHz).
