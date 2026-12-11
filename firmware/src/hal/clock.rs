@@ -221,6 +221,7 @@ pub fn set_tree(to: Tree) -> bool {
     let was = crate::restart::step_mark();
     let done = (|| {
         // SAFE-8.5 (#559): the ports' last bytes out, bounded; one that doesn't finish puts the switch off
+        crate::restart::mark(ferrite_core::hangmark::STEP, ferrite_core::hangmark::ui::CLOCK_FLUSH);
         if !super::uart::flush_all() {
             return Some(Switch::Busy);
         }
@@ -288,6 +289,7 @@ fn switch(seen: u16, from: Tree, to: Tree) -> Switch {
     // A task in an interrupt may have written to a port since `set_low`'s flush (the cable log): at most a byte
     // or two still going out, the bytes coming in taken meanwhile (decision 362). SAFE-8.5 (#559): bounded; a port
     // that doesn't finish puts the switch off before anything changed.
+    crate::restart::mark(ferrite_core::hangmark::STEP, ferrite_core::hangmark::ui::CLOCK_FLUSH);
     if !super::uart::flush_all_rx() {
         resume(c0, cnt, from);
         return Switch::Busy;

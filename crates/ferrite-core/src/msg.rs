@@ -1078,6 +1078,8 @@ pub struct Device {
     /// SAFE-8.4 (decision 547): after a hang, where it was ([`crate::hangmark`]'s four bytes); None after any other
     /// start, or when the record didn't survive (the bootloader's RAM). The readback's `restart` line.
     pub hung_at: Option<u32>,
+    /// SAFE-8.4 (#559): with a hang at `ui.draw.render`, the bands the redraw had sent (the readback's `band=`).
+    pub hung_band: u32,
     /// A speaker mic is in the side connector (SND-12, [`crate::acc`]): the Status page shows it.
     pub spkmic: bool,
     /// This build can transmit (`--features tx`).

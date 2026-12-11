@@ -38,6 +38,27 @@ const HUNG_VALID: u32 = 1 << 31;
 #[link_section = ".uninit.RESTART"]
 static mut HERE: MaybeUninit<[u32; 2]> = MaybeUninit::uninit();
 
+/// SAFE-8.4 (#559): the bands the redraw under way has sent to the panel (`ferrite_ui::canvas`'s band hook), kept
+/// with the marks: a hang at `ui.draw.render` says how far the redraw got. Read only when [`HERE`] checks.
+#[link_section = ".uninit.RESTART"]
+static mut BAND: MaybeUninit<u32> = MaybeUninit::uninit();
+/// SAFE-8.4 (#559): after a hang, [`BAND`] as it was (0 after any other start).
+pub static HUNG_BAND: AtomicU32 = AtomicU32::new(0);
+
+/// SAFE-8.4 (#559): the redraw's bands so far (0 as it starts).
+#[inline(always)]
+pub fn mark_band(n: u32) {
+    // SAFETY: a plain volatile store to a word of our own.
+    unsafe { write_volatile(addr_of_mut!(BAND) as *mut u32, n) }
+}
+
+/// SAFE-8.4 (#559): [`BAND`] now.
+#[inline(always)]
+pub fn band_mark() -> u32 {
+    // SAFETY: as in `mark_band`.
+    unsafe { read_volatile(addr_of!(BAND) as *const u32) }
+}
+
 /// SAFE-8.5: the step byte now (a clock switch puts it back after marking its own parts).
 pub fn step_mark() -> u8 {
     // SAFETY: a byte of a static, read as `mark_irq` does
@@ -122,7 +143,9 @@ pub fn at_start(cause: u32) -> bool {
     let here = unsafe { read_volatile(addr_of!(HERE) as *const [u32; 2]) };
     if pc == HANG && here[0] == HERE_MAGIC {
         HUNG_AT.store(here[1] | HUNG_VALID, Relaxed);
+        HUNG_BAND.store(band_mark(), Relaxed);
     }
+    mark_band(0);
     // SAFETY: as above.
     unsafe { write_volatile(addr_of_mut!(HERE) as *mut [u32; 2], [HERE_MAGIC, 0]) };
     write(0, n); // the address is reported once; the count stays until the radio has run a minute
