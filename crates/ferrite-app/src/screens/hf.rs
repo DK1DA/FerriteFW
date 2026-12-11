@@ -65,37 +65,58 @@ const BOTTOM: Freq10 = 15_000; // 150 kHz
 
 /// An HF band: its edges, where it starts, its mode, and whether it is on the amateur list (HF-32: CB with it; the
 /// rest are the broadcast list).
+/// Kept in kHz (every edge and start is a whole kHz): 8 bytes a row, not 16.
 #[derive(Clone, Copy)]
 struct Band {
-    lo: Freq10,
-    hi: Freq10,
-    start: Freq10,
+    lo_k: u16,
+    hi_k: u16,
+    start_k: u16,
     mode: u8,
     ham: bool,
+}
+
+impl Band {
+    /// A row from its frequencies in 10 Hz (checked at compile time: whole kHz, under 65.536 MHz).
+    const fn new(lo: Freq10, hi: Freq10, start: Freq10, mode: u8, ham: bool) -> Band {
+        const fn k(f: Freq10) -> u16 {
+            assert!(f % 100 == 0 && f / 100 <= u16::MAX as u32);
+            (f / 100) as u16
+        }
+        Band { lo_k: k(lo), hi_k: k(hi), start_k: k(start), mode, ham }
+    }
+    fn lo(&self) -> Freq10 {
+        self.lo_k as Freq10 * 100
+    }
+    fn hi(&self) -> Freq10 {
+        self.hi_k as Freq10 * 100
+    }
+    fn start(&self) -> Freq10 {
+        self.start_k as Freq10 * 100
+    }
 }
 
 /// The HF bands, low to high (their names in [`BAND_NAMES`]). ◀▶ walks one of two lists picked by the mode (HF-32):
 /// broadcast or amateur.
 const BANDS: [Band; 19] = [
-    Band { lo: 15_300, hi: 27_900, start: 19_800, mode: AM, ham: false }, // LW
-    Band { lo: 53_000, hi: 171_000, start: 90_900, mode: AM, ham: false }, // MW
-    Band { lo: 180_000, hi: 200_000, start: 184_000, mode: LSB, ham: true }, // 160 m
-    Band { lo: 350_000, hi: 400_000, start: 370_000, mode: LSB, ham: true }, // 80 m
-    Band { lo: 590_000, hi: 620_000, start: 597_000, mode: AM, ham: false }, // 49 m
-    Band { lo: 700_000, hi: 720_000, start: 707_400, mode: LSB, ham: true }, // 40 m
-    Band { lo: 720_000, hi: 745_000, start: 730_000, mode: AM, ham: false }, // 41 m
-    Band { lo: 940_000, hi: 990_000, start: 958_000, mode: AM, ham: false }, // 31 m
-    Band { lo: 1_010_000, hi: 1_015_000, start: 1_013_600, mode: CW, ham: true }, // 30 m
-    Band { lo: 1_160_000, hi: 1_210_000, start: 1_177_000, mode: AM, ham: false }, // 25 m
-    Band { lo: 1_400_000, hi: 1_435_000, start: 1_407_400, mode: USB, ham: true }, // 20 m
-    Band { lo: 1_510_000, hi: 1_580_000, start: 1_540_000, mode: AM, ham: false }, // 19 m
-    Band { lo: 1_806_800, hi: 1_816_800, start: 1_810_000, mode: FM, ham: true }, // 17 m
-    Band { lo: 2_100_000, hi: 2_145_000, start: 2_107_400, mode: FM, ham: true }, // 15 m
-    Band { lo: 2_145_000, hi: 2_185_000, start: 2_150_000, mode: AM, ham: false }, // 13 m
-    Band { lo: 2_489_000, hi: 2_499_000, start: 2_491_500, mode: FM, ham: true }, // 12 m
-    Band { lo: 2_696_500, hi: 2_740_500, start: 2_718_500, mode: AM, ham: true }, // CB
-    Band { lo: 2_800_000, hi: 2_970_000, start: 2_960_000, mode: FM, ham: true }, // 10 m
-    Band { lo: 5_000_000, hi: 5_400_000, start: 5_012_500, mode: FM, ham: true }, // 6 m
+    Band::new(15_300, 27_900, 19_800, AM, false), // LW
+    Band::new(53_000, 171_000, 90_900, AM, false), // MW
+    Band::new(180_000, 200_000, 184_000, LSB, true), // 160 m
+    Band::new(350_000, 400_000, 370_000, LSB, true), // 80 m
+    Band::new(590_000, 620_000, 597_000, AM, false), // 49 m
+    Band::new(700_000, 720_000, 707_400, LSB, true), // 40 m
+    Band::new(720_000, 745_000, 730_000, AM, false), // 41 m
+    Band::new(940_000, 990_000, 958_000, AM, false), // 31 m
+    Band::new(1_010_000, 1_015_000, 1_013_600, CW, true), // 30 m
+    Band::new(1_160_000, 1_210_000, 1_177_000, AM, false), // 25 m
+    Band::new(1_400_000, 1_435_000, 1_407_400, USB, true), // 20 m
+    Band::new(1_510_000, 1_580_000, 1_540_000, AM, false), // 19 m
+    Band::new(1_806_800, 1_816_800, 1_810_000, FM, true), // 17 m
+    Band::new(2_100_000, 2_145_000, 2_107_400, FM, true), // 15 m
+    Band::new(2_145_000, 2_185_000, 2_150_000, AM, false), // 13 m
+    Band::new(2_489_000, 2_499_000, 2_491_500, FM, true), // 12 m
+    Band::new(2_696_500, 2_740_500, 2_718_500, AM, true), // CB
+    Band::new(2_800_000, 2_970_000, 2_960_000, FM, true), // 10 m
+    Band::new(5_000_000, 5_400_000, 5_012_500, FM, true), // 6 m
 ];
 
 /// The bands' names, in [`BANDS`]' order, each NUL-ended (one string, not a slice in each row).
@@ -112,29 +133,22 @@ const STEPS_SSB: [u32; 4] = [1, 10, 50, 100];
 /// The SSB steps' 100 Hz: the first step in USB, LSB and CW (HF-32.1, HF-34).
 const SSB_100HZ: u8 = 1;
 const STEPS_FM: [u32; 4] = [500, 1_000, 1_250, 2_500];
-const STEP_NAMES: [[&str; 4]; 3] = [
-    ["1 kHz", "5 kHz", "9 kHz", "10 kHz"],
-    ["10 Hz", "100 Hz", "500 Hz", "1 kHz"],
-    ["5 kHz", "10 kHz", "12.5 kHz", "25 kHz"],
-];
-/// Bandwidths: the SI4732's AM and SSB filters; chip 1 wide or narrow.
-const BW_AM: [&str; 4] = ["6 kHz", "4 kHz", "3 kHz", "2 kHz"];
-const BW_SSB: [&str; 4] = ["3 kHz", "2.2 kHz", "1.2 kHz", "0.5 kHz"];
-const BW_FM: [&str; 2] = ["Wide", "Narrow"];
+/// The steps' names, four per receiver (AM, SSB, chip 1 FM), each NUL-ended (one string, as [`BAND_NAMES`]).
+const STEP_NAMES: &str = "1 kHz\x005 kHz\x009 kHz\x0010 kHz\0\
+    10 Hz\x00100 Hz\x00500 Hz\x001 kHz\0\
+    5 kHz\x0010 kHz\x0012.5 kHz\x0025 kHz\0";
+/// Bandwidths: the SI4732's AM filters (in AM_CHANNEL_FILTER's order), its SSB filters, chip 1 wide or narrow; four
+/// names each from items 0 and 4, two from 8, NUL-ended.
+const BW_NAMES: &str = "6 kHz\x004 kHz\x003 kHz\x002 kHz\0\
+    3 kHz\x002.2 kHz\x001.2 kHz\x000.5 kHz\0\
+    Wide\0Narrow\0";
 /// Fine tune (BFO) steps, Hz (SSB, not built yet: HF-35).
 const BFO_STEP: i16 = 25;
 
 /// HF-15: the keys as the screen's grid shows them (decision 349).
-const KEY_GRID: [(&str, &str); 8] = [
-    ("SIDE2", "Mode"),
-    ("SIDE1", "Band"),
-    ("* #", "Filter"),
-    ("0-9", "Freq"),
-    ("hold 3", "Seek"),
-    ("hold 4", "AGC"),
-    ("hold 7", "Recent"),
-    ("hold 9", "Save"),
-];
+/// Each a key, then what it does, NUL-ended.
+const KEY_GRID: &str = "SIDE2\0Mode\0SIDE1\0Band\0* #\0Filter\x000-9\0Freq\0\
+    hold 3\0Seek\0hold 4\0AGC\0hold 7\0Recent\0hold 9\0Save\0";
 /// HF-12: how long SIDE2's mode row shows.
 const PICK_MS: u32 = 1_500;
 
@@ -185,7 +199,7 @@ fn band_strip(lcd: &mut impl Panel, band: Option<usize>, marker: i32) {
             lcd.text4(12, 136, b"Between bands", &UI_12, DIM, BG);
             return;
         };
-        let Band { lo, hi, .. } = BANDS[b];
+        let (lo, hi) = (BANDS[b].lo(), BANDS[b].hi());
         let name = band_name(b);
         let x = |f| strip_x(f, lo, hi);
         let (cw_c, data_c, ph_c, bc_c) = (rgb565(0x3B, 0x2F, 0x5E), rgb565(0x24, 0x50, 0x3D), rgb565(0x1F, 0x3B, 0x5C), rgb565(0x24, 0x50, 0x3D));
@@ -383,17 +397,19 @@ impl HfMem {
         [STEPS_AM, STEPS_SSB, STEPS_FM][self.rx()][self.step as usize % 4]
     }
 
-    /// HF-35: the SI4732's AM_CHANNEL_FILTER for the bandwidth ([`BW_AM`] is in its order: 6, 4, 3, 2 kHz).
+    /// HF-35: the SI4732's AM_CHANNEL_FILTER for the bandwidth ([`BW_NAMES`]' first four are in its order: 6, 4, 3, 2 kHz).
     pub(crate) fn am_filter(&self) -> u8 {
         self.bw % 4
     }
 
     fn bw_text(&self) -> &'static str {
-        match self.rx() {
-            0 => BW_AM[self.bw as usize % 4],
-            1 => BW_SSB[self.bw as usize % 4],
-            _ => BW_FM[self.bw as usize % 2],
-        }
+        let rx = self.rx();
+        let i = if rx < 2 { rx * 4 + self.bw as usize % 4 } else { 8 + self.bw as usize % 2 };
+        ferrite_core::strtab::nth(BW_NAMES, i).unwrap_or("")
+    }
+
+    fn step_text(&self) -> &'static str {
+        ferrite_core::strtab::nth(STEP_NAMES, self.rx() * 4 + self.step as usize % 4).unwrap_or("")
     }
 
     /// HF-32: ◀▶ walks the amateur list in USB, LSB, CW and FM, and in AM inside an amateur band or CB;
@@ -407,13 +423,13 @@ impl HfMem {
     fn next_band(&self, up: bool) -> usize {
         let ham = self.ham_list();
         let ssb = self.ssb();
-        let list = || (0..BANDS.len()).filter(move |&i| BANDS[i].ham == ham && !(ssb && BANDS[i].lo >= SSB_TOP));
+        let list = || (0..BANDS.len()).filter(move |&i| BANDS[i].ham == ham && !(ssb && BANDS[i].lo() >= SSB_TOP));
         let cur = self.band().filter(|&b| BANDS[b].ham == ham);
         let found = match (cur, up) {
             (Some(i), true) => list().find(|&b| b > i),
             (Some(i), false) => list().rfind(|&b| b < i),
-            (None, true) => list().find(|&b| BANDS[b].lo > self.freq),
-            (None, false) => list().rfind(|&b| BANDS[b].hi < self.freq),
+            (None, true) => list().find(|&b| BANDS[b].lo() > self.freq),
+            (None, false) => list().rfind(|&b| BANDS[b].hi() < self.freq),
         };
         found.unwrap_or_else(|| if up { list().next().unwrap_or(0) } else { list().next_back().unwrap_or(0) })
     }
@@ -427,7 +443,7 @@ impl HfMem {
     fn side1_vfo(&self, b: usize, region: u8) -> (Freq10, u8, (u8, u8, i16)) {
         let (f, m, rest) = match self.band_vfo(b) {
             Some((f, m, step, bw, bfo)) => (f, m, (step, bw, bfo)),
-            None => (BANDS[b].start, BANDS[b].mode, (first_step(b, region), self.bw, self.bfo)),
+            None => (BANDS[b].start(), BANDS[b].mode, (first_step(b, region), self.bw, self.bfo)),
         };
         if !self.ssb() || f >= SSB_TOP {
             return (f, m, rest);
@@ -438,7 +454,7 @@ impl HfMem {
     }
 
     fn band(&self) -> Option<usize> {
-        BANDS.iter().position(|b| (b.lo..=b.hi).contains(&self.freq))
+        BANDS.iter().position(|b| (b.lo()..=b.hi()).contains(&self.freq))
     }
 
     /// A mode allowed here: FM only on chip 1's range; USB, LSB, CW below 30 MHz, with the patch (HF-10, HF-10.1,
@@ -673,7 +689,7 @@ impl Hf {
 /// The options page's values (HF-14), as drawn and read back.
 fn option_values(h: &HfMem) -> [Buf<24>; 4] {
     let mut vals = [Buf::<24>::new(); 4];
-    vals[0].set(STEP_NAMES[h.rx()][h.step as usize % 4].as_bytes());
+    vals[0].set(h.step_text().as_bytes());
     vals[1].set(h.bw_text().as_bytes());
     agc_text(h.agc, &mut vals[2]);
     let n = h.recent.iter().filter(|&&r| r != 0).count();
@@ -748,7 +764,7 @@ impl Hf {
             band: h.band().map_or("", |b| band_name(b)),
             rx: if h.chip1() { "CHIP 1" } else if h.ssb_high() { "SI4732 EXP" } else { "SI4732" },
             mode: mode_name(h.mode),
-            step: STEP_NAMES[h.rx()][h.step as usize % 4],
+            step: h.step_text(),
             bw: h.bw_text(),
             bfo,
             signal: s_units(rssi, (!h.chip1()).then_some(snr)),
@@ -1002,7 +1018,7 @@ impl View for Hf {
             _ => (-127, 0),
         };
         let su = s_units(rssi, (!chip1).then_some(snr));
-        let step = STEP_NAMES[h.rx()][h.step as usize % 4];
+        let step = h.step_text();
         let exp = h.ssb_high(); // HF-10.1: SSB past 18 MHz, the experiment
         if app.dirty(R_INFO, Mix::new().b(step.as_bytes()).h(&chip1).h(&exp).b(su.as_bytes()).get()) {
             let mut t = Buf::<32>::new();
@@ -1022,7 +1038,7 @@ impl View for Hf {
         // into it (black, Nov 3, 2026); its going redraws them
         let popup = app.toast.is_some_and(|t| t.center);
         let covered = picking || loading || popup;
-        let marker = band_i.map_or(0, |b| strip_x(h.freq, BANDS[b].lo, BANDS[b].hi));
+        let marker = band_i.map_or(0, |b| strip_x(h.freq, BANDS[b].lo(), BANDS[b].hi()));
         let shown = if loading { 2 } else { picking as u32 };
         if !popup && app.dirty(R_TOP, Mix::new().h(&shown).h(&h.mode).h(&band_i.map_or(99, |b| b as u32)).h(&marker).get()) {
             if loading {
@@ -1081,7 +1097,9 @@ impl View for Hf {
         // Every key, in a grid of eight (HF-15): none hidden.
         if app.dirty(R_HELP, 1) {
             ferrite_ui::canvas::banded(lcd, 0, 204, 240, 92, BG, |lcd| {
-                for (i, (k, what)) in KEY_GRID.iter().enumerate() {
+                let mut keys = ferrite_core::strtab::items(KEY_GRID);
+                for i in 0..8 {
+                    let (k, what) = (keys.next().unwrap_or(""), keys.next().unwrap_or(""));
                     let (x, y) = (5 + (i as i32 % 4) * 58, 206 + (i as i32 / 4) * 45);
                     lcd.fill_r(x, y, 56, 42, 3, LINE);
                     lcd.fill_r(x + 1, y + 1, 54, 40, 3, SURFACE);
@@ -1119,7 +1137,7 @@ mod band_list_tests {
         (0..n)
             .map(|_| {
                 let b = h.next_band(up);
-                h.freq = BANDS[b].start;
+                h.freq = BANDS[b].start();
                 band_name(b)
             })
             .collect()
@@ -1203,7 +1221,12 @@ mod band_list_tests {
         assert_eq!(STEPS_SSB[first_step(b("40 m"), 0) as usize], 10);
         // HF-12.2 (ferrite#437): the SSB steps, 500 Hz among them
         assert_eq!(STEPS_SSB.map(|s| s * 10), [10, 100, 500, 1_000]);
-        assert_eq!(STEP_NAMES[1][2], "500 Hz");
+        assert_eq!(ferrite_core::strtab::nth(STEP_NAMES, 4 + 2), Some("500 Hz"));
+        // The packed name lists: every item in place (HF-14, HF-15).
+        let n = |l: &'static str| ferrite_core::strtab::items(l).count();
+        assert_eq!((n(STEP_NAMES), n(BW_NAMES), n(KEY_GRID)), (12, 10, 16));
+        assert_eq!(ferrite_core::strtab::nth(BW_NAMES, 9), Some("Narrow"));
+        assert_eq!(ferrite_core::strtab::nth(KEY_GRID, 15), Some("Save"));
         assert_eq!(STEPS_AM[HfMem::DEFAULT.step as usize], 500);
     }
 }
@@ -1233,6 +1256,6 @@ mod rx_tests {
         assert!(h.allowed(FM, true) && h.allowed(AM, true));
         assert!(!mem(mhz(30), AM).allowed(USB, true) && !mem(mhz(50), AM).allowed(LSB, true), "no SSB from 30 MHz");
         assert!(channel_mode_ok(1_420_000, USB) && channel_mode_ok(2_107_400, USB) && !channel_mode_ok(mhz(50), USB));
-        assert!(BANDS.iter().all(|b| b.lo < CHIP1_FROM || matches!(b.mode, AM | FM)), "every band from 18 MHz starts in AM or FM");
+        assert!(BANDS.iter().all(|b| b.lo() < CHIP1_FROM || matches!(b.mode, AM | FM)), "every band from 18 MHz starts in AM or FM");
     }
 }
