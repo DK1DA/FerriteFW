@@ -230,7 +230,7 @@ const fn pad<const N: usize>(n: [(u16, u16); N]) -> [(u16, u16); CHIME_STEPS] {
 /// APRS-6.1: 0 7 5 6's message volumes as DAC levels (+6 dB a step; 11 is the DAC's full swing), and names. Max
 /// by default: the volume knob after the amp's input still sets how loud it is (SND-2).
 pub const CHIME_LEVELS: [u8; 4] = [8, 9, 10, 11];
-pub const CHIME_VOLUMES: [&str; 4] = ["Low", "Mid", "High", "Max"];
+pub const CHIME_VOLUMES: crate::strtab::List = crate::strtab::List("Low\0Mid\0High\0Max\0");
 
 pub const CHIME_NAMES: [&str; 6] = ["Off", "Ding", "Mail", "Packet", "Droid", "Pager"];
 /// Packet: Alex, Oct 22, 2026 ("default to packet"; decision 244, a default to review before the first release).

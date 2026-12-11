@@ -485,7 +485,7 @@ impl View for Scope {
         if app.set.scope_trig != 0 {
             t.push(" \u{b7} ".as_bytes());
             // "Mon" for Monitor: the whole word doesn't fit beside "60 bars" (SCOPE-2).
-            t.push(match app.set.scope_trig % 3 { 1 => "Mon", i => SCOPE_TRIGGERS[i as usize] }.as_bytes());
+            t.push(match app.set.scope_trig % 3 { 1 => "Mon", i => SCOPE_TRIGGERS.at(i as usize) }.as_bytes());
         }
         if app.dirty(13, Mix::new().h(&t).get()) {
             w::field(lcd, 8, 224, INFO_Y, INFO_Y + 17, INFO_Y + 13, t.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Left) });

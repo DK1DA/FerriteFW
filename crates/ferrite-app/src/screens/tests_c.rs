@@ -1659,7 +1659,7 @@ fn pause_toast_and_refusal_fixes_say_the_truth() {
     let mut t = T::new();
     for (i, name) in crate::settings::PAUSE_TIME_NAMES.iter().enumerate() {
         t.app.set.pause_time = i as u8;
-        assert_eq!(t.app.set.pause_name(), *name);
+        assert_eq!(t.app.set.pause_name(), name);
         assert_eq!(t.app.set.pause_s(), crate::settings::PAUSE_TIMES_S[i]);
     }
     assert_eq!(fix(&t.app, Refusal::Battery).map(|f| (f.0, f.1)), Some(("MENU 0 0", "Status page")));

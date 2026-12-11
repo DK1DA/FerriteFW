@@ -20,6 +20,7 @@ use crate::slot::Item;
 use crate::{App, Screen, MENU_TIMEOUT_MS};
 use ferrite_core::keys::Key;
 use ferrite_core::msg::{CalState, Device, RadioCmd};
+use ferrite_core::strtab::List;
 use ferrite_core::VERSION;
 use ferrite_ui::panel::Panel;
 use ferrite_ui::text::Buf;
@@ -506,9 +507,8 @@ enum Tell {
 enum Kind {
     /// Two values (Off/On, or the two names given): any knob step flips it.
     Flip(&'static [&'static str; 2]),
-    /// One of a list's values, round and round. A thin pointer to the list's slice, so a `Kind` is 8 bytes, not 12
-    /// (`pick!`).
-    Pick(&'static &'static [&'static str]),
+    /// One of a list's values, round and round. A thin pointer to the list, so a `Kind` is 8 bytes, not 12.
+    Pick(&'static List),
     /// 0 to n - 1, round and round, shown by the function.
     Round(u8, fn(u8, &mut Buf<24>)),
     /// lo to hi in steps, stopping at the ends, shown by the function.
@@ -539,7 +539,7 @@ impl Setting {
 /// A `Kind::Pick` of a list.
 macro_rules! pick {
     ($l:expr) => {
-        Kind::Pick(&(&$l as &[&str]))
+        Kind::Pick(&$l)
     };
 }
 
@@ -565,7 +565,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
         .map(|st| {
             let v: std::vec::Vec<std::string::String> = match st.kind {
                 Kind::Flip(l) => l.iter().map(|x| std::string::String::from(*x)).collect(),
-                Kind::Pick(l) => l.iter().map(|x| std::string::String::from(*x)).collect(),
+                Kind::Pick(l) => l.iter().map(std::string::String::from).collect(),
                 Kind::Round(n, f) => (0..n).map(|i| { let mut b = Buf::new(); f(i, &mut b); text(&b) }).collect(),
                 Kind::Level(lo, hi, step, f) => (lo..=hi).step_by(step.max(1) as usize).map(|i| { let mut b = Buf::new(); f(i, &mut b); text(&b) }).collect(),
                 _ => std::vec::Vec::new(),
@@ -641,7 +641,7 @@ static SETTINGS: [Setting; 111 + cfg!(feature = "bench") as usize] = [
         set: |s, v| s.gps = crate::settings::GPS_ORDER[v as usize % 3],
         tell: Tell::Nothing,
     },
-    field!([6, 3, 0], coord_fmt: u8, pick!(COORD_FORMATS), Nothing),
+    field!([6, 3, 0], coord_fmt: u8, pick!(COORD_FORMAT_LIST), Nothing),
     field!([6, 4, 0], units: u8, pick!(UNITS), Nothing),
     field!([6, 5, 0], tz: u8, Kind::Round(TIME_ZONES.len() as u8, zone_text), Nothing),
     field!([6, 6, 0], special),
@@ -884,7 +884,7 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             s.clock != 0 || !s.clock_gps
         }
         [7, 3, 2] => {
-            pick(b, &POWER_ON, s.pon);
+            b.set(POWER_ON.at(s.pon as usize % POWER_ON.len()).as_bytes());
             if s.pon == 2 && !s.pon_text.is_empty() {
                 b.set(s.pon_text.as_bytes());
             }
@@ -1146,7 +1146,7 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             let v = (r.get)(s);
             match r.kind {
                 Kind::Flip(l) => pick(b, l, v),
-                Kind::Pick(l) => pick(b, *l, v),
+                Kind::Pick(l) => b.set(l.at(v as usize % l.len()).as_bytes()),
                 Kind::Round(_, text) | Kind::Level(_, _, _, text) => text(v, b),
                 Kind::Special => return None,
             }

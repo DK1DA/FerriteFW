@@ -159,7 +159,7 @@ impl App {
         if self.pager_on() && !ab {
             return Some(("Pager first", false)); // DEC-20.1: C's own name for it
         }
-        Some((crate::settings::APRS_SHARE[ab as usize], ab))
+        Some((crate::settings::APRS_SHARE.at(ab as usize), ab))
     }
 
     /// The APRS card's texts while slot C is the APRS slot (APRS-17); None otherwise.

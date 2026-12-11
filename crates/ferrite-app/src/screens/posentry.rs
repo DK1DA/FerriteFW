@@ -12,7 +12,7 @@ use super::shared::ARROWS_UD;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::keys::{KeyEvent, Press};
-use crate::settings::COORD_FORMATS;
+use crate::settings::COORD_FORMAT_LIST;
 use crate::data::Fix;
 use crate::gpsdata::FIXED_AGE;
 use crate::{App, Screen, MENU_TIMEOUT_MS};
@@ -302,7 +302,7 @@ impl View for PosEntry {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         app.page(lcd, 0u8);
-        app.list_head(lcd, b"Fixed position", COORD_FORMATS[app.set.coord_fmt as usize % COORD_FORMATS.len()].as_bytes());
+        app.list_head(lcd, b"Fixed position", COORD_FORMAT_LIST.at(app.set.coord_fmt as usize % COORD_FORMAT_LIST.len()).as_bytes());
         for (i, label) in ROWS.iter().enumerate() {
             let mut v = Buf::<24>::new();
             row_text(app, self, i as u8, &mut v);
