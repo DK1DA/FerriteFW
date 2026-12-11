@@ -1361,3 +1361,32 @@ fn a_failed_chip_has_nothing_unsaved() {
     a.set_watch(2);
     assert!(!s.unsaved(&a));
 }
+
+/// ferrite#521 (PWR-17): the store's save buffer is exactly the payload this firmware writes, whatever the
+/// settings and slots hold (every field a fixed width): a field added to either fails here until
+/// `settings::SAVE_LEN` grows with it, rather than every save being refused on the radio.
+#[test]
+fn save_buffer_fits_the_payload() {
+    use ferrite_app::persist::Count;
+    use ferrite_store::settings::SAVE_LEN;
+    let len = |a: &App| {
+        let mut c = Count(0);
+        ferrite_store::store::payload(a, &mut c);
+        c.0
+    };
+    let mut a = app();
+    assert_eq!(len(&a), SAVE_LEN, "settings::SAVE_LEN is the payload's length");
+    // other values, the same length
+    a.settings_mut().callsign = ferrite_app::settings::Text(*b"VA7TST\0\0\0\0");
+    a.set_watch(2);
+    a.settings_mut().mic_gain = 3;
+    assert_eq!(len(&a), SAVE_LEN, "the length doesn't depend on the values");
+    // and a save of it goes through, read back whole
+    let st = mount(SimFlash::new());
+    assert!(st.save(&a));
+    let f = unmount(st);
+    let st = mount(f);
+    let mut b = Settings::DEFAULT;
+    assert!(st.load_settings(&mut b));
+    assert_eq!(b.callsign.0, *b"VA7TST\0\0\0\0");
+}

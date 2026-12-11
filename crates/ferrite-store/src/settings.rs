@@ -20,6 +20,13 @@ const HEAD: u32 = 8;
 /// store writer writes straight from it). A record over 532 bytes is refused by firmware from before Oct 7, 2026,
 /// which then starts from defaults: a downgrade only.
 pub const MAX_PAYLOAD: usize = 1024;
+/// ferrite#521: the payload this firmware writes, exactly (the settings' length, the settings and the slots: every
+/// field a fixed width, so the length never depends on the values). The store's save buffer is this long, not
+/// [`MAX_PAYLOAD`], which stays the most a read accepts (records from other versions; the format is unchanged). A
+/// field added to the settings or the slots fails `save_buffer_fits_the_payload` (tests/store.rs) until this
+/// grows with it.
+pub const SAVE_LEN: usize = 647;
+const _: () = assert!(SAVE_LEN <= MAX_PAYLOAD);
 const COPIES: [u32; 2] = [SETTINGS.start, SETTINGS.start + crate::SECTOR];
 
 /// The copy in use: where its payload is, how long it is, its counter.
