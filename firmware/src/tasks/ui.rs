@@ -661,6 +661,8 @@ pub async fn task() {
     // PWR-26.3: when the governor last had a reason for the build's speed.
     let mut clock_high_at = 0u32;
     let mut house_at = 0u32; // PWR-26.15
+    // SAFE-8.5 (#559): the switches put off by a port still sending, last seen.
+    let mut flush_timeouts = 0u32;
     // SAT-6: a prediction under way: when it started (ms) and the slices' time so far (us), for its log line.
     let mut predict_at: Option<(u32, u64)> = None;
     // LINK-13.4: the DSP task codes receive audio for the PC (the cable's session listens).
@@ -1190,6 +1192,16 @@ pub async fn task() {
         if let Some(low) = target {
             use crate::hal::clock::{LOW, NORMAL, TOP};
             let switched = crate::hal::clock::set_tree(if low { LOW } else if top { TOP } else { NORMAL });
+            // SAFE-8.5 (#559): a switch put off by a port that didn't finish sending: noted (tried again later)
+            let timeouts = crate::hal::clock::FLUSH_TIMEOUTS.load(Relaxed);
+            if timeouts != flush_timeouts {
+                flush_timeouts = timeouts;
+                if bringup::ON.load(Relaxed) {
+                    bringup::linef(|b| {
+                        let _ = ufmt::uwrite!(b, "clock: switch put off, a port still sending ({} so far)", timeouts);
+                    });
+                }
+            }
             if switched {
                 // SELF-9.3: a stay at 24 MHz ended (or began)
                 if !crate::hal::clock::is_low() {

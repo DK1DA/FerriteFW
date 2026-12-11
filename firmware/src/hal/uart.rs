@@ -74,31 +74,58 @@ pub fn rate_ok(_id: usize, baud: u32) -> bool {
     clock::tree().baud_ok(baud) && clock::LOW.baud_ok(baud)
 }
 
-/// Until the last byte written has left the pin (before a rate change).
-pub fn flush(id: usize) {
+/// SAFE-8.5 (#559): until the last byte written has left the pin (TDC), but no longer than its bytes take at the
+/// port's rate ([`flush_cycles`]: `queued` bytes plus a few), timed on the cycle counter at the current core speed:
+/// false if TDC never came. A port that is off is done. `rx`: the bytes coming in meanwhile taken as the interrupt
+/// would (decision 362: interrupts off).
+///
+/// [`flush_cycles`]: ferrite_core::clocktree::flush_cycles
+fn drain(id: usize, queued: u32, rx: bool) -> bool {
     let base = HW[id].base;
-    if rd(base + USART_CTRL1) & USART_CTRL1_UEN != 0 {
-        while rd(base + USART_STS) & USART_STS_TDC == 0 {}
+    if rd(base + USART_CTRL1) & USART_CTRL1_UEN == 0 {
+        return true;
+    }
+    let budget = ferrite_core::clocktree::flush_cycles(clock::sysclk_hz(), RATE[id].load(Relaxed), queued);
+    ferrite_core::clocktree::wait_cycles(&mut super::time::cycles, budget, &mut || {
+        if rx {
+            poll_rx();
+        }
+        rd(base + USART_STS) & USART_STS_TDC != 0
+    })
+}
+
+/// The bytes the transmit interrupt still has to hand to port `id` while it is armed ([`tx_ring`]'s ring or a
+/// [`send_async`]): a flush with interrupts on waits for them too.
+fn queued(id: usize) -> u32 {
+    if rd(HW[id].base + USART_CTRL1) & USART_CTRL1_TDBEIEN == 0 {
+        return 0;
+    }
+    let ring = TX_RING[id].load(Relaxed);
+    if ring.is_null() {
+        TX_TO[id].load(Relaxed).saturating_sub(TX_FROM[id].load(Relaxed))
+    } else {
+        // SAFETY: only `&'static Ring`s are stored ([`tx_ring`]).
+        unsafe { &*ring }.count() as u32
     }
 }
 
-/// Every port that is on, until its last byte has left (before a speed switch, PWR-24.9).
-pub fn flush_all() {
-    for id in 0..UART_COUNT {
-        flush(id);
-    }
+/// Until the last byte written has left the pin (before a rate change). SAFE-8.5 (#559): bounded by its bytes'
+/// time at the port's rate; false if the port never finished (its TDC never came).
+pub fn flush(id: usize) -> bool {
+    drain(id, queued(id), false)
+}
+
+/// Every port that is on, until its last byte has left (before a speed switch, PWR-24.9). SAFE-8.5 (#559): false
+/// as soon as one doesn't finish in its time ([`flush`]): the switch is put off.
+pub fn flush_all() -> bool {
+    (0..UART_COUNT).all(flush)
 }
 
 /// [`flush_all`] for a speed switch, interrupts off: the bytes coming in meanwhile taken as the interrupt would
-/// (decision 362).
-pub(super) fn flush_all_rx() {
-    for u in &HW {
-        if rd(u.base + USART_CTRL1) & USART_CTRL1_UEN != 0 {
-            while rd(u.base + USART_STS) & USART_STS_TDC == 0 {
-                poll_rx();
-            }
-        }
-    }
+/// (decision 362). SAFE-8.5 (#559): bounded as [`flush`] (nothing more is handed over with interrupts off: the
+/// data register and the shift register at most); false if a port didn't finish.
+pub(super) fn flush_all_rx() -> bool {
+    (0..UART_COUNT).all(|id| drain(id, 0, true))
 }
 
 /// Decision 362: each port's waiting byte taken, as its interrupt would, while a speed switch holds interrupts off.

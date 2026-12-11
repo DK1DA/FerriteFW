@@ -304,6 +304,37 @@ pub fn input_holds(since_input: u32, dark: bool) -> bool {
     !dark && since_input < INPUT_MS
 }
 
+/// SAFE-8.5 (#559): the longest a UART flush waits, however much is queued: well inside the watchdog's 4.4 s.
+pub const FLUSH_MAX_MS: u32 = 250;
+/// SAFE-8.5 (#559): the bytes a flush allows for beyond what is queued: the data register, the shift register, and
+/// one spare.
+pub const FLUSH_SLACK: u32 = 3;
+
+/// SAFE-8.5 (#559): the core cycles a UART flush may wait for the port's TDC at `baud`, with a core of `sysclk` Hz:
+/// `queued` bytes still to hand over plus [`FLUSH_SLACK`], each 12 bit times (a start bit, 8 data, up to 2 stop, one
+/// spare), at most [`FLUSH_MAX_MS`]. A port never started (`baud` 0) counts as 1200 baud.
+pub fn flush_cycles(sysclk: u32, baud: u32, queued: u32) -> u32 {
+    let bits = queued.saturating_add(FLUSH_SLACK) as u64 * 12;
+    let cycles = bits * sysclk as u64 / baud.max(1200) as u64;
+    cycles.min(sysclk as u64 / 1000 * FLUSH_MAX_MS as u64) as u32
+}
+
+/// SAFE-8.5 (#559): polls `done` until it says true or `budget` cycles have gone by on `now` (a wrapping cycle
+/// counter): false when it never came. `done` is asked once more at the end, so a flag set just as time ran out
+/// counts. One copy for every caller (`dyn`): the firmware's UART flushes (`hal::uart::flush`).
+#[inline(never)]
+pub fn wait_cycles(now: &mut dyn FnMut() -> u32, budget: u32, done: &mut dyn FnMut() -> bool) -> bool {
+    let t0 = now();
+    loop {
+        if done() {
+            return true;
+        }
+        if now().wrapping_sub(t0) >= budget {
+            return done();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -504,5 +535,39 @@ mod tests {
         let top = Tree::new(30);
         assert_eq!(top.mhz(), 240);
         assert_eq!(top.pll_cfg(), 1 << 31 | 1 << 16 | (29 & 0xF) << 18 | 1 << 29, "x30 is code 29");
+    }
+
+    /// SAFE-8.5 (#559): a flag that never sets ends the wait within its budget, false; one that sets ends it true.
+    #[test]
+    fn bounded_wait_gives_up() {
+        let mut t = 0u32;
+        let mut polls = 0u32;
+        let ok = wait_cycles(&mut || { t = t.wrapping_add(7); t }, 1000, &mut || { polls += 1; false });
+        assert!(!ok, "a flag that never sets");
+        assert!(t <= 1000 + 14, "gave up within its budget (+ a poll): {t}");
+        assert!(polls > 100, "polled meanwhile: {polls}");
+        // across the counter's wrap
+        let mut t = u32::MAX - 50;
+        assert!(!wait_cycles(&mut || { t = t.wrapping_add(10); t }, 500, &mut || false));
+        assert!(t < 500, "stopped after the wrap: {t}");
+        // the flag coming on the fifth poll
+        let mut n = 0;
+        let mut t = 0u32;
+        assert!(wait_cycles(&mut || { t += 1; t }, 1_000_000, &mut || { n += 1; n == 5 }));
+        assert!(t < 10);
+    }
+
+    /// SAFE-8.5 (#559): a flush's budget is a few byte times at the port's rate, at the core's speed; what's queued
+    /// adds to it; never past FLUSH_MAX_MS.
+    #[test]
+    fn flush_budget() {
+        // 115200 at 120 MHz: 3 bytes of 12 bits = 36 bits, 312.5 us = 37_500 cycles
+        assert_eq!(flush_cycles(120_000_000, 115_200, 0), 37_500);
+        assert_eq!(flush_cycles(24_000_000, 115_200, 0), 7_500, "a fifth at 24 MHz");
+        assert_eq!(flush_cycles(24_000_000, 921_600, 0), 937);
+        assert_eq!(flush_cycles(120_000_000, 115_200, 7), 125_000, "ten bytes");
+        assert_eq!(flush_cycles(120_000_000, 0, 0), flush_cycles(120_000_000, 1200, 0), "never started: 1200");
+        assert_eq!(flush_cycles(120_000_000, 9600, u32::MAX), 120_000 * FLUSH_MAX_MS, "capped");
+        assert!(flush_cycles(240_000_000, 1200, 1000) as u64 <= 240_000_000 / 4);
     }
 }
