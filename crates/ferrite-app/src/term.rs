@@ -852,7 +852,7 @@ pub(crate) fn radio_setting(app: &App) -> Option<([u8; 3], usize)> {
 
 /// The cable port setting's names (0 9 2 3), for the radio's menu too.
 pub fn port_name(p: u8) -> &'static str {
-    CABLE_PORTS[p as usize % CABLE_PORTS.len()]
+    CABLE_PORTS.at(p as usize % CABLE_PORTS.len())
 }
 
 /// `n` in decimal, written into the end of `d`: one formatter for every number the terminal shows.

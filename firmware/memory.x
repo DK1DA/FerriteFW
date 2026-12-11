@@ -153,6 +153,8 @@ SECTIONS
     /* Helpers only the UI task uses: the SSB patch check's SHA-256, `str` search (entry::commit) and UTF-8
      * checks, the frequency formatter. */
     *(.text.*12ferrite_core6sha256*);
+    /* String tables read by item number (strtab::nth): screens and the terminal. */
+    *(.text.*12ferrite_core6strtab*);
     /* The SPI parts (decision 335): checked once at power-on, read when a screen or the terminal draws; and the SSB
      * patch streamed by the Radio task, once per switch to a sideband (HF-19). */
     *(.text.*12ferrite_core4part*);

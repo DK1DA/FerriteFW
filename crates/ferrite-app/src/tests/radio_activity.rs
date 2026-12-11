@@ -844,7 +844,7 @@ fn fonts_cover_group_b() {
     ];
     for src in sources {
         for s in string_literals(src) {
-            for c in s.chars().filter(|c| !('\x18'..='\x1b').contains(c) && *c != '\n') {
+            for c in s.chars().filter(|c| !('\x18'..='\x1b').contains(c) && !['\n', '\0'].contains(c)) {
                 assert!(UI_12.has(c) && UI_12B.has(c), "{c:?} in {s:?} is not in the text fonts");
             }
         }

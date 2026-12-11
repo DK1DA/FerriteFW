@@ -441,7 +441,7 @@ impl View for Setup {
                 if cx.dev.gps == ferrite_core::msg::GpsState::Fix {
                     tz.push(b", GPS");
                 }
-                let vals: [&[u8]; 3] = [tz.as_bytes(), CLOCKS[s.clock as usize % 2].as_bytes(), UNITS[s.units as usize % 3].as_bytes()];
+                let vals: [&[u8]; 3] = [tz.as_bytes(), CLOCKS[s.clock as usize % 2].as_bytes(), UNITS.at(s.units as usize % 3).as_bytes()];
                 for (i, (name, v)) in ["Time zone", "Clock", "Units"].iter().zip(vals).enumerate() {
                     let f = self.row as usize == i;
                     if app.dirty(R_ROW + i, Mix::new().h(&v).h(&f).get()) {
@@ -455,10 +455,10 @@ impl View for Setup {
                     for i in 0..3 {
                         preview(lcd, 10 + 75 * i, 100, i as u8, layout == i as u8, row == 0);
                     }
-                    w::field(lcd, 10, 220, 196, 212, 208, LAYOUTS[layout as usize % 3].as_bytes(), const { &w::st(&UI_12, TEXT, BG, Align::Center) });
+                    w::field(lcd, 10, 220, 196, 212, 208, LAYOUTS.at(layout as usize % 3).as_bytes(), const { &w::st(&UI_12, TEXT, BG, Align::Center) });
                 }
                 if app.dirty(R_ROW + 1, Mix::new().h(&theme).h(&(row == 1)).get()) {
-                    choice(lcd, 222, 23, b"Theme", THEMES[theme as usize % THEMES.len()].as_bytes(), row == 1);
+                    choice(lcd, 222, 23, b"Theme", THEMES.at(theme as usize % THEMES.len()).as_bytes(), row == 1);
                 }
             }
             Ask::BatterySave => {
@@ -518,7 +518,7 @@ fn summary(app: &App, n: u16) -> [Buf<32>; 7] {
     if s.clock_gps {
         v[3].push(b", from GPS");
     }
-    let _ = uwrite!(v[4], "{} \u{b7} {}", LAYOUTS[s.layout as usize % 3], THEMES[s.theme as usize % THEMES.len()]);
+    let _ = uwrite!(v[4], "{} \u{b7} {}", LAYOUTS.at(s.layout as usize % 3), THEMES.at(s.theme as usize % THEMES.len()));
     let mut bs = Buf::<16>::new();
     app.item_text(Item::BatterySave, true, &mut bs);
     v[5].set(bs.as_bytes());
@@ -573,14 +573,14 @@ impl Setup {
                 let st = *app.set;
                 let mut tz = Buf::<16>::new();
                 st.tz_text(&mut tz);
-                let vals: [&[u8]; 3] = [tz.as_bytes(), CLOCKS[st.clock as usize % 2].as_bytes(), UNITS[st.units as usize % 3].as_bytes()];
+                let vals: [&[u8]; 3] = [tz.as_bytes(), CLOCKS[st.clock as usize % 2].as_bytes(), UNITS.at(st.units as usize % 3).as_bytes()];
                 for (i, (name, v)) in ["Time zone", "Clock", "Units"].iter().zip(vals).enumerate() {
                     row(name.as_bytes(), v, self.row as usize == i);
                 }
             }
             Ask::Look => {
-                row(b"Home", LAYOUTS[app.set.layout as usize % 3].as_bytes(), self.row == 0);
-                row(b"Theme", THEMES[app.set.theme as usize % THEMES.len()].as_bytes(), self.row == 1);
+                row(b"Home", LAYOUTS.at(app.set.layout as usize % 3).as_bytes(), self.row == 0);
+                row(b"Theme", THEMES.at(app.set.theme as usize % THEMES.len()).as_bytes(), self.row == 1);
             }
             Ask::BatterySave => {
                 for (i, (name, on, _)) in SAVE.iter().enumerate() {

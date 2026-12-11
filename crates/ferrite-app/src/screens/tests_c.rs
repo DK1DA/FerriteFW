@@ -1433,11 +1433,11 @@ fn stub_rows_are_out_of_the_menu() {
     for e in all {
         assert!(!["Background job", "Scan target", "Nearby", "Presets"].contains(&e.name()), "{} is still a row", e.name());
     }
-    assert_eq!(items(1, 0)[1].name(), "Resume");
-    assert_eq!(items(1, 0)[5].name(), "Advanced");
-    assert_eq!(items(1, 6)[0].name(), "Pause time");
-    assert_eq!(items(2, 0)[3].name(), "Channel shows");
-    assert_eq!(items(2, 6)[0].name(), "Step");
+    assert_eq!(items(1, 0).at(1).name(), "Resume");
+    assert_eq!(items(1, 0).at(5).name(), "Advanced");
+    assert_eq!(items(1, 6).at(0).name(), "Pause time");
+    assert_eq!(items(2, 0).at(3).name(), "Channel shows");
+    assert_eq!(items(2, 6).at(0).name(), "Step");
     assert_eq!(crate::screens::nav::menu0(&[1, 4]), Some(Dest::RangePresets));
     assert_eq!(crate::screens::nav::menu0(&[1, 5]), Some(Dest::SkipList));
 }
@@ -1659,7 +1659,7 @@ fn pause_toast_and_refusal_fixes_say_the_truth() {
     let mut t = T::new();
     for (i, name) in crate::settings::PAUSE_TIME_NAMES.iter().enumerate() {
         t.app.set.pause_time = i as u8;
-        assert_eq!(t.app.set.pause_name(), *name);
+        assert_eq!(t.app.set.pause_name(), name);
         assert_eq!(t.app.set.pause_s(), crate::settings::PAUSE_TIMES_S[i]);
     }
     assert_eq!(fix(&t.app, Refusal::Battery).map(|f| (f.0, f.1)), Some(("MENU 0 0", "Status page")));

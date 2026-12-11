@@ -2,7 +2,7 @@
 //! key card's rows fitting one line each.
 
 use super::T;
-use crate::screens::help::{Help, ACTION_W, ACTION_X, HOLD_KEYS, HOME_KEYS, LEDS, MENU_NOS, SIDE_KEYS};
+use crate::screens::help::{rows_of, Help, ACTION_W, ACTION_X, HOLD_KEYS, HOLD_N, HOME_KEYS, LEDS, MENU_NOS, SIDE_KEYS};
 use crate::screens::info::{Info, Page};
 use crate::screens::nav::Dest;
 use crate::screens::shortcut::SHORTCUTS;
@@ -112,7 +112,7 @@ fn manual_qr_is_scannable() {
 #[test]
 fn key_rows_fit_one_line() {
     let mut fb = FrameBuffer::new();
-    for (key, action) in HOME_KEYS.iter().chain(SIDE_KEYS.iter()).chain(MENU_NOS.iter()).chain(LEDS.iter()) {
+    for (key, action) in rows_of(HOME_KEYS).chain(rows_of(SIDE_KEYS)).chain(rows_of(MENU_NOS)).chain(rows_of(LEDS)) {
         if key.is_empty() {
             assert!(text4_width(action.as_bytes(), &UI_12B) <= 224, "heading {action}");
             continue;
@@ -138,8 +138,9 @@ fn help_digits_are_the_shortcut_table() {
         assert!(text4_width(s.as_bytes(), &UI_12) <= ACTION_W, "{s} fits");
     }
     assert_eq!(SHORTCUTS.len(), 10);
-    assert_eq!(HOLD_KEYS.map(|r| r.0), ["ABC", "V/M", "MENU", "BACK", "*", "#"], "the key holds (decision 376)");
-    for (_, a) in HOLD_KEYS {
+    assert_eq!(rows_of(HOLD_KEYS).map(|r| r.0).collect::<std::vec::Vec<_>>(), ["ABC", "V/M", "MENU", "BACK", "*", "#"], "the key holds (decision 376)");
+    assert_eq!(rows_of(HOLD_KEYS).count(), HOLD_N);
+    for (_, a) in rows_of(HOLD_KEYS) {
         assert!(text4_width(a.as_bytes(), &UI_12) <= ACTION_W, "{a} fits");
     }
     assert_eq!(crate::screens::short_title("Holds"), "Holds");

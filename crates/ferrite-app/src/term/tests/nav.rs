@@ -455,8 +455,8 @@ fn colour_warning_on_the_bar() {
 /// The cable port setting's names, for the radio's menu too (0 9 2 3).
 #[test]
 fn cable_port_names() {
-    assert_eq!(port_name(0), CABLE_PORTS[0]);
-    assert_eq!(port_name(CABLE_PORTS.len() as u8), CABLE_PORTS[0], "wraps");
+    assert_eq!(port_name(0), CABLE_PORTS.at(0));
+    assert_eq!(port_name(CABLE_PORTS.len() as u8), CABLE_PORTS.at(0), "wraps");
 }
 
 /// INBOX-6.1: an age the radio doesn't know is "earlier"; seconds, minutes and hours otherwise.

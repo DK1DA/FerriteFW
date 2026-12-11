@@ -179,16 +179,24 @@ pub fn from_sun(sat: (f32, f32), sun: (f32, f32)) -> (i16, i16) {
     (r10(d) as i16, r10(sat.1 - sun.1) as i16)
 }
 
+/// The 16 compass points, three characters each (space-padded): one string instead of a table of slices.
+const POINTS: &str = "N  NNENE ENEE  ESESE SSES  SSWSW WSWW  WNWNW NNW";
+
+fn point(i: i32) -> &'static str {
+    let i = (i & 15) as usize * 3;
+    let p = &POINTS.as_bytes()[i..i + 3];
+    let n = p.iter().position(|&c| c == b' ').unwrap_or(3);
+    POINTS.get(i..i + n).unwrap_or("")
+}
+
 /// SAT-17: the compass point of a bearing, 16 of them ("SSW").
 pub fn point16(deg: f32) -> &'static str {
-    const P: [&str; 16] = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
-    P[((deg * (16.0 / 360.0) + 0.5) as i32 & 15) as usize]
+    point((deg * (16.0 / 360.0) + 0.5) as i32)
 }
 
 /// The rise direction for the toast and the plot ("SW"): 8 points.
 pub fn point8(deg: f32) -> &'static str {
-    const P: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-    P[((deg * (8.0 / 360.0) + 0.5) as i32 & 7) as usize]
+    point(((deg * (8.0 / 360.0) + 0.5) as i32 & 7) * 2)
 }
 
 #[cfg(test)]

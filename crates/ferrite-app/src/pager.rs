@@ -439,6 +439,6 @@ mod tests {
             *g = app.pager_baud();
         }
         assert_eq!(got, [1200, 2400, 512, 1200]);
-        assert_eq!(crate::settings::PAGER_SPEEDS, ["1200", "2400", "512"]);
+        assert_eq!(crate::settings::PAGER_SPEEDS.iter().collect::<std::vec::Vec<_>>(), ["1200", "2400", "512"]);
     }
 }

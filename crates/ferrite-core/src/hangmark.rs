@@ -93,40 +93,39 @@ pub mod radio {
     pub const SLEEP: u8 = 18;
 }
 
-const TASKS: [&str; 5] = ["-", "ui", "storage", "link", "gps"];
-const UI_STEPS: [&str; 21] = [
-    "wait", "ports", "link", "aprs", "store", "gps", "draw", "lights", "input", "tick", "sat", "clock.tick",
-    // SAFE-8.5: `clocktree::Step` in its declared order
-    "clock.autostep", "clock.crystal", "clock.apb", "clock.plloff", "clock.dividers", "clock.pllconfig", "clock.lock",
-    "clock.pll", "clock.autostepoff",
-];
-const WORK_STEPS: [&str; 2] = ["wait", "work"];
-const IRQS: [&str; 4] = ["-", "radio", "dsp", "input"];
-const RADIO_STEPS: [&str; 19] = [
-    "wait", "cmd", "tick", "hf", "sat", "acars", "xb", "tx", "scope", "counter", "tsearch", "squelch", "decoders", "scan",
-    "watch", "path", "audio", "apply", "sleep",
-];
+const TASKS: &str = "-\0ui\0storage\0link\0gps\0";
+// SAFE-8.5: from clock.autostep on, `clocktree::Step` in its declared order
+const UI_STEPS: &str = "\
+    wait\0ports\0link\0aprs\0store\0gps\0draw\0lights\0input\0tick\0sat\0clock.tick\0clock.autostep\0\
+    clock.crystal\0clock.apb\0clock.plloff\0clock.dividers\0clock.pllconfig\0clock.lock\0clock.pll\0\
+    clock.autostepoff\0";
+const WORK_STEPS: &str = "wait\0work\0";
+const IRQS: &str = "-\0radio\0dsp\0input\0";
+const RADIO_STEPS: &str = "\
+    wait\0cmd\0tick\0hf\0sat\0acars\0xb\0tx\0scope\0counter\0tsearch\0squelch\0decoders\0scan\0watch\0\
+    path\0audio\0apply\0sleep\0";
 
-fn name(names: &[&'static str], i: u8) -> &'static str {
-    names.get(i as usize).copied().unwrap_or("?")
+/// The names are NUL-ended lists (`strtab::nth`), not tables of slices.
+fn name(names: &'static str, i: u8) -> &'static str {
+    crate::strtab::nth(names, i as usize).unwrap_or("?")
 }
 
 /// A UI step's name (SAFE-8.5: the readback's `clock_stuck`).
 pub fn ui_step(i: u8) -> &'static str {
-    name(&UI_STEPS, i)
+    name(UI_STEPS, i)
 }
 
 /// The four bytes by name: the thread task, its step, the interrupt executor and the Radio task's step ("?" for a
 /// value no build writes).
 pub fn names(marks: u32) -> [&'static str; 4] {
     let b = marks.to_le_bytes();
-    let steps: &[&str] = match b[THREAD] {
-        task::UI => &UI_STEPS,
-        task::NONE => &["-"],
-        _ => &WORK_STEPS,
+    let steps = match b[THREAD] {
+        task::UI => UI_STEPS,
+        task::NONE => "-\0",
+        _ => WORK_STEPS,
     };
     let step = if b[THREAD] == task::NONE { "-" } else { name(steps, b[STEP]) };
-    [name(&TASKS, b[THREAD]), step, name(&IRQS, b[IRQ]), name(&RADIO_STEPS, b[RADIO])]
+    [name(TASKS, b[THREAD]), step, name(IRQS, b[IRQ]), name(RADIO_STEPS, b[RADIO])]
 }
 
 #[cfg(test)]
@@ -145,8 +144,8 @@ mod tests {
         assert_eq!(names(marks(task::NONE, 3, irq::DSP, radio::SLEEP)), ["-", "-", "dsp", "sleep"]);
         assert_eq!(names(marks(9, 9, 9, 99)), ["?", "?", "?", "?"]);
         assert_eq!(names(0), ["-", "-", "-", "wait"]);
-        assert_eq!(RADIO_STEPS.len(), radio::SLEEP as usize + 1);
-        assert_eq!(UI_STEPS.len(), ui::CLOCK_STEP as usize + 9);
+        assert_eq!(crate::strtab::items(RADIO_STEPS).count(), radio::SLEEP as usize + 1);
+        assert_eq!(crate::strtab::items(UI_STEPS).count(), ui::CLOCK_STEP as usize + 9);
         assert_eq!(names(marks(task::UI, ui::CLOCK_STEP + 1, 0, 0))[1], "clock.crystal");
     }
 }
