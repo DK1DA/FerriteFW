@@ -459,13 +459,12 @@ enum Kind {
     Special,
 }
 
-/// One setting: its menu path (a 0 ends a two-number path), whether the terminal's `set` and `dump` take it
-/// (TERM-12, TERM-13), how it behaves, the `Settings` field it reads and writes as a number (a bool is 0 or 1),
+/// One setting: its menu path (a 0 ends a two-number path; the terminal's `set` and `dump` take every one,
+/// TERM-12, TERM-13), how it behaves, the `Settings` field it reads and writes as a number (a bool is 0 or 1),
 /// and what the Radio task is told after a change. Its default is the field's value in `Settings::DEFAULT`.
 #[derive(Clone, Copy)]
 pub(crate) struct Setting {
     path: [u8; 3],
-    term: bool,
     kind: Kind,
     get: fn(&Settings) -> u8,
     set: fn(&mut Settings, u8),
@@ -481,13 +480,13 @@ impl Setting {
 /// A `Setting` for a field: `field!(scan_tx: bool, ...)` or `field!(theme: u8, ...)`.
 macro_rules! field {
     ($path:expr, $f:ident: bool, $kind:expr, $tell:ident) => {
-        Setting { path: $path, term: true, kind: $kind, get: |s| s.$f as u8, set: |s, v| s.$f = v != 0, tell: Tell::$tell }
+        Setting { path: $path, kind: $kind, get: |s| s.$f as u8, set: |s, v| s.$f = v != 0, tell: Tell::$tell }
     };
     ($path:expr, $f:ident: u8, $kind:expr, $tell:ident) => {
-        Setting { path: $path, term: true, kind: $kind, get: |s| s.$f, set: |s, v| s.$f = v, tell: Tell::$tell }
+        Setting { path: $path, kind: $kind, get: |s| s.$f, set: |s, v| s.$f = v, tell: Tell::$tell }
     };
     ($path:expr, special) => {
-        Setting { path: $path, term: true, kind: Kind::Special, get: |_| 0, set: |_, _| {}, tell: Tell::Nothing }
+        Setting { path: $path, kind: Kind::Special, get: |_| 0, set: |_, _| {}, tell: Tell::Nothing }
     };
 }
 
@@ -571,7 +570,6 @@ static SETTINGS: [Setting; 111 + cfg!(feature = "bench") as usize] = [
     // GPS-1: Off, Auto, On in menu order (stored 0, 2, 1: the old on/off byte reads as it was, GPS-1.4)
     Setting {
         path: [6, 1, 0],
-        term: true,
         kind: Kind::Pick(&crate::settings::GPS_MODES),
         get: |s| crate::settings::GPS_ORDER.iter().position(|&m| m == s.gps).unwrap_or(1) as u8,
         set: |s, v| s.gps = crate::settings::GPS_ORDER[v as usize % 3],
@@ -646,7 +644,7 @@ fn row(p: &[u8]) -> Option<&'static Setting> {
 
 /// The settings the terminal's `set` takes and `dump` writes, in menu order (TERM-12, TERM-13).
 pub(crate) fn settable() -> impl Iterator<Item = &'static [u8]> + Clone {
-    SETTINGS.iter().filter(|r| r.term).map(|r| r.path())
+    SETTINGS.iter().map(|r| r.path())
 }
 
 /// VOX-10: what the knob shows (and the terminal and link say) when CW ID is turned on with no callsign.
@@ -663,7 +661,7 @@ pub(crate) fn refusal(app: &App, p: &[u8]) -> Option<&'static str> {
 
 /// Whether the terminal's `set` takes this path.
 pub(crate) fn is_settable(p: &[u8]) -> bool {
-    row(p).is_some_and(|r| r.term)
+    row(p).is_some()
 }
 
 fn tell(app: &mut App, t: Tell) {
