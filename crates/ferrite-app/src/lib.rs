@@ -1244,6 +1244,12 @@ impl App {
         self.screen = Screen::Info(screens::info::Info { page: screens::info::Page::EmptyBattery });
     }
 
+    /// HF-19 (the cable log's `ui: hf on sent`): the UI's view of an HF start, as bits: 1 the load shown (asked
+    /// for, no end seen yet), 2 the last HF command was a sideband on the SI4732, 4 an SSB patch held.
+    pub fn hf_load_bits(&self) -> u8 {
+        (self.radio.hf_patch_at != 0) as u8 | (self.radio.hf_ssb as u8) << 1 | (self.radio.ssb_patch as u8) << 2
+    }
+
     /// At boot, an SSB patch in flash that matches no known stock version (D15): ask whether to use it,
     /// over whatever is up (after the PIN, if any).
     pub fn ssb_patch_found(&mut self) {

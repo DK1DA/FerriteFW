@@ -106,6 +106,13 @@ fn to_radio(app: &mut App, held: &mut Option<RadioCmd>) {
             *held = Some(c);
             break;
         }
+        // HF-19 (TERM-28): an HF start as handed over, with what the screen makes of it (App::hf_load_bits)
+        if let RadioCmd::Hf { on: true, mode, .. } = c {
+            let bits = app.hf_load_bits();
+            bringup::linef(|b| {
+                let _ = ufmt::uwrite!(b, "ui: hf on sent, mode {}, load bits {}", mode, bits);
+            });
+        }
     }
 }
 

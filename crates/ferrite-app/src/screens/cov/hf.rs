@@ -316,3 +316,34 @@ fn relay_guard_says_why() {
     t.wait(4000);
     assert_ne!(t.toast(), "Relay / wait a moment, then retune", "shown once");
 }
+
+/// HF-3, HF-19: every entry on a sideband shows the load from the first readback, before any tick or draw: enter
+/// in LSB, the load, leave (hold BACK, as the link presses it), enter again in LSB. On black (bbf98b6) the second
+/// entry's first readback showed the tuned screen while the Radio task streamed the patch.
+#[test]
+fn sideband_reentry_reads_loading_before_any_tick() {
+    use crate::remote::Press;
+    let mut t = T::ready();
+    t.dev.selftest.ssb_patch = true;
+    t.draw();
+    (t.app.set.hf.freq, t.app.set.hf.mode) = (710_000, 4); // 7.1 MHz LSB
+    for round in 0..3 {
+        t.live.mode = ModeLive::Off;
+        t.taps(&[Key::Menu, Key::Digit(0), Key::Digit(3)]);
+        t.app.key_down(Key::Digit(3), t.t, &t.s);
+        t.app.key_up(Key::Digit(3), t.t + 50, &t.s);
+        let u = t.ui();
+        assert!(u.contains("hf loading=0"), "entry {round}, before any tick: {u}");
+        patch_in(&mut t);
+        t.wait(500);
+        t.reads("hf freq=7.10000");
+        t.app.remote_press(9, Press::Long, 1, t.t, &t.s).unwrap(); // hold BACK over the link
+        for _ in 0..15 {
+            t.t += 100;
+            let l = t.live;
+            t.app.tick(t.t, &l, &t.s);
+        }
+        assert_eq!(t.screen(), Screen::Home, "round {round}: home");
+        t.draw();
+    }
+}
