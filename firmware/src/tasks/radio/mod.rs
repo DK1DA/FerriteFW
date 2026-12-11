@@ -241,8 +241,6 @@ struct Radio {
     /// it has no chip of its own there, so it would wait for an answer forever (ferrite#487).
     deferred: u8,
     ssb_at: SsbAt,
-    /// HF-19: whether the SSB patch went in since the SI4732's last power-up.
-    patch: radio_chip::SsbPatch,
     /// TERM-29.4 (a bench test): slots received on the other band's chip (`bk swap`); 0 outside the bench builds.
     swap: u8,
     sq_key: [Option<(u8, Freq10)>; 2],
@@ -943,7 +941,6 @@ pub async fn task() {
         aprs_open_sent: false,
         deferred: 0,
         ssb_at: None,
-        patch: radio_chip::SsbPatch::default(),
         swap: 0,
         sq_key: [None; 2],
         sq_at: [0; 2],

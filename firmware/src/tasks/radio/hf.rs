@@ -37,7 +37,7 @@ impl Radio {
             // PWR-23.5, HF-19: the SI4732 powered down (and held in reset) on leaving, when HF's last tune was on it
             // or whenever it is up in SSB, so the next sideband streams the patch again
             let last_si = self.hf.take().is_some_and(|h| h.si);
-            let down = self.patch.leave(last_si, self.si_up());
+            let down = radio_chip::hf_off_powers_down(last_si, self.si_up());
             if down {
                 let _ = broadcast(&mut self.si, BroadcastCmd::Off, self.si_opts).await;
             }
@@ -53,7 +53,7 @@ impl Radio {
         // HF-10.1 (decision 446): SSB and CW stay on the SI4732 to 30 MHz (chip 1 has no SSB), an experiment past 18
         let si = freq < mhz(18) || matches!(mode, MODE_USB | MODE_LSB | MODE_CW) && freq < mhz(30);
         let was = self.hf.replace(HfOn { freq, mode, si });
-        if si && matches!(mode, MODE_USB | MODE_LSB | MODE_CW) && self.patch.needs_load(self.si_up()) {
+        if si && matches!(mode, MODE_USB | MODE_LSB | MODE_CW) && !self.si.patched() {
             // HF-3, HF-19: a load is coming (the power-up, the patch, the crystal's wait): its progress at 0 now, so
             // the screen shows the load through the power-up, not the tuned screen until the first records go
             self.live.mode = ModeLive::Hf { freq, rssi: -127, snr: 0, si4732: true, loading: 0 };
@@ -112,12 +112,11 @@ impl Radio {
     async fn si_ssb(&mut self, freq: Freq10, mode: u8) -> Result<(), si4732::Error> {
         let d = &mut BusyDelay;
         let (khz, usb, bfo) = ferrite_core::ssb::tune(freq, mode == MODE_USB, mode == MODE_CW);
-        if self.patch.needs_load(self.si_up()) {
+        if !self.si.patched() {
             self.ssb_at = None;
             if self.si.mode().is_some() {
                 self.si.power_down(d)?;
             }
-            self.patch.gone();
             si_input(SiMode::Ssb);
             SI_RST.write(false);
             Timer::after_millis(10).await;
@@ -135,7 +134,7 @@ impl Radio {
             // crystal's 550 ms before the first tune (stock waits it out first)
             let up = now_ms();
             self.ssb_patch(freq).await?;
-            self.patch.streamed();
+            self.si.patch_done(); // HF-19: only a whole patch; any power-up (AM, FM, SSB) or power-down clears it
             let settled = up + 550;
             if now_ms() < settled {
                 Timer::after_millis(settled - now_ms()).await;
