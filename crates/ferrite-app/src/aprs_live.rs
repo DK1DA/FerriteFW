@@ -1149,11 +1149,10 @@ impl AprsLive {
     /// replied to in the last [`REPLY_HOLD_S`] (APRS-57.2: two radios replying to each other stop at one each).
     /// One waits at a time: a second station in the delay gets none.
     fn auto_reply(&self, from: &Buf<10>, me: &[u8], now_s: u32, cfg: &AprsCfg) {
-        let base = |c: &[u8]| -> Buf<10> { Buf::from(c.split(|&b| b == b'-').next().unwrap_or(c)) };
         let ok = cfg.reply_on()
             && !cfg.reply_text().is_empty()
             && cfg.reply_matches(from.as_bytes())
-            && !base(from.as_bytes()).as_bytes().eq_ignore_ascii_case(base(me).as_bytes())
+            && !base_call(from.as_bytes()).eq_ignore_ascii_case(base_call(me))
             && crate::screens::contacts::service(from.as_bytes()).is_none()
             && self.reply_due.get().is_none()
             && !self.replied.iter().any(|r| r.get().is_some_and(|(c, at)| c == *from && now_s.wrapping_sub(at) < REPLY_HOLD_S));
@@ -1325,10 +1324,9 @@ impl AprsLive {
     /// an SSID is answered by that station with its own (we sent to VE7GPL, VE7GPL-7 acks), so that counts too
     /// (black and clear, Nov 23, 2026: the sender kept retrying a message the other radio had acked).
     fn acked(&self, from: &Buf<10>, id: &[u8], state: MsgState, rx: &mut Rx) {
-        let base = |c: &[u8]| -> Buf<10> { Buf::from(c.split(|&b| b == b'-').next().unwrap_or(c)) };
         let ours = |peer: &Buf<10>| {
             peer.as_bytes().eq_ignore_ascii_case(from.as_bytes())
-                || (!peer.as_bytes().contains(&b'-') && base(from.as_bytes()).as_bytes().eq_ignore_ascii_case(peer.as_bytes()))
+                || (!peer.as_bytes().contains(&b'-') && base_call(from.as_bytes()).eq_ignore_ascii_case(peer.as_bytes()))
         };
         for c in &self.out {
             if let Some(o) = c.get().filter(|o| ours(&o.peer) && num(o.id).as_bytes() == id) {
@@ -1815,6 +1813,11 @@ fn sym(table: u8, code: u8) -> Sym {
 }
 
 /// CRC-16/CCITT, one byte.
+/// A callsign without its SSID (`VE7GPL-7` -> `VE7GPL`).
+fn base_call(c: &[u8]) -> &[u8] {
+    c.split(|&b| b == b'-').next().unwrap_or(c)
+}
+
 /// A station's `CALL-SSID`, from its address (one copy of `Address::emit` for every caller).
 #[inline(never)]
 fn call_of(a: &Address) -> Buf<10> {
