@@ -267,7 +267,7 @@ struct Same<'a> {
     sender: &'a [u8],
 }
 
-/// A SAME event's name for the log (WX-11): the alert's own name (`same::event_name`, one table for both) with each
+/// A SAME event's name for the log (WX-12): the alert's own name (`same::event_name`, one table for both) with each
 /// word capitalized, as the detail has always shown it ("Required Weekly Test"); "Alert" for a code not named.
 fn same_event(code: &[u8]) -> Buf<32> {
     let mut b = Buf::from(b"Alert");
@@ -495,7 +495,7 @@ pub(crate) fn wrap(lcd: &mut impl Panel, x: i32, y: i32, w: i32, y_end: i32, tex
 
 #[cfg(test)]
 mod tests {
-    /// WX-11: the log names a SAME event from the alerts' one table, each word capitalized as the detail always
+    /// WX-12: the log names a SAME event from the alerts' one table, each word capitalized as the detail always
     /// showed it; a code the table lacks is "Alert", as is a header without one.
     #[test]
     fn same_event_names_from_the_one_table() {

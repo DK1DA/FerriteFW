@@ -634,7 +634,7 @@ mod tests {
         assert_eq!(c.hf, Settings::DEFAULT.hf);
     }
 
-    /// The byte that held 0 9 9 3's Terminal colour (TERM-18, gone with the VT100 pages) stays where it was: an
+    /// The byte that held 0 9 9 3's Terminal colour (gone with the VT100 pages, decision 570) stays where it was: an
     /// older record with it on loads into the spare, changes nothing else, and saves back as read, the same length.
     #[test]
     fn old_terminal_colour_is_ignored() {

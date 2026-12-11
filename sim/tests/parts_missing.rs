@@ -1,7 +1,7 @@
 //! UPD-21 – UPD-23 (decision 335): the simulator with no SPI parts (`--no-parts`), as a radio whose update file's
 //! parts weren't written: every user of a part falls back. A menu note is left out, the self-test says the parts
 //! are missing, the terminal's help and refusals say the text pack is missing, and the
-//! boot screen shows the wordmark without its logo; a transmit refusal shows its number (TX-20). One test: the
+//! boot screen shows the wordmark without its logo; a transmit refusal shows its number (TX-20.7). One test: the
 //! parts are the process's.
 
 mod common;
@@ -26,7 +26,7 @@ fn no_parts_every_fallback() {
     r.menu("0 1").expect_text("Watch").expect_no_text("Which slots are heard besides the active one.");
     r.menu("0 9").type_("8").press(ferrite_core::keys::Key::Left).expect_text("0 of 4").expect_text("Text pack missing");
     r.menu("0 9").type_("8").expect_text("PolyForm Noncommercial"); // About's licence: the MCU's flash (SELF-10)
-    // TX-20, UPD-22 (ferrite#470): a transmit refusal without its text says its number; the fix still shows.
+    // TX-20.7, UPD-22 (ferrite#470): a transmit refusal without its text says its number; the fix still shows.
     r.home().run("type 1215; press OK; wait 300ms; down PTT; wait 300ms");
     r.expect_screen("Transmit refused").expect_text("TX refused (code 12)").expect_text("Mode");
     r.run("up PTT; press BACK; wait 200ms");
