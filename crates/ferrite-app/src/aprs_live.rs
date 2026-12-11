@@ -1962,7 +1962,7 @@ mod tests {
         a.receive(&f[..n], 0, b"VE3XYZ", &AprsCfg::DEFAULT);
         let s = a.station(0).unwrap();
         assert_eq!((s.comment.as_bytes(), s.device), (&b"146.520"[..], Some(25)));
-        assert_eq!(uaprs::parse::MIC_E_DEVICES[25].1, "APRSdroid");
+        assert_eq!(uaprs::parse::mic_e_name(25), Some("APRSdroid"));
         let (f, n) = frame(b"VE7LSE-9", b"APRS", &[], b">QRT");
         a.receive(&f[..n], 30, b"VE3XYZ", &AprsCfg::DEFAULT);
         assert_eq!(a.station(0).unwrap().device, Some(25));

@@ -601,7 +601,7 @@ const ROWS: [(&str, Val<Station>); 8] = [
         let t = crate::aprs::wx(t).map_or(t, |w| t[w.rest..].trim_ascii());
         b.set(t);
         // APRS-5.2: the radio its Mic-E codes named, after the comment
-        if let Some((_, model)) = c.x.device.and_then(|d| uaprs::parse::MIC_E_DEVICES.get(d as usize)) {
+        if let Some(model) = c.x.device.and_then(uaprs::parse::mic_e_name) {
             if !b.is_empty() {
                 b.push(" \u{b7} ".as_bytes());
             }
