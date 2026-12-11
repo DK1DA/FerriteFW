@@ -288,7 +288,7 @@ static UI_CYCLES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32:
 #[embassy_executor::task]
 pub async fn task() {
     ferrite_ui::prof::set_clock(crate::hal::time::cycles); // bench builds: the drawing profile
-    ferrite_ui::canvas::set_band_hook(crate::hal::clock::raise_for_audio); // decision 360
+    ferrite_ui::canvas::set_band_hook(band_done); // decision 360, #559
     let mut lcd = Screen::new();
     // Start-up as awaited steps (up to 150 ms each), then black, then the panel on.
     for &s in st7789::STARTUP {
@@ -571,8 +571,15 @@ pub async fn task() {
             crate::bringup::linef(|l| {
                 let _ = if r == crate::restart::HANG {
                     // SAFE-8.4: where it was
-                    let [t, s, i, rs] = ferrite_core::hangmark::names(crate::restart::hung_at().unwrap_or(0));
-                    ufmt::uwrite!(l, "restart: after a hang, {} in a row, at {}.{}, irq {}, radio {}", n, t, s, i, rs)
+                    let at = crate::restart::hung_at().unwrap_or(0);
+                    let [t, s, i, rs] = ferrite_core::hangmark::names(at);
+                    let _ = ufmt::uwrite!(l, "restart: after a hang, {} in a row, at {}.{}, irq {}, radio {}", n, t, s, i, rs);
+                    // #559: how far a redraw got
+                    let b = at.to_le_bytes();
+                    if b[ferrite_core::hangmark::THREAD] == ferrite_core::hangmark::task::UI && b[ferrite_core::hangmark::STEP] == ferrite_core::hangmark::ui::DRAW_RENDER {
+                        let _ = ufmt::uwrite!(l, ", band {}", crate::restart::HUNG_BAND.load(Relaxed));
+                    }
+                    Ok(())
                 } else {
                     ufmt::uwrite!(l, "restart: after a fault (pc 0x{:x}), {} in a row", r, n)
                 };
@@ -661,6 +668,10 @@ pub async fn task() {
     // PWR-26.3: when the governor last had a reason for the build's speed.
     let mut clock_high_at = 0u32;
     let mut house_at = 0u32; // PWR-26.15
+    // SAFE-8.4 (#559): when a redraw at 24 MHz was last slow (the governor's slow reason), and the switches put off
+    // by a port still sending, last seen.
+    let mut slow_at: Option<u32> = None;
+    let mut flush_timeouts = 0u32;
     // SAT-6: a prediction under way: when it started (ms) and the slices' time so far (us), for its log line.
     let mut predict_at: Option<(u32, u64)> = None;
     // LINK-13.4: the DSP task codes receive audio for the PC (the cable's session listens).
@@ -848,6 +859,7 @@ pub async fn task() {
             }
             dev.restart = [crate::restart::RESTARTED.load(Relaxed), crate::restart::IN_A_ROW.load(Relaxed)]; // SAFE-8.2
             dev.hung_at = crate::restart::hung_at(); // SAFE-8.4
+            dev.hung_band = crate::restart::HUNG_BAND.load(Relaxed); // #559
             // Decision 290: the DSP task frames and sends the audio itself; here only its counters, for the readback.
             {
                 use crate::tasks::dsp::{AUDIO_CLIPS, AUDIO_DROPS, AUDIO_GAIN, AUDIO_MADE, AUDIO_PEAK, AUDIO_WAITS};
@@ -1112,6 +1124,7 @@ pub async fn task() {
             gps.step(&mut app, store, &mut dev); // PWR-26.15: fixes come once a second
         }
         sec!(4); // gps
+        ui_mark(ferrite_core::hangmark::ui::DRAW_PANEL); // SAFE-8.4 (#559): the draw section by part
         // LINK-38: a redraw for live changes alone at most every FRAME_MIN_MS. During a scan the Radio task reports
         // every step and each scan page redraw is ~14 KB (12-17 ms): back to back they left the Link task (same
         // executor) a turn only between draws, too little to answer the link or carry the cable log. Keys and the
@@ -1156,6 +1169,7 @@ pub async fn task() {
             modes_at = now_ms();
             panel_at = modes_at; // a sleep in waits 120 ms after a sleep out, as after a wake
         }
+        ui_mark(ferrite_core::hangmark::ui::DRAW_CLOCK);
         // PWR-24.9, PWR-26: the MCU clock. In Low Power Mode 24 MHz after LPM_CLOCK_MS (and the boost after
         // input, PWR-24.10; transmit stays at 24 MHz); otherwise the governor: 24 MHz at rest, the build's speed
         // while anything needs it (the App's reasons, a live link, audio) and a second after (PWR-26.3); Fixed
@@ -1180,6 +1194,10 @@ pub async fn task() {
         if !panel_asleep && now_ms().wrapping_sub(panel_at) < WAKE_FAST_MS {
             why |= ferrite_core::clocktree::why::INPUT;
         }
+        // SAFE-8.4 (#559): a redraw at 24 MHz over half a second raises the clock for the next ones
+        if slow_at.is_some_and(|t| ferrite_core::clocktree::slow_holds(now.wrapping_sub(t))) {
+            why |= ferrite_core::clocktree::why::SLOW;
+        }
         if why != 0 {
             clock_high_at = now;
         }
@@ -1190,6 +1208,16 @@ pub async fn task() {
         if let Some(low) = target {
             use crate::hal::clock::{LOW, NORMAL, TOP};
             let switched = crate::hal::clock::set_tree(if low { LOW } else if top { TOP } else { NORMAL });
+            // SAFE-8.5 (#559): a switch put off by a port that didn't finish sending: noted (tried again later)
+            let timeouts = crate::hal::clock::FLUSH_TIMEOUTS.load(Relaxed);
+            if timeouts != flush_timeouts {
+                flush_timeouts = timeouts;
+                if bringup::ON.load(Relaxed) {
+                    bringup::linef(|b| {
+                        let _ = ufmt::uwrite!(b, "clock: switch put off, a port still sending ({} so far)", timeouts);
+                    });
+                }
+            }
             if switched {
                 // SELF-9.3: a stay at 24 MHz ended (or began)
                 if !crate::hal::clock::is_low() {
@@ -1236,9 +1264,16 @@ pub async fn task() {
         let draw = !asleep && (urgent && !keys_wait || since >= frame_min);
         let (c0, b0, i0) = (crate::hal::time::cycles(), crate::bus::LCD_BYTES.load(Relaxed), crate::IRQ_CYCLES.load(Relaxed));
         ferrite_ui::prof::take(); // bench builds: this draw's profile alone
+        ui_mark(ferrite_core::hangmark::ui::DRAW_RENDER);
         if draw {
+            crate::restart::mark_band(0); // #559: its bands counted from here (`band_done`)
+            let (r0, low) = (now_ms(), crate::hal::clock::is_low());
             app.render(&mut lcd, &live, &dev, store);
             (last_draw, urgent) = (now_ms(), false);
+            // SAFE-8.4 (#559): a slow redraw at 24 MHz
+            if ferrite_core::clocktree::slow_draw(low, last_draw.wrapping_sub(r0)) {
+                slow_at = Some(last_draw);
+            }
             #[cfg(feature = "bench")]
             if let Some(at) = sq_at.take() {
                 bringup::linef(|b| {
@@ -1601,6 +1636,13 @@ fn linkz_bench() -> [u32; 11] {
         (v[5], v[6], v[7]) = (v[5] + n as u32, v[6] + c1.wrapping_sub(c0), v[7] + c2.wrapping_sub(c1));
     }
     v
+}
+
+/// The canvas's band hook (`ferrite_ui::canvas::set_band_hook`): after each band reaches the panel. SAFE-8.4 (#559):
+/// one more band for the restart record; decision 360: the clock raised for audio waiting.
+fn band_done() {
+    crate::restart::mark_band(crate::restart::band_mark().wrapping_add(1));
+    crate::hal::clock::raise_for_audio();
 }
 
 /// SAFE-8.4: the UI task at `step` (`ferrite_core::hangmark::ui`).

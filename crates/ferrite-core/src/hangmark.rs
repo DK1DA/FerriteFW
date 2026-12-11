@@ -49,8 +49,16 @@ pub mod ui {
     pub const SAT: u8 = 10;
     /// SAFE-8.5: a clock switch waiting for its timer tick (`hal::clock::set_tree`).
     pub const CLOCK: u8 = 11;
-    /// SAFE-8.5: a clock switch at a step: this plus the step's number (`clocktree::Step as u8`).
+    /// SAFE-8.5: a clock switch at a step: this plus the step's number (`clocktree::Step as u8`, 9 steps).
     pub const CLOCK_STEP: u8 = 12;
+    /// SAFE-8.5 (#559): a clock switch waiting for the UARTs to finish sending (`hal::uart::flush_all`, bounded).
+    pub const CLOCK_FLUSH: u8 = CLOCK_STEP + 9;
+    /// SAFE-8.4 (#559): [`DRAW`]'s parts: the panel's sleep, wake and mode refresh (DISP-27, DISP-32),
+    pub const DRAW_PANEL: u8 = CLOCK_FLUSH + 1;
+    /// the clock governor (PWR-26) and its switch,
+    pub const DRAW_CLOCK: u8 = DRAW_PANEL + 1;
+    /// and the redraw (`App::render`; the restart record keeps its bands drawn so far).
+    pub const DRAW_RENDER: u8 = DRAW_CLOCK + 1;
 }
 
 /// A thread task waiting, or at work (byte 1 for storage, link and GPS).
@@ -98,7 +106,7 @@ const TASKS: &str = "-\0ui\0storage\0link\0gps\0";
 const UI_STEPS: &str = "\
     wait\0ports\0link\0aprs\0store\0gps\0draw\0lights\0input\0tick\0sat\0clock.tick\0clock.autostep\0\
     clock.crystal\0clock.apb\0clock.plloff\0clock.dividers\0clock.pllconfig\0clock.lock\0clock.pll\0\
-    clock.autostepoff\0";
+    clock.autostepoff\0clock.flush\0draw.panel\0draw.clock\0draw.render\0";
 const WORK_STEPS: &str = "wait\0work\0";
 const IRQS: &str = "-\0radio\0dsp\0input\0";
 const RADIO_STEPS: &str = "\
@@ -145,7 +153,25 @@ mod tests {
         assert_eq!(names(marks(9, 9, 9, 99)), ["?", "?", "?", "?"]);
         assert_eq!(names(0), ["-", "-", "-", "wait"]);
         assert_eq!(crate::strtab::items(RADIO_STEPS).count(), radio::SLEEP as usize + 1);
-        assert_eq!(crate::strtab::items(UI_STEPS).count(), ui::CLOCK_STEP as usize + 9);
+        assert_eq!(crate::strtab::items(UI_STEPS).count(), ui::DRAW_RENDER as usize + 1);
         assert_eq!(names(marks(task::UI, ui::CLOCK_STEP + 1, 0, 0))[1], "clock.crystal");
+        assert_eq!(names(marks(task::UI, ui::CLOCK_STEP + 8, 0, 0))[1], "clock.autostepoff");
+    }
+
+    /// SAFE-8.4, SAFE-8.5 (#559): the flush before a clock switch and the draw section's parts have names of their
+    /// own (plain words: Console's debug file reads `at=`), after the clock's steps, which keep their numbers.
+    #[test]
+    fn draw_and_flush_marks() {
+        let at = |s| names(marks(task::UI, s, irq::RADIO, radio::WATCH));
+        assert_eq!(at(ui::CLOCK_FLUSH), ["ui", "clock.flush", "radio", "watch"]);
+        assert_eq!(at(ui::DRAW_PANEL)[1], "draw.panel");
+        assert_eq!(at(ui::DRAW_CLOCK)[1], "draw.clock");
+        assert_eq!(at(ui::DRAW_RENDER)[1], "draw.render");
+        assert_eq!(at(ui::DRAW)[1], "draw");
+        assert_eq!(at(ui::CLOCK)[1], "clock.tick");
+        assert_eq!(at(ui::DRAW_RENDER + 1)[1], "?");
+        assert_eq!((ui::CLOCK_FLUSH, ui::DRAW_RENDER), (21, 24), "the record's values: never renumbered");
+        // the restart record's place, as the readback writes it
+        assert!(["clock.flush", "draw.panel", "draw.clock", "draw.render"].iter().all(|n| n.bytes().all(|c| c.is_ascii_lowercase() || c == b'.')));
     }
 }

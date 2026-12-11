@@ -550,6 +550,22 @@ gps state=off sats=7 clock=0 bt_on=0 bt=1
 restart after=fault pc=0x8001235 in_a_row=2
 flashwork reads=N read_kb=N programs=N erases=N suspends=N wait_ms=N passes=N local_finds=N spins=N"#;
 
+/// SAFE-8.4 (#559): a hang at the redraw adds how many bands it had sent, after the fields Console reads; a hang
+/// anywhere else (the draw section's other parts, the flush before a clock switch) doesn't.
+#[test]
+fn readback_hang_band() {
+    use ferrite_core::hangmark::{irq, radio, task, ui};
+    let t = T::new();
+    let at = |step| u32::from_le_bytes([task::UI, step, irq::RADIO, radio::WATCH]);
+    let restart = |step| {
+        let dev = Device { restart: [1, 1], hung_at: Some(at(step)), hung_band: 7, ..Device::default() };
+        find(&ui_dev(&t, &dev), "restart ").to_owned()
+    };
+    assert_eq!(restart(ui::DRAW_RENDER), "restart after=hang in_a_row=1 at=ui.draw.render irq=radio radio=watch band=7");
+    assert_eq!(restart(ui::DRAW_CLOCK), "restart after=hang in_a_row=1 at=ui.draw.clock irq=radio radio=watch");
+    assert_eq!(restart(ui::CLOCK_FLUSH), "restart after=hang in_a_row=1 at=ui.clock.flush irq=radio radio=watch");
+}
+
 /// LINK-19, LINK-19.6: the last of each enum's words, as written from one string of names.
 #[test]
 fn readback_enum_words() {
