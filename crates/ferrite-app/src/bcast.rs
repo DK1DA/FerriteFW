@@ -212,7 +212,7 @@ const PTY_RDS: &str = "\
 
 pub fn pty_name(pty: u8, region: Option<Region>) -> &'static str {
     let rbds = matches!(region, Some(Region::Us | Region::Canada));
-    ferrite_core::strtab::nth(if rbds { PTY_RBDS } else { PTY_RDS }, pty as usize & 31)
+    ferrite_core::strtab::nth(if rbds { PTY_RBDS } else { PTY_RDS }, pty as usize & 31).unwrap_or("")
 }
 
 impl App {
