@@ -174,6 +174,9 @@ SECTIONS
     /* ACARS (chapter 27b): a few frames a minute parsed and joined, the airline table searched when a screen draws. */
     *(.text.*12ferrite_core5acars*);
     *(.text.*12ferrite_core8airlines*);
+    /* SAME (DEC-19): a header parsed once per finished burst (the Radio task's), event and office names when a screen
+     * draws. */
+    *(.text.*12ferrite_core4same*);
     /* Live View's compact form and deltas (LINK-47): the link sessions', in the UI task. */
     *(.text.*12ferrite_core8liveview*);
     *(.text.*4chip10heard_tone*);
