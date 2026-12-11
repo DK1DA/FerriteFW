@@ -697,16 +697,21 @@ type Cand = (Buf<16>, bool, usize);
 /// Candidate `i` for `keys` after `head` (TEXT-2, TEXT-4): the dictionary's matches best first, each followed by
 /// its short form, and by a phrase's when the words before it in `head` complete one (see you + later → CUL).
 fn candidate(keys: &[u8], head: &[u8], i: usize) -> Option<Cand> {
-    let mut k = 0;
+    let mut k = i;
     for n in 0.. {
         let w = crate::words::nth(keys, n)?;
+        if k == 0 {
+            return Some((w.text, w.caps, 0));
+        }
+        k -= 1;
+        // the word's short form, then a phrase's, each when there is one; only the one picked is copied out
         let short = crate::words::short(w.text.as_bytes()).map(|s| (s, 0));
         let phrase = crate::words::phrase(head, w.text.as_bytes());
-        for c in [Some((w.text, w.caps, 0)), short.map(|(s, d)| (Buf::from(s), true, d)), phrase.map(|(s, d)| (Buf::from(s), true, d))].into_iter().flatten() {
-            if k == i {
-                return Some(c);
+        for (s, d) in [short, phrase].into_iter().flatten() {
+            if k == 0 {
+                return Some((Buf::from(s), true, d));
             }
-            k += 1;
+            k -= 1;
         }
     }
     None
@@ -1109,21 +1114,19 @@ impl View for Compose {
                 (s.key, s.tail) = (0, 0);
                 s.case = 0;
             }
-            // APRS-50: the comment as typed is kept; an empty one is none
-            (Key::Menu, Short) if s.comment_on() => {
-                app.back();
-                let gone = app.aprs_cfg().comment_text().is_empty();
-                return app.toast_t("Comment".as_bytes(), if gone { txt!("cleared") } else { txt!("kept") });
-            }
-            // APRS-57: the reply as typed; an empty one sends none
-            (Key::Menu, Short) if s.reply_on() => {
-                app.back();
-                let gone = app.aprs_cfg().reply_text().is_empty();
-                return app.toast_t("Auto reply".as_bytes(), if gone { txt!("cleared") } else { txt!("kept") });
-            }
+            // APRS-50: the comment as typed is kept, an empty one is none; APRS-57: the reply as typed, an empty
+            // one sends none; a quick message (TEXT-7) is kept
             (Key::Menu, Short) if s.quick_edit_on() => {
                 app.back();
-                return app.show_toast("Quick message".as_bytes(), b"kept", false);
+                let cfg = app.aprs_cfg();
+                let (what, gone): (&str, _) = if s.comment_on() {
+                    ("Comment", cfg.comment_text().is_empty())
+                } else if s.reply_on() {
+                    ("Auto reply", cfg.reply_text().is_empty())
+                } else {
+                    ("Quick message", false)
+                };
+                return app.toast_t(what.as_bytes(), if gone { txt!("cleared") } else { txt!("kept") });
             }
             (Key::Menu, Short) => return send(app, store),
             _ => return,
