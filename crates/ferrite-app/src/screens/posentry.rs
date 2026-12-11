@@ -222,45 +222,29 @@ impl View for PosEntry {
     fn key(self, app: &mut App, e: KeyEvent, store: &impl ChannelStore) {
         use Press::*;
         let mut s = self;
-        if s.row == 4 {
+        // rows 3 and 4 (grid, from GPS) type nothing: ▲▼, # (grid only) and BACK as the others, OK their own
+        let max = match s.row {
+            0 | 1 => digits(template(fmt(app), s.row)),
+            2 => ALT_DIGITS,
+            _ => 0,
+        };
+        match (e.key, e.press) {
             // GPS-35: the current fix becomes the fixed position
-            match (e.key, e.press) {
-                (Key::Menu, Short) => match gps_fix(store) {
+            (Key::Menu, Short) if s.row == 4 => {
+                match gps_fix(store) {
                     Some(f) => {
                         let set = &mut app.set;
                         (set.fixed, set.fixed_alt, set.fixed_on) = (f.pos, f.alt_m.clamp(i16::MIN as i32, i16::MAX as i32) as i16, true);
                         app.show_toast(b"Fixed position", &grid(f.pos), false);
                     }
                     None => app.toast_t(b"No GPS fix", txt!("wait for a lock")),
-                },
-                (Key::Up | Key::Down, Short | Repeat) => {
-                    s.row = if e.key == Key::Up { 3 } else { 0 };
-                    app.screen = Screen::PosEntry(s);
                 }
-                (Key::Exit, Short) => app.back(),
-                _ => {}
+                return;
             }
-            return;
-        }
-        if s.row == 3 {
             // GPS-21: the grid row types a square in text entry
-            match (e.key, e.press) {
-                (Key::Menu, Short) => return super::text::open(app, super::text::TextFor::GridFixed, store),
-                (Key::Up | Key::Down, Short | Repeat) => {
-                    s.row = if e.key == Key::Up { 2 } else { 4 };
-                    app.screen = Screen::PosEntry(s);
-                }
-                (Key::Hash, Short) => {
-                    app.set.fixed_on = false;
-                    app.toast_t(b"Fixed position", txt!("none"));
-                }
-                (Key::Exit, Short) => app.back(),
-                _ => {}
-            }
-            return;
-        }
-        let max = if s.row == 2 { ALT_DIGITS } else { digits(template(fmt(app), s.row)) };
-        match (e.key, e.press) {
+            (Key::Menu, Short) if s.row == 3 => return super::text::open(app, super::text::TextFor::GridFixed, store),
+            (Key::Hash, Short) if s.row == 4 => return,
+            (Key::Star, Short) if s.row >= 3 => return,
             (Key::Digit(d), Short) if s.n < max => s = s.typed(d),
             (Key::Star, Short) if s.n > 0 => s.neg = !s.neg, // the typed value's sign
             (Key::Star, Short) => {

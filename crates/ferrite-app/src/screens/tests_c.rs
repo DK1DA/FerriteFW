@@ -1272,6 +1272,45 @@ fn fixed_position_from_the_gps_fix() {
     assert_eq!(crate::screens::nav::menu0(&[5, 5, 5]), Some(Dest::PositionEntry));
 }
 
+/// GPS-21, GPS-35: the grid and From GPS rows type nothing: digits and * change nothing there, # clears the
+/// fixed position on the grid row only, ▲▼ go round the five rows, BACK leaves.
+#[test]
+fn position_entry_grid_and_gps_rows() {
+    let mut t = T::new();
+    t.open(Dest::PositionEntry);
+    let row = |t: &T| match t.app.screen() {
+        Screen::PosEntry(p) => Some(p.row),
+        _ => None,
+    };
+    t.tap(Key::Up);
+    assert_eq!(row(&t), Some(4), "up from latitude: From GPS");
+    t.app.set.fixed_on = true;
+    let (pos, alt) = (t.app.set.fixed, t.app.set.fixed_alt);
+    let before = t.app.screen();
+    for k in [Key::Digit(5), Key::Star, Key::Hash] {
+        t.tap(k);
+    }
+    assert_eq!(t.app.screen(), before, "From GPS: nothing typed");
+    assert!(t.app.set.fixed_on && t.app.set.fixed == pos && t.app.set.fixed_alt == alt, "and nothing changed");
+    t.tap(Key::Down);
+    assert_eq!(row(&t), Some(0), "down from From GPS: latitude");
+    t.tap(Key::Up);
+    t.tap(Key::Up);
+    assert_eq!(row(&t), Some(3));
+    let before = t.app.screen();
+    t.tap(Key::Digit(5));
+    t.tap(Key::Star);
+    assert_eq!(t.app.screen(), before, "grid: nothing typed");
+    assert!(t.app.set.fixed_on && t.app.set.fixed == pos && t.app.set.fixed_alt == alt, "and nothing changed");
+    t.tap(Key::Hash);
+    assert!(!t.app.set.fixed_on, "# on the grid row clears the fixed position");
+    t.tap(Key::Up);
+    assert_eq!(row(&t), Some(2));
+    t.tap(Key::Down);
+    t.tap(Key::Exit);
+    assert_eq!(row(&t), None, "BACK leaves");
+}
+
 /// APRS-38, APRS-39: an empty recipient lists saved, recent and heard callsigns and the services; ◀▶ go by
 /// group (wrapping), OK takes one; a service's message shows its format and stays in multi-tap.
 #[test]

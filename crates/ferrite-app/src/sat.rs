@@ -103,6 +103,8 @@ impl App {
         self.sat.utc.map(|(u, at)| u.wrapping_add(self.now.wrapping_sub(at) / 1000))
     }
 
+    /// Out of line: called from about 60 places, each inlined copy cost more than the call.
+    #[inline(never)]
     pub(crate) fn sat_data(&self) -> &dyn SatData {
         match &self.satd {
             Some(d) => &**d,
