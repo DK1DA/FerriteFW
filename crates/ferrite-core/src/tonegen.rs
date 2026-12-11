@@ -79,13 +79,30 @@ fn morse(c: u8) -> u16 {
     ];
     const DIGITS: [&[u8]; 10] =
         [b"-----", b".----", b"..---", b"...--", b"....-", b".....", b"-....", b"--...", b"---..", b"----."];
-    let pat: &[u8] = match c.to_ascii_uppercase() {
-        b'A'..=b'Z' => LETTERS[(c.to_ascii_uppercase() - b'A') as usize],
-        b'0'..=b'9' => DIGITS[(c - b'0') as usize],
-        b'/' => b"-..-.",
-        _ => return 0,
+    const fn pack(pat: &[u8]) -> u16 {
+        let (mut v, mut i) = (0, pat.len());
+        while i > 0 {
+            i -= 1;
+            v = v << 2 | if pat[i] == b'-' { 3 } else { 1 };
+        }
+        v
+    }
+    /// A-Z then 0-9, packed when built: the patterns' text never reaches the flash.
+    const PACKED: [u16; 36] = {
+        let mut t = [0; 36];
+        let mut i = 0;
+        while i < 36 {
+            t[i] = pack(if i < 26 { LETTERS[i] } else { DIGITS[i - 26] });
+            i += 1;
+        }
+        t
     };
-    pat.iter().rev().fold(0, |acc, &e| acc << 2 | if e == b'-' { 3 } else { 1 })
+    match c.to_ascii_uppercase() {
+        b'A'..=b'Z' => PACKED[(c.to_ascii_uppercase() - b'A') as usize],
+        b'0'..=b'9' => PACKED[26 + (c - b'0') as usize],
+        b'/' => const { pack(b"-..-.") },
+        _ => 0,
+    }
 }
 
 /// The CW keying of `text`: (key down?, ms) steps, gaps included, at `wpm`. Characters CW can't send are
