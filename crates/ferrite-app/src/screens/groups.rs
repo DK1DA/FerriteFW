@@ -32,6 +32,65 @@ use ufmt::uwrite;
 #[derive(Clone, Copy)]
 pub struct Entry(&'static str);
 
+/// A list's items as one string, each item ended by a NUL: one 8-byte slice per list instead of one per item
+/// (about 1 KB). [`items!`] builds one from "name|value|" and help pairs.
+#[derive(Clone, Copy)]
+pub struct Items(&'static str);
+
+impl Items {
+    pub fn iter(self) -> ItemIter {
+        self.0.split_terminator('\0').map(Entry)
+    }
+
+    pub fn len(self) -> usize {
+        self.0.bytes().filter(|&b| b == 0).count()
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn get(self, i: usize) -> Option<Entry> {
+        self.iter().nth(i)
+    }
+
+    /// Item `i` (an empty one past the end).
+    pub fn at(self, i: usize) -> Entry {
+        self.get(i).unwrap_or(Entry(""))
+    }
+}
+
+pub type ItemIter = core::iter::Map<core::str::SplitTerminator<'static, char>, fn(&'static str) -> Entry>;
+
+impl IntoIterator for Items {
+    type Item = Entry;
+    type IntoIter = ItemIter;
+    fn into_iter(self) -> ItemIter {
+        self.iter()
+    }
+}
+
+/// `items!("name|value|", txtc!("help"), ...)`, with an optional `; tail` of whole items.
+macro_rules! items {
+    ($($item:literal, $help:expr),* $(,)? $(; $tail:expr)?) => {
+        Items(concat!($($item, $help, "\0",)* $($tail)?))
+    };
+}
+
+/// TERM-28: the cable log's item, in bench builds only.
+#[cfg(feature = "bench")]
+macro_rules! cable_log {
+    () => {
+        concat!("Cable log|Off|", txtc!("Plain log on the cable at power on."), "\0")
+    };
+}
+#[cfg(not(feature = "bench"))]
+macro_rules! cable_log {
+    () => {
+        ""
+    };
+}
+
 impl Entry {
     fn parts(self) -> (&'static str, &'static str, &'static str) {
         let (name, rest) = self.0.split_once('|').unwrap_or((self.0, ""));
@@ -74,257 +133,256 @@ impl Help {
 
 /// SND-3: the beep volume (0 7 5 2), three DAC levels (decision 100).
 const BEEP_VOLS: [&str; 4] = ["Low", "Mid", "High", "Max"]; // SND-3.1: Max
-const G1: [Entry; 6] = [
-    Entry(concat!("Watch|A+B|", txtc!("Which slots are heard besides the active one."))),
-    Entry(concat!("Resume|5 s|", txtc!("When a stopped scan moves on."))),
-    Entry(concat!("Priority check|Every 2 s|", txtc!("Look at the priority channels."))),
-    Entry(concat!("Range presets|4 presets|", txtc!("Named ranges to scan."))),
-    Entry(concat!("Skip list|Empty|", txtc!("Frequencies * skipped in this scan."))),
-    Entry(concat!("Advanced||", txtc!("Pause time, direction, scan inputs, return to."))),
-];
-const G2: [Entry; 6] = [
-    Entry(concat!("Browse||", txtc!("Zones, all channels, nearby, recent."))),
-    Entry(concat!("Add repeater||", txtc!("Frequency, shift, tone, name."))),
-    Entry(concat!("Zones||", txtc!("Name, scan options, priority channels."))),
-    Entry(concat!("Channel shows|Name|", txtc!("Name, number or frequency on home."))),
-    Entry(concat!("Local zone|50 km|", txtc!("A zone of the channels within this range of you, nearest first. Needs a GPS fix or the fixed position (0 6 9)."))),
-    Entry(concat!("FM broadcast||", txtc!("Step, AGC, radio monitor, sleep timer."))),
-];
-const G3: [Entry; 8] = [
-    Entry(concat!("Band scope|60 bars|", txtc!("Bars, step, speed, trigger, waterfall."))),
-    Entry(concat!("Frequency counter||", txtc!("Find a nearby transmitter's frequency."))),
-    Entry(concat!("HF mode||", txtc!("Below 64 MHz. Everything else pauses."))),
-    Entry(concat!("Crossband repeater||", txtc!("Repeat one slot's band on another's."))),
-    Entry(concat!("Tone search||", txtc!("Find the CTCSS or DCS in use."))),
-    Entry(concat!("Satellites||", txtc!("Passes, pointing and Doppler for FM satellites."))),
-    Entry(concat!("SSTV||", txtc!("Receive and send pictures."))),
-    Entry(concat!("ACARS||", txtc!("Aircraft data messages (on trial)."))),
-];
-const G4: [Entry; 5] = [
-    Entry(concat!("Event log||", txtc!("Every decode and alert."))),
-    Entry(concat!("POCSAG|439.9875|", txtc!("Pager frequency and capcode filter."))),
-    Entry(concat!("DTMF decode|On|", txtc!("DTMF digits heard, on the slot's card."))),
-    Entry(concat!("Popups|On|", txtc!("A 3 s toast for each decode."))),
-    Entry(concat!("Weather alerts|On|", txtc!("SAME and your location codes."))),
-];
-const G5: [Entry; 9] = [
-    Entry(concat!("Heard||", txtc!("Stations heard, newest first."))),
-    Entry(concat!("Messages||", txtc!("Messages sent to you and by you."))),
-    Entry(concat!("APRS mode|Off|", txtc!("Off, Tracker (beacons only), On, KISS or Pager."))),
-    Entry(concat!("Frequency|144.390|", txtc!("OK types it; # the region's."))),
-    Entry(concat!("My station|SSID 9|", txtc!("SSID, symbol, comment, position."))),
-    Entry(concat!("Beacon|Off|", txtc!("When to beacon: manual, timed, smart."))),
-    Entry(concat!("Digipeat|Off|", txtc!("Relay others' packets."))),
+const G1: Items = items!(
+    "Watch|A+B|", txtc!("Which slots are heard besides the active one."),
+    "Resume|5 s|", txtc!("When a stopped scan moves on."),
+    "Priority check|Every 2 s|", txtc!("Look at the priority channels."),
+    "Range presets|4 presets|", txtc!("Named ranges to scan."),
+    "Skip list|Empty|", txtc!("Frequencies * skipped in this scan."),
+    "Advanced||", txtc!("Pause time, direction, scan inputs, return to."),
+);
+const G2: Items = items!(
+    "Browse||", txtc!("Zones, all channels, nearby, recent."),
+    "Add repeater||", txtc!("Frequency, shift, tone, name."),
+    "Zones||", txtc!("Name, scan options, priority channels."),
+    "Channel shows|Name|", txtc!("Name, number or frequency on home."),
+    "Local zone|50 km|", txtc!("A zone of the channels within this range of you, nearest first. Needs a GPS fix or the fixed position (0 6 9)."),
+    "FM broadcast||", txtc!("Step, AGC, radio monitor, sleep timer."),
+);
+const G3: Items = items!(
+    "Band scope|60 bars|", txtc!("Bars, step, speed, trigger, waterfall."),
+    "Frequency counter||", txtc!("Find a nearby transmitter's frequency."),
+    "HF mode||", txtc!("Below 64 MHz. Everything else pauses."),
+    "Crossband repeater||", txtc!("Repeat one slot's band on another's."),
+    "Tone search||", txtc!("Find the CTCSS or DCS in use."),
+    "Satellites||", txtc!("Passes, pointing and Doppler for FM satellites."),
+    "SSTV||", txtc!("Receive and send pictures."),
+    "ACARS||", txtc!("Aircraft data messages (on trial)."),
+);
+const G4: Items = items!(
+    "Event log||", txtc!("Every decode and alert."),
+    "POCSAG|439.9875|", txtc!("Pager frequency and capcode filter."),
+    "DTMF decode|On|", txtc!("DTMF digits heard, on the slot's card."),
+    "Popups|On|", txtc!("A 3 s toast for each decode."),
+    "Weather alerts|On|", txtc!("SAME and your location codes."),
+);
+const G5: Items = items!(
+    "Heard||", txtc!("Stations heard, newest first."),
+    "Messages||", txtc!("Messages sent to you and by you."),
+    "APRS mode|Off|", txtc!("Off, Tracker (beacons only), On, KISS or Pager."),
+    "Frequency|144.390|", txtc!("OK types it; # the region's."),
+    "My station|SSID 9|", txtc!("SSID, symbol, comment, position."),
+    "Beacon|Off|", txtc!("When to beacon: manual, timed, smart."),
+    "Digipeat|Off|", txtc!("Relay others' packets."),
     // The KISS TNC (the mailbox beside it waits until it is built, decision 245).
-    Entry(concat!("KISS port|Bluetooth|", txtc!("Where 0 5 3's KISS goes: cable or Bluetooth."))),
-    Entry(concat!("Advanced||", txtc!("Path, TX delay and level, FX.25."))),
-];
-const G6: [Entry; 9] = [
-    Entry(concat!("GPS|Auto|", txtc!("Off, Auto (when needed) or On."))),
-    Entry(concat!("Position||", txtc!("Fix, satellites, position, grid."))),
-    Entry(concat!("Coordinates|DDM|", txtc!("Decimal, DDM, DMS or grid square."))),
-    Entry(concat!("Units|Metric|", txtc!("Distance, altitude and speed units."))),
-    Entry(concat!("Time zone|UTC|", txtc!("The clock's offset from UTC."))),
-    Entry(concat!("Clock|24 h|", txtc!("12 or 24 h, from GPS; OK sets it by hand."))),
-    Entry(concat!("Waypoints||", txtc!("Marked places; go to one."))),
-    Entry(concat!("GPS off during|Never|", txtc!("Turn the GPS off while receiving, transmitting or both."))),
-    Entry(concat!("Fixed position|None|", txtc!("Used when there is no fix."))),
-];
-const G7: [Entry; 9] = [
-    Entry(concat!("Theme|Dark|", txtc!("Dark, daylight, night red, cyberpunk or colour."))),
-    Entry(concat!("Layout|Watch|", txtc!("What home shows."))),
-    Entry(concat!("Display|Bars|", txtc!("S-meter, power-on message, boot screen, airband 8.33 kHz names."))),
-    Entry(concat!("Backlight|15 s|", txtc!("Timeout, brightness, wake, dim."))),
-    Entry(concat!("Sounds|Beep on|", txtc!("Key beep, volume, alert tones."))),
-    Entry(concat!("LEDs|RX, TX, heartbeat|", txtc!("And a flash while the screen is dark."))),
-    Entry(concat!("Power saving|Level 1|", txtc!("Battery Save, Low Power Mode."))),
-    Entry(concat!("Auto power off|Off|", txtc!("Off after a time without key or signal."))),
-    Entry(concat!("Menu timeout|30 s|", txtc!("An idle menu returns home."))),
-];
-const G8: [Entry; 8] = [
-    Entry(concat!("Timeout|120 s|", txtc!("Transmit stops after this; a beep says so."))),
-    Entry(concat!("VOX|Off|", txtc!("Voice-operated transmit."))),
-    Entry(concat!("Mic gain|8|", txtc!("Higher is louder on air: 1-12. 10-12 are for quiet mics."))),
-    Entry(concat!("End tone|Off|", txtc!("A short tone as you let go of PTT."))),
-    Entry(concat!("DTMF|100 ms|", txtc!("Dialer, memories, timing."))),
-    Entry(concat!("Callsign and ID|Empty|", txtc!("Your callsign, and CW ID."))),
-    Entry(concat!("Busy lockout default|Off|", txtc!("For new channels and the VFO."))),
-    Entry(concat!("Advanced||", txtc!("Subtone level, tail, Extend TX, Dry TX, audio filters."))),
-];
-const G9: [Entry; 9] = [
-    Entry(concat!("Keys and lock|Manual lock|", txtc!("Auto lock, key test, shortcuts, PTT B."))),
-    Entry(concat!("Connections|BT off|", txtc!("Bluetooth, link status, cable port."))),
-    Entry(concat!("PIN and lock|Off|", txtc!("PIN lock, channel-only mode, PIN."))),
-    Entry(concat!("Region|Not set|", txtc!("Your amateur bands and defaults."))),
-    Entry(concat!("Squelch|Chip|", txtc!("Decided by the chip as stock, or in software."))),
-    Entry(concat!("SSB patch||", txtc!("USB, LSB and CW in HF mode."))),
-    Entry(concat!("Setup and reset||", txtc!("Run setup again, reset settings."))),
-    Entry(concat!("About||", txtc!("Version, identity, checks, battery."))),
-    Entry(concat!("Advanced||", txtc!("Squelch, calibration, terminal colour, MCU clock."))),
-];
+    "KISS port|Bluetooth|", txtc!("Where 0 5 3's KISS goes: cable or Bluetooth."),
+    "Advanced||", txtc!("Path, TX delay and level, FX.25."),
+);
+const G6: Items = items!(
+    "GPS|Auto|", txtc!("Off, Auto (when needed) or On."),
+    "Position||", txtc!("Fix, satellites, position, grid."),
+    "Coordinates|DDM|", txtc!("Decimal, DDM, DMS or grid square."),
+    "Units|Metric|", txtc!("Distance, altitude and speed units."),
+    "Time zone|UTC|", txtc!("The clock's offset from UTC."),
+    "Clock|24 h|", txtc!("12 or 24 h, from GPS; OK sets it by hand."),
+    "Waypoints||", txtc!("Marked places; go to one."),
+    "GPS off during|Never|", txtc!("Turn the GPS off while receiving, transmitting or both."),
+    "Fixed position|None|", txtc!("Used when there is no fix."),
+);
+const G7: Items = items!(
+    "Theme|Dark|", txtc!("Dark, daylight, night red, cyberpunk or colour."),
+    "Layout|Watch|", txtc!("What home shows."),
+    "Display|Bars|", txtc!("S-meter, power-on message, boot screen, airband 8.33 kHz names."),
+    "Backlight|15 s|", txtc!("Timeout, brightness, wake, dim."),
+    "Sounds|Beep on|", txtc!("Key beep, volume, alert tones."),
+    "LEDs|RX, TX, heartbeat|", txtc!("And a flash while the screen is dark."),
+    "Power saving|Level 1|", txtc!("Battery Save, Low Power Mode."),
+    "Auto power off|Off|", txtc!("Off after a time without key or signal."),
+    "Menu timeout|30 s|", txtc!("An idle menu returns home."),
+);
+const G8: Items = items!(
+    "Timeout|120 s|", txtc!("Transmit stops after this; a beep says so."),
+    "VOX|Off|", txtc!("Voice-operated transmit."),
+    "Mic gain|8|", txtc!("Higher is louder on air: 1-12. 10-12 are for quiet mics."),
+    "End tone|Off|", txtc!("A short tone as you let go of PTT."),
+    "DTMF|100 ms|", txtc!("Dialer, memories, timing."),
+    "Callsign and ID|Empty|", txtc!("Your callsign, and CW ID."),
+    "Busy lockout default|Off|", txtc!("For new channels and the VFO."),
+    "Advanced||", txtc!("Subtone level, tail, Extend TX, Dry TX, audio filters."),
+);
+const G9: Items = items!(
+    "Keys and lock|Manual lock|", txtc!("Auto lock, key test, shortcuts, PTT B."),
+    "Connections|BT off|", txtc!("Bluetooth, link status, cable port."),
+    "PIN and lock|Off|", txtc!("PIN lock, channel-only mode, PIN."),
+    "Region|Not set|", txtc!("Your amateur bands and defaults."),
+    "Squelch|Chip|", txtc!("Decided by the chip as stock, or in software."),
+    "SSB patch||", txtc!("USB, LSB and CW in HF mode."),
+    "Setup and reset||", txtc!("Run setup again, reset settings."),
+    "About||", txtc!("Version, identity, checks, battery."),
+    "Advanced||", txtc!("Squelch, calibration, terminal colour, MCU clock."),
+);
 /// The nine groups' items (MENU 0 1 to MENU 0 9).
-pub(crate) const GROUP_ITEMS: [&[Entry]; 9] = [&G1, &G2, &G3, &G4, &G5, &G6, &G7, &G8, &G9];
+pub(crate) const GROUP_ITEMS: [Items; 9] = [G1, G2, G3, G4, G5, G6, G7, G8, G9];
 /// Short names for the status bar (up to 10 characters).
 const SHORT: [&str; 9] = ["Scan", "Channels", "Tools", "Decoders", "APRS", "GPS", "Display", "Transmit", "System"];
 
 /// The third-level lists, by group and item.
-pub(crate) const SUBS: [((u8, u8), &[Entry]); 23] = [
-    ((1, 6), &[
-        Entry(concat!("Pause time|1 min|", txtc!("# on home pauses watch this long."))),
-        Entry(concat!("Direction|Up|", txtc!("Scan up or down."))),
-        Entry(concat!("Scan inputs|Off|", txtc!("Also a channel's TX frequency."))),
-        Entry(concat!("Return to|Last hit|", txtc!("Where a stopped scan returns."))),
-    ]),
-    ((2, 6), &[
-        Entry(concat!("Step|100 kHz|", txtc!("Tuning step."))),
-        Entry(concat!("AGC|Auto|", txtc!("Auto, or a fixed gain: 1 the most, 10 the least."))),
-        Entry(concat!("Radio monitor|On|", txtc!("A slot opening interrupts the broadcast."))),
-        Entry(concat!("Sleep timer|Off|", txtc!("End the broadcast after a time."))),
-    ]),
-    ((3, 1), &[
-        Entry(concat!("Bars|60|", txtc!("Bars across; span is bars x step."))),
-        Entry(concat!("Step|25 kHz|", txtc!("Distance between bars."))),
-        Entry(concat!("Sweep speed|10 ms|", txtc!("Time on each point."))),
-        Entry(concat!("Trigger|Off|", txtc!("Over the line: monitor or log."))),
-        Entry(concat!("Waterfall row|On|", txtc!("History under the scope."))),
-        Entry(concat!("Open band scope||", txtc!("Sweep around the active slot. Home: hold 1."))),
-    ]),
-    ((4, 2), &[
-        Entry(concat!("Pages||", txtc!("Pages heard, newest first."))),
-        Entry(concat!("Decode|Off|", txtc!("Pager mode: takes slot C from APRS."))),
-        Entry(concat!("Frequency|439.9875|", txtc!("The pager channel, any baud; OK types it."))),
-        Entry(concat!("Capcode filter|None|", txtc!("Only this capcode: OK types it, # clears it."))),
-        Entry(concat!("Speed|1200|", txtc!("The channel's baud: ham paging is 1200."))),
-        Entry(concat!("Named only|Off|", txtc!("Only pages from capcodes with a name."))),
-    ]),
-    ((4, 5), &[
-        Entry(concat!("SAME|On|", txtc!("Decode weather alerts."))),
-        Entry(concat!("Location codes|None|", txtc!("Up to 8 FIPS or CLC codes."))),
-    ]),
-    ((5, 5), &[
-        Entry(concat!("SSID|7 Handheld|", txtc!("0-15 after your callsign."))),
-        Entry(concat!("Symbol|Person|", txtc!("Your map symbol."))),
-        Entry(concat!("Comment|Empty|", txtc!("Up to 40 characters."))),
-        Entry(concat!("Position source|GPS|", txtc!("GPS, or always the fixed position."))),
-        Entry(concat!("Fixed position|None|", txtc!("Used without GPS."))),
-        Entry(concat!("Ambiguity|Exact|", txtc!("Digits dropped from your position."))),
-        Entry(concat!("Mic-E|Off|", txtc!("Short beacons with a status."))),
-    ]),
-    ((5, 6), &[
-        Entry(concat!("Mode|Off|", txtc!("Manual, timed or smart."))),
-        Entry(concat!("After voice TX|Off|", txtc!("Beacon after you talk."))),
-        Entry(concat!("Power|Low|", txtc!("Beacon and message power."))),
-        Entry(concat!("Telemetry|Off|", txtc!("Battery, temperature, power in the comment."))),
-        Entry(concat!("Text rate|All|", txtc!("How often timed beacons carry your beacon text."))),
-        Entry(concat!("Smart beacon|Walking|", txtc!("Walking, cycling, driving, or your own speeds, rates and turns. OK opens it."))),
-    ]),
-    ((5, 7), &[
-        Entry(concat!("Digipeat|Off|", txtc!("Relay others' packets."))),
-        Entry(concat!("Aliases|WIDE1-1|", txtc!("WIDE1-1, and your call if chosen."))),
-        Entry(concat!("Wait|0 s|", txtc!("Delay before relaying, 0-5 s."))),
-    ]),
-    ((5, 9), &[
-        Entry(concat!("Path|WIDE1-1,WIDE2-1|", txtc!("The digipeater path; most use WIDE1-1,WIDE2-1."))),
-        Entry(concat!("Custom path|None|", txtc!("Your own path, like WIDE2-2: OK types it."))),
-        Entry(concat!("TX delay|300 ms|", txtc!("Carrier before data."))),
-        Entry(concat!("TX level|Mid|", txtc!("Modulation level."))),
-        Entry(concat!("FX.25 on TX|16 bytes|", txtc!("Error correction on what you send."))),
-        Entry(concat!("Mute speaker|On|", txtc!("Mute packets on the speaker."))),
-        Entry(concat!("Shared VHF|APRS first|", txtc!("When A or B shares C's VHF chip: APRS first gives C long turns and A and B short looks; A·B first gives A and B their usual turns, and C misses more packets."))),
-        Entry(concat!("Decode log|Off|", txtc!("Packets heard but not decoded (bad checksum) go to the event log, with the sender's best guess. For finding missed packets."))),
-        Entry(concat!("Auto reply|Off|", txtc!("Answer messages while you're away: who, after how long, and what. OK opens it."))),
-    ]),
+pub(crate) const SUBS: [((u8, u8), Items); 23] = [
+    ((1, 6), items!(
+        "Pause time|1 min|", txtc!("# on home pauses watch this long."),
+        "Direction|Up|", txtc!("Scan up or down."),
+        "Scan inputs|Off|", txtc!("Also a channel's TX frequency."),
+        "Return to|Last hit|", txtc!("Where a stopped scan returns."),
+    )),
+    ((2, 6), items!(
+        "Step|100 kHz|", txtc!("Tuning step."),
+        "AGC|Auto|", txtc!("Auto, or a fixed gain: 1 the most, 10 the least."),
+        "Radio monitor|On|", txtc!("A slot opening interrupts the broadcast."),
+        "Sleep timer|Off|", txtc!("End the broadcast after a time."),
+    )),
+    ((3, 1), items!(
+        "Bars|60|", txtc!("Bars across; span is bars x step."),
+        "Step|25 kHz|", txtc!("Distance between bars."),
+        "Sweep speed|10 ms|", txtc!("Time on each point."),
+        "Trigger|Off|", txtc!("Over the line: monitor or log."),
+        "Waterfall row|On|", txtc!("History under the scope."),
+        "Open band scope||", txtc!("Sweep around the active slot. Home: hold 1."),
+    )),
+    ((4, 2), items!(
+        "Pages||", txtc!("Pages heard, newest first."),
+        "Decode|Off|", txtc!("Pager mode: takes slot C from APRS."),
+        "Frequency|439.9875|", txtc!("The pager channel, any baud; OK types it."),
+        "Capcode filter|None|", txtc!("Only this capcode: OK types it, # clears it."),
+        "Speed|1200|", txtc!("The channel's baud: ham paging is 1200."),
+        "Named only|Off|", txtc!("Only pages from capcodes with a name."),
+    )),
+    ((4, 5), items!(
+        "SAME|On|", txtc!("Decode weather alerts."),
+        "Location codes|None|", txtc!("Up to 8 FIPS or CLC codes."),
+    )),
+    ((5, 5), items!(
+        "SSID|7 Handheld|", txtc!("0-15 after your callsign."),
+        "Symbol|Person|", txtc!("Your map symbol."),
+        "Comment|Empty|", txtc!("Up to 40 characters."),
+        "Position source|GPS|", txtc!("GPS, or always the fixed position."),
+        "Fixed position|None|", txtc!("Used without GPS."),
+        "Ambiguity|Exact|", txtc!("Digits dropped from your position."),
+        "Mic-E|Off|", txtc!("Short beacons with a status."),
+    )),
+    ((5, 6), items!(
+        "Mode|Off|", txtc!("Manual, timed or smart."),
+        "After voice TX|Off|", txtc!("Beacon after you talk."),
+        "Power|Low|", txtc!("Beacon and message power."),
+        "Telemetry|Off|", txtc!("Battery, temperature, power in the comment."),
+        "Text rate|All|", txtc!("How often timed beacons carry your beacon text."),
+        "Smart beacon|Walking|", txtc!("Walking, cycling, driving, or your own speeds, rates and turns. OK opens it."),
+    )),
+    ((5, 7), items!(
+        "Digipeat|Off|", txtc!("Relay others' packets."),
+        "Aliases|WIDE1-1|", txtc!("WIDE1-1, and your call if chosen."),
+        "Wait|0 s|", txtc!("Delay before relaying, 0-5 s."),
+    )),
+    ((5, 9), items!(
+        "Path|WIDE1-1,WIDE2-1|", txtc!("The digipeater path; most use WIDE1-1,WIDE2-1."),
+        "Custom path|None|", txtc!("Your own path, like WIDE2-2: OK types it."),
+        "TX delay|300 ms|", txtc!("Carrier before data."),
+        "TX level|Mid|", txtc!("Modulation level."),
+        "FX.25 on TX|16 bytes|", txtc!("Error correction on what you send."),
+        "Mute speaker|On|", txtc!("Mute packets on the speaker."),
+        "Shared VHF|APRS first|", txtc!("When A or B shares C's VHF chip: APRS first gives C long turns and A and B short looks; A·B first gives A and B their usual turns, and C misses more packets."),
+        "Decode log|Off|", txtc!("Packets heard but not decoded (bad checksum) go to the event log, with the sender's best guess. For finding missed packets."),
+        "Auto reply|Off|", txtc!("Answer messages while you're away: who, after how long, and what. OK opens it."),
+    )),
     // DISP-18.2: the Colour theme's colour beside the theme
-    ((7, 1), &[
-        Entry(concat!("Theme|Dark|", txtc!("Dark, daylight, night red, cyberpunk or colour."))),
-        Entry(concat!("Colour|Terminal|", txtc!("The Colour theme's colour: Terminal green, Amber, Teal, Ice, Purple, Pink or White."))),
-    ]),
-    ((7, 3), &[
-        Entry(concat!("S-meter|Bars|", txtc!("Bars or dBm."))),
-        Entry(concat!("Power-on text|Callsign|", txtc!("Off, callsign or text."))),
-        Entry(concat!("Boot screen|Logo|", txtc!("Logo, or the owner card."))),
+    ((7, 1), items!(
+        "Theme|Dark|", txtc!("Dark, daylight, night red, cyberpunk or colour."),
+        "Colour|Terminal|", txtc!("The Colour theme's colour: Terminal green, Amber, Teal, Ice, Purple, Pink or White."),
+    )),
+    ((7, 3), items!(
+        "S-meter|Bars|", txtc!("Bars or dBm."),
+        "Power-on text|Callsign|", txtc!("Off, callsign or text."),
+        "Boot screen|Logo|", txtc!("Logo, or the owner card."),
         // VFO-18.3: at the group's end, so the numbers above keep theirs
-        Entry(concat!("Airband 8.33|ICAO name|", txtc!("At 8.33 kHz on the airband: ICAO channel names (118.010) or the frequency (118.008 33)."))),
-    ]),
-    ((7, 4), &[
-        Entry(concat!("Timeout|1 min|", txtc!("Backlight off after this."))),
-        Entry(concat!("Brightness|7|", txtc!("1-10; night red keeps its own."))),
-        Entry(concat!("On transmit|On|", txtc!("Light up while transmitting."))),
-        Entry(concat!("Wake on|Keys and RX|", txtc!("What wakes the screen."))),
-        Entry(concat!("Key light|With screen|", txtc!("Off, with the screen, on key press, always."))),
-        Entry(concat!("Dim|Off|", txtc!("At the timeout the screen dims instead of going dark."))),
-        Entry(concat!("Dark after|Never|", txtc!("With Dim on: how long dimmed before the screen goes dark."))),
-    ]),
-    ((7, 5), &[
-        Entry(concat!("Key beep|On|", txtc!("Beep on key presses."))),
-        Entry(concat!("Beep volume|3|", txtc!("Low, mid, high or max."))),
-        Entry(concat!("Alert tones|On|", txtc!("Tones for alerts."))),
-        Entry(concat!("Arrival tone|On|", txtc!("A tone on reaching a waypoint."))),
-        Entry(concat!("Message sound|Packet|", txtc!("Sound for a message to you."))),
-        Entry(concat!("Message volume|Max|", txtc!("How loud the message sound is."))),
-        Entry(concat!("Talk permit|Off|", txtc!("Tones on your speaker as you key up; never sent."))),
-    ]),
-    ((7, 7), &[
-        Entry(concat!("Battery Save|Level 1|", txtc!("Receiver sleep: longer life, slower."))),
-        Entry(concat!("Low Power Mode|Off|", txtc!("One VFO, everything else off. SIDE1+SIDE2 hold: leave."))),
-        Entry(concat!("Auto below|20 %|", txtc!("Auto turns it on below this battery."))),
-    ]),
-    ((8, 2), &[
-        Entry(concat!("VOX|Off|", txtc!("Transmit when you talk."))),
-        Entry(concat!("Level|5|", txtc!("Higher needs a louder voice: 1 keys easiest."))),
-        Entry(concat!("Tail|2 s|", txtc!("Hang time after speech."))),
-    ]),
-    ((8, 5), &[
-        Entry(concat!("Dialer||", txtc!("Type and send DTMF."))),
-        Entry(concat!("Memories||", txtc!("16 stored sequences."))),
-        Entry(concat!("Speed|100 ms|", txtc!("Each tone and each gap."))),
-        Entry(concat!("Sidetone|On|", txtc!("Hear the digits you send."))),
-        Entry(concat!("Start delay|300 ms|", txtc!("Wait after key-up so a repeater opens."))),
-    ]),
-    ((8, 6), &[
-        Entry(concat!("Callsign|Empty|", txtc!("For APRS, CW ID, power-on message."))),
-        Entry(concat!("CW ID|Off|", txtc!("Send your callsign in CW."))),
-    ]),
-    ((8, 8), &[
-        Entry(concat!("Subtone level|Normal|", txtc!("CTCSS/DCS strength: raise for a deaf repeater."))),
-        Entry(concat!("Tail removal|Off|", txtc!("Receive, transmit or both."))),
-        Entry(concat!("Phase|55 Hz|", txtc!("55 Hz or a phase shift."))),
-        Entry(concat!("Extend TX|Off|", txtc!("Transmit beyond the amateur bands."))),
-        Entry(concat!("Dry TX|Off|", txtc!("Key with no RF out: bench tests."))),
-        Entry(concat!("TX high-pass|On|", txtc!("300 Hz cut on transmit. Off: more bass (not with a tone)."))),
-        Entry(concat!("Pre-emphasis|On|", txtc!("Treble lift on transmit, as FM expects. Off: flatter."))),
-        Entry(concat!("RX high-pass|On|", txtc!("300 Hz cut on receive. Off: more bass (not with a tone)."))),
-        Entry(concat!("De-emphasis|On|", txtc!("Treble cut on receive, as FM expects. Off: brighter."))),
-    ]),
-    ((9, 1), &[
-        Entry(concat!("Auto lock|Off|", txtc!("Lock the keys after a time."))),
-        Entry(concat!("Key test||", txtc!("Each key's code, name and press."))),
-        Entry(concat!("Shortcuts||", txtc!("What holding each digit on home does."))),
-        Entry(concat!("PTT B|Slot B|", txtc!("Slot B transmits on slot B; Off does nothing."))),
-    ]),
-    ((9, 2), &[
-        Entry(concat!("Bluetooth|Off|", txtc!("The Bluetooth link to Ferrite Console."))),
-        Entry(concat!("Link status||", txtc!("Cable and Bluetooth now."))),
-        Entry(concat!("Cable port|Auto|", txtc!("Auto, link or terminal; KISS is 0 5 8."))),
-    ]),
-    ((9, 3), &[
-        Entry(concat!("PIN lock|Off|", txtc!("Ask for the PIN at power on, or unlock too."))),
-        Entry(concat!("Channel-only mode|Off|", txtc!("Hide VFO and editing."))),
-        Entry(concat!("Change PIN|None|", txtc!("Type a new PIN; the old one first."))),
-    ]),
-    ((9, 7), &[
-        Entry(concat!("Run setup again||", txtc!("The first-boot questions."))),
-        Entry(concat!("Reset||", txtc!("Everything but calibration."))),
-    ]),
-    ((9, 9), &[
-        Entry(concat!("Advanced squelch||", txtc!("Thresholds per band."))),
-        Entry(concat!("Calibration||", txtc!("The factory calibration, read only."))),
-        Entry(concat!("Terminal colour|Off|", txtc!("ANSI colour on the cable terminal."))),
-        Entry(concat!("MCU clock|Dynamic|", txtc!("Fast only while needed, or always."))),
+        "Airband 8.33|ICAO name|", txtc!("At 8.33 kHz on the airband: ICAO channel names (118.010) or the frequency (118.008 33)."),
+    )),
+    ((7, 4), items!(
+        "Timeout|1 min|", txtc!("Backlight off after this."),
+        "Brightness|7|", txtc!("1-10; night red keeps its own."),
+        "On transmit|On|", txtc!("Light up while transmitting."),
+        "Wake on|Keys and RX|", txtc!("What wakes the screen."),
+        "Key light|With screen|", txtc!("Off, with the screen, on key press, always."),
+        "Dim|Off|", txtc!("At the timeout the screen dims instead of going dark."),
+        "Dark after|Never|", txtc!("With Dim on: how long dimmed before the screen goes dark."),
+    )),
+    ((7, 5), items!(
+        "Key beep|On|", txtc!("Beep on key presses."),
+        "Beep volume|3|", txtc!("Low, mid, high or max."),
+        "Alert tones|On|", txtc!("Tones for alerts."),
+        "Arrival tone|On|", txtc!("A tone on reaching a waypoint."),
+        "Message sound|Packet|", txtc!("Sound for a message to you."),
+        "Message volume|Max|", txtc!("How loud the message sound is."),
+        "Talk permit|Off|", txtc!("Tones on your speaker as you key up; never sent."),
+    )),
+    ((7, 7), items!(
+        "Battery Save|Level 1|", txtc!("Receiver sleep: longer life, slower."),
+        "Low Power Mode|Off|", txtc!("One VFO, everything else off. SIDE1+SIDE2 hold: leave."),
+        "Auto below|20 %|", txtc!("Auto turns it on below this battery."),
+    )),
+    ((8, 2), items!(
+        "VOX|Off|", txtc!("Transmit when you talk."),
+        "Level|5|", txtc!("Higher needs a louder voice: 1 keys easiest."),
+        "Tail|2 s|", txtc!("Hang time after speech."),
+    )),
+    ((8, 5), items!(
+        "Dialer||", txtc!("Type and send DTMF."),
+        "Memories||", txtc!("16 stored sequences."),
+        "Speed|100 ms|", txtc!("Each tone and each gap."),
+        "Sidetone|On|", txtc!("Hear the digits you send."),
+        "Start delay|300 ms|", txtc!("Wait after key-up so a repeater opens."),
+    )),
+    ((8, 6), items!(
+        "Callsign|Empty|", txtc!("For APRS, CW ID, power-on message."),
+        "CW ID|Off|", txtc!("Send your callsign in CW."),
+    )),
+    ((8, 8), items!(
+        "Subtone level|Normal|", txtc!("CTCSS/DCS strength: raise for a deaf repeater."),
+        "Tail removal|Off|", txtc!("Receive, transmit or both."),
+        "Phase|55 Hz|", txtc!("55 Hz or a phase shift."),
+        "Extend TX|Off|", txtc!("Transmit beyond the amateur bands."),
+        "Dry TX|Off|", txtc!("Key with no RF out: bench tests."),
+        "TX high-pass|On|", txtc!("300 Hz cut on transmit. Off: more bass (not with a tone)."),
+        "Pre-emphasis|On|", txtc!("Treble lift on transmit, as FM expects. Off: flatter."),
+        "RX high-pass|On|", txtc!("300 Hz cut on receive. Off: more bass (not with a tone)."),
+        "De-emphasis|On|", txtc!("Treble cut on receive, as FM expects. Off: brighter."),
+    )),
+    ((9, 1), items!(
+        "Auto lock|Off|", txtc!("Lock the keys after a time."),
+        "Key test||", txtc!("Each key's code, name and press."),
+        "Shortcuts||", txtc!("What holding each digit on home does."),
+        "PTT B|Slot B|", txtc!("Slot B transmits on slot B; Off does nothing."),
+    )),
+    ((9, 2), items!(
+        "Bluetooth|Off|", txtc!("The Bluetooth link to Ferrite Console."),
+        "Link status||", txtc!("Cable and Bluetooth now."),
+        "Cable port|Auto|", txtc!("Auto, link or terminal; KISS is 0 5 8."),
+    )),
+    ((9, 3), items!(
+        "PIN lock|Off|", txtc!("Ask for the PIN at power on, or unlock too."),
+        "Channel-only mode|Off|", txtc!("Hide VFO and editing."),
+        "Change PIN|None|", txtc!("Type a new PIN; the old one first."),
+    )),
+    ((9, 7), items!(
+        "Run setup again||", txtc!("The first-boot questions."),
+        "Reset||", txtc!("Everything but calibration."),
+    )),
+    ((9, 9), items!(
+        "Advanced squelch||", txtc!("Thresholds per band."),
+        "Calibration||", txtc!("The factory calibration, read only."),
+        "Terminal colour|Off|", txtc!("ANSI colour on the cable terminal."),
+        "MCU clock|Dynamic|", txtc!("Fast only while needed, or always."),
         // TERM-28: the cable log is in bench builds only; last, so the items above keep their numbers.
-        #[cfg(feature = "bench")]
-        Entry(concat!("Cable log|Off|", txtc!("Plain log on the cable at power on."))),
-    ]),
+        ; cable_log!()
+    )),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -336,7 +394,7 @@ pub struct Group {
 }
 
 impl Group {
-    pub fn items(self) -> &'static [Entry] {
+    pub fn items(self) -> Items {
         items(self.g, self.sub)
     }
 
@@ -383,17 +441,17 @@ pub(crate) fn memo(g: u8, sub: u8) -> Option<usize> {
 /// The menu item at path `p` (MENU 0 g i, or MENU 0 g s i): its name, its shown value and its help line.
 pub(crate) fn entry_of(p: &[u8]) -> Option<Entry> {
     match *p {
-        [g, i] => items(g, 0).get((i as usize).checked_sub(1)?).copied(),
-        [g, s, i] => items(g, s).get((i as usize).checked_sub(1)?).copied(),
+        [g, i] => items(g, 0).get((i as usize).checked_sub(1)?),
+        [g, s, i] => items(g, s).get((i as usize).checked_sub(1)?),
         _ => None,
     }
 }
 
-pub(crate) fn items(g: u8, sub: u8) -> &'static [Entry] {
+pub(crate) fn items(g: u8, sub: u8) -> Items {
     if sub == 0 {
         return GROUP_ITEMS[(g as usize).clamp(1, 9) - 1];
     }
-    SUBS.iter().find(|(p, _)| *p == (g, sub)).map_or(&[], |(_, l)| l)
+    SUBS.iter().find(|(p, _)| *p == (g, sub)).map_or(Items(""), |(_, l)| *l)
 }
 
 /// Why an item can't be used here, if it can't (MENU-14).
@@ -1491,13 +1549,13 @@ impl Group {
     /// The knob or ◀▶: change the highlighted value, or say why it can't.
     fn turn(self, app: &mut App, d: i32) {
         let (p, pl) = self.path(self.row);
-        turn_path(app, &p[..pl], self.items()[self.row as usize].name(), d);
+        turn_path(app, &p[..pl], self.items().at(self.row as usize).name(), d);
     }
 
     /// Row `i` as drawn: its name, the value it shows, the changed-from-default dot and whether it is greyed
     /// (MENU-14: a greyed row not selected shows why instead of its value). The UI readback reads it too (LINK-19).
     pub(crate) fn row(self, app: &App, dev: &Device, store: &impl ChannelStore, i: u8) -> (&'static str, Buf<24>, bool, bool) {
-        let e = self.items()[i as usize];
+        let e = self.items().at(i as usize);
         let (p, pl) = self.path(i);
         let mut v = Buf::<24>::new();
         let dot = match wired(app, dev, &p[..pl], &mut v) {
@@ -1567,7 +1625,7 @@ impl Group {
     /// OK (or its digit) on the highlighted row: its screen, its list, or (OK only) a toggle.
     fn open(self, app: &mut App, ok: bool) {
         let (p, pl) = self.path(self.row);
-        open_path(app, &p[..pl], self.items()[self.row as usize].name(), ok);
+        open_path(app, &p[..pl], self.items().at(self.row as usize).name(), ok);
     }
 }
 
@@ -1659,7 +1717,7 @@ mod shape_tests {
             }
         }
         for g in [1u8, 5, 8, 9] {
-            assert_eq!(GROUP_ITEMS[g as usize - 1].last().unwrap().name(), "Advanced", "group {g}");
+            assert_eq!(GROUP_ITEMS[g as usize - 1].iter().last().unwrap().name(), "Advanced", "group {g}");
         }
     }
 
