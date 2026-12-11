@@ -106,7 +106,7 @@ fn inbox_counts_at_power_on() {
     let mut i = 0;
     let s = store();
     let dev = Device::default();
-    while uistate::line(&t.app, &s, &dev, &t.live, i, &mut l) && !l.as_bytes().starts_with(b"bar") {
+    while uistate::line(&mut t.app, &s, &dev, &t.live, i, &mut l) && !l.as_bytes().starts_with(b"bar") {
         i += 1;
     }
     assert!(core::str::from_utf8(l.as_bytes()).unwrap().contains(" inbox="), "the bar line");

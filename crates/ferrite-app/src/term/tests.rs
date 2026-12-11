@@ -2704,7 +2704,7 @@ fn settings_golden() {
         let _ = writeln!(out, "-- changed");
         let mut i = 0;
         let mut l = cmd::Line::new();
-        while cmd::list_line(&r.app, &r.store, &r.dev, &ferrite_core::msg::LiveAll::default(), cmd::List::Changed, i, &mut l) {
+        while cmd::list_line(&mut r.app, &r.store, &r.dev, &ferrite_core::msg::LiveAll::default(), cmd::List::Changed, i, &mut l) {
             let _ = writeln!(out, "{}", String::from_utf8_lossy(l.as_bytes()));
             i += 1;
         }
@@ -2972,7 +2972,7 @@ fn command_answers_golden() {
                 let _ = writeln!(out, "  list {k:?}");
                 let mut i = 0;
                 let mut b = cmd::Line::new();
-                while cmd::list_line(&r.app, &r.store, &r.dev, &live, k, i, &mut b) {
+                while cmd::list_line(&mut r.app, &r.store, &r.dev, &live, k, i, &mut b) {
                     let _ = writeln!(out, "  | {}", String::from_utf8_lossy(b.as_bytes()));
                     b = cmd::Line::new();
                     i += 1;

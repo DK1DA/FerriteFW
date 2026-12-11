@@ -118,9 +118,9 @@ fn xb_start_refused_on_a_modal_screen() {
 /// TERM-12: the settings changed list says when everything is at its default.
 #[test]
 fn changed_list_all_defaults() {
-    let r = Rig::main();
+    let mut r = Rig::main();
     let mut l = cmd::Line::new();
-    assert!(cmd::list_line(&r.app, &r.store, &r.dev, &r.live, cmd::List::Changed, 0, &mut l));
+    assert!(cmd::list_line(&mut r.app, &r.store, &r.dev, &r.live, cmd::List::Changed, 0, &mut l));
     let first = String::from_utf8_lossy(l.as_bytes()).into_owned();
     // a fresh radio's settings may differ from the defaults (the sample's): either a setting or the note
     assert!(first.starts_with("set ") || first == "All settings are at their defaults.", "{first}");

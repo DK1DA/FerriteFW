@@ -185,9 +185,9 @@ fn sat_paste_through_the_terminal() {
     assert_eq!(s.sat_rec(1).unwrap().id, 27_607);
     let dev = Device::default();
     let mut l = cmd::Line::new();
-    let list = |i| {
+    let mut list = |i| {
         let mut l2 = cmd::Line::new();
-        cmd::list_line(&b, &s, &dev, &LiveAll::default(), cmd::List::Sats, i, &mut l2).then(|| String::from_utf8_lossy(l2.as_bytes()).to_string())
+        cmd::list_line(&mut b, &s, &dev, &LiveAll::default(), cmd::List::Sats, i, &mut l2).then(|| String::from_utf8_lossy(l2.as_bytes()).to_string())
     };
     assert!(list(0).unwrap().starts_with("1 ISS (ZARYA) #25544"), "{:?}", list(0));
     assert!(list(1).unwrap().starts_with("2 SO-50 #27607"));

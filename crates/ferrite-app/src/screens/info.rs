@@ -546,6 +546,7 @@ impl View for Info {
             let y = 30 + 20 * d.rows.len() as i32;
             let h = (292 - y).min(110);
             let note = note_text(self.page, d.note);
+            lcd.help_hint(d.title.as_bytes(), note.as_bytes()); // LINK-19: the readback's `help`
             ferrite_ui::canvas::banded(lcd, 0, y - 6, 240, 300 - y + 6, BG, |lcd| {
                 lcd.fill_r(8, y, 224, h, 2, SURFACE);
                 w::wrap(lcd, 16, 208, y + 3, y + h - 3, y + 16, 15, note.as_bytes(), &UI_12, TEXT, SURFACE);

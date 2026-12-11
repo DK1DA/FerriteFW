@@ -1357,7 +1357,7 @@ fn ui_readback_screens() {
     let mut term = std::string::String::new();
     let mut l = crate::term::cmd::Line::new();
     let mut i = 0;
-    while crate::term::cmd::list_line(&pc.app, &pc.st, &pc.dev, &LiveAll::default(), crate::term::cmd::List::Ui, i, &mut l) {
+    while crate::term::cmd::list_line(&mut pc.app, &pc.st, &pc.dev, &LiveAll::default(), crate::term::cmd::List::Ui, i, &mut l) {
         term.push_str(text(l.as_bytes()));
         term.push('\n');
         i += 1;
@@ -1540,18 +1540,18 @@ fn xb_over_bluetooth_needs_the_pin() {
 // ---- The compact status (LINK-19, UI what=2) ----
 
 /// The full readback's and the compact status's lines for `live` (as the terminal's `ui` and `ui status`).
-fn full_and_status(pc: &Pc, live: &LiveAll) -> (std::string::String, std::string::String) {
+fn full_and_status(pc: &mut Pc, live: &LiveAll) -> (std::string::String, std::string::String) {
     use crate::term::cmd::{list_line, Line, List};
     let mut l = Line::new();
     let (mut full, mut i) = (std::string::String::new(), 0);
-    while list_line(&pc.app, &pc.st, &pc.dev, live, List::Ui, i, &mut l) {
+    while list_line(&mut pc.app, &pc.st, &pc.dev, live, List::Ui, i, &mut l) {
         full.push_str(text(l.as_bytes()));
         full.push('\n');
         i += 1;
     }
-    assert!(list_line(&pc.app, &pc.st, &pc.dev, live, List::UiStatus, 0, &mut l));
+    assert!(list_line(&mut pc.app, &pc.st, &pc.dev, live, List::UiStatus, 0, &mut l));
     let st = std::string::String::from(text(l.as_bytes()));
-    assert!(!list_line(&pc.app, &pc.st, &pc.dev, live, List::UiStatus, 1, &mut l), "one line");
+    assert!(!list_line(&mut pc.app, &pc.st, &pc.dev, live, List::UiStatus, 1, &mut l), "one line");
     (full, st)
 }
 
@@ -1589,7 +1589,7 @@ fn ui_status_line() {
     if cfg!(feature = "line-cmds") {
         assert_eq!(pc.cmd("ui status").unwrap(), line, "the terminal's ui status");
     }
-    let (full, st) = full_and_status(&pc, &LiveAll::default());
+    let (full, st) = full_and_status(&mut pc, &LiveAll::default());
     status_matches_cards(&full, &st);
     // Receiving on A, a tone heard on B, C monitored.
     let mut live = LiveAll::default();
@@ -1599,7 +1599,7 @@ fn ui_status_line() {
     live.slots[1].rssi = -100;
     live.slots[2].rssi = -130;
     pc.app.monitor = 1 << 2;
-    let (full, st) = full_and_status(&pc, &live);
+    let (full, st) = full_and_status(&mut pc, &live);
     assert!(st.contains(" A=RX/17 ") && st.contains(" B=heard/") && st.contains(" C=MON/0 "), "{st}");
     status_matches_cards(&full, &st);
     pc.app.monitor = 0;
@@ -1609,7 +1609,7 @@ fn ui_status_line() {
     }
     assert!(pc.cmd("xb start").is_ok());
     live.mode = ferrite_core::msg::ModeLive::Xb(ferrite_core::msg::XbLive { state: 1, passes: 3, ..Default::default() });
-    let (full, st) = full_and_status(&pc, &live);
+    let (full, st) = full_and_status(&mut pc, &live);
     assert!(st.starts_with("st scr=Crossband ") && st.contains(" mode=xb ") && st.ends_with(" xb=1,1,3"), "{st}");
     status_matches_cards(&full, &st);
     assert!(full.contains("xb running=1 state=1 ") && full.contains(" passes=3 "), "{full}");
@@ -1656,7 +1656,7 @@ fn ui_radio_report() {
 fn ui_aprs_card_reads_its_text() {
     let mut pc = Pc::tx();
     pc.app.set_aprs_mode(true);
-    let (full, _) = full_and_status(&pc, &LiveAll::default());
+    let (full, _) = full_and_status(&mut pc, &LiveAll::default());
     let c = full.lines().find(|l| l.starts_with("card C ")).unwrap();
     assert!(c.contains(" kind=aprs") && c.contains(" last=\"") && c.contains(" beacon=\"") && c.contains(" heard="), "{c}");
     assert!(!c.contains(" mode=") && !c.contains(" tone="), "{c}");
@@ -1666,11 +1666,11 @@ fn ui_aprs_card_reads_its_text() {
 /// own `keyed` is voice only, so a test couldn't see a KISS frame's carrier (Oct 15, 2026).
 #[test]
 fn ui_status_shows_data_key_ups() {
-    let pc = Pc::tx();
+    let mut pc = Pc::tx();
     let mut live = LiveAll::default();
     live.tx.keyed = true;
     live.tx.slot = 2;
-    let (full, st) = full_and_status(&pc, &live);
+    let (full, st) = full_and_status(&mut pc, &live);
     assert!(st.contains(" keyed=C remote=0 "), "{st}");
     assert!(full.contains(" keyed=C "), "{full}");
 }

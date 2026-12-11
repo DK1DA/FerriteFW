@@ -17,12 +17,12 @@ use std::string::String;
 use std::vec::Vec;
 
 /// The readback's lines, with this device.
-fn ui_dev(t: &T, dev: &Device) -> Vec<String> {
+fn ui_dev(t: &mut T, dev: &Device) -> Vec<String> {
     let s = store();
     let mut l = Line::new();
     let mut v = Vec::new();
     let mut i = 0;
-    while line(&t.app, &s, dev, &t.live, i, &mut l) {
+    while line(&mut t.app, &s, dev, &t.live, i, &mut l) {
         v.push(String::from_utf8_lossy(l.as_bytes()).into_owned());
         i += 1;
         assert!(i < 200, "the readback never ends");
@@ -30,7 +30,7 @@ fn ui_dev(t: &T, dev: &Device) -> Vec<String> {
     v
 }
 
-fn ui(t: &T) -> Vec<String> {
+fn ui(t: &mut T) -> Vec<String> {
     ui_dev(t, &Device::default())
 }
 
@@ -77,7 +77,7 @@ fn every_destination_reads_back() {
         t.hold(Key::Exit);
         t.app.open(dest);
         t.wait(200);
-        let v = ui(&t);
+        let v = ui(&mut t);
         let want = id(t.app.screen());
         assert!(v[0].starts_with(&std::format!("screen {want} ")), "{dest:?}: {}", v[0]);
         assert!(v[1].starts_with("state frame="), "{dest:?}: {}", v[1]);
@@ -103,20 +103,20 @@ fn every_destination_reads_back() {
 fn state_and_bar_words() {
     let mut t = T::new();
     let dev = Device { clock_min: Some(9 * 60 + 5), gps: GpsState::Searching, battery_pct: 61, audio: [3, 1, 2, 0, 900, 4], ..Default::default() };
-    let v = ui_dev(&t, &dev);
+    let v = ui_dev(&mut t, &dev);
     assert!(find(&v, "state").contains(" mode=off"));
     let bar = find(&v, "bar");
     assert!(bar.contains(" gps=searching"), "{bar}");
     assert!(bar.contains(" battery=61"), "{bar}");
     assert_eq!(find(&v, "audio"), "audio made=3 dropped=1 waits=2 clips=0 peak=900 gain=4");
-    let v = ui_dev(&t, &Device { gps: GpsState::Fix, ..Default::default() });
+    let v = ui_dev(&mut t, &Device { gps: GpsState::Fix, ..Default::default() });
     assert!(find(&v, "bar").contains(" gps=fix"));
     assert!(!v.iter().any(|l| l.starts_with("audio")), "no audio line before any audio");
     for (dest, word) in [(Dest::BandScope, "scope"), (Dest::HfMode, "hf")] {
         t.hold(Key::Exit);
         t.open(dest);
         t.wait(300);
-        let v = ui(&t);
+        let v = ui(&mut t);
         assert!(find(&v, "state").contains(&std::format!(" mode={word}")), "{dest:?}: {}", find(&v, "state"));
         let mut st = Line::new();
         status_line(&t.app, &t.live, &mut st);
@@ -129,14 +129,14 @@ fn state_and_bar_words() {
 /// (None) is left out, and nothing before the first 10 s.
 #[test]
 fn bar_cpu_per_speed() {
-    let t = T::new();
-    let v = ui_dev(&t, &Device { cpu_pct: Some(31), cpu_speeds: [Some(28), Some(55), Some(90)], ..Default::default() });
+    let mut t = T::new();
+    let v = ui_dev(&mut t, &Device { cpu_pct: Some(31), cpu_speeds: [Some(28), Some(55), Some(90)], ..Default::default() });
     let bar = find(&v, "bar");
     assert!(bar.contains(" cpu=31 cpu24=28 cpu120=55 at24=90"), "{bar}");
-    let v = ui_dev(&t, &Device { cpu_pct: Some(12), cpu_speeds: [Some(12), None, Some(100)], ..Default::default() });
+    let v = ui_dev(&mut t, &Device { cpu_pct: Some(12), cpu_speeds: [Some(12), None, Some(100)], ..Default::default() });
     let bar = find(&v, "bar");
     assert!(bar.contains(" cpu=12 cpu24=12 at24=100") && !bar.contains("cpu120"), "{bar}");
-    let v = ui_dev(&t, &Device::default());
+    let v = ui_dev(&mut t, &Device::default());
     assert!(!find(&v, "bar").contains("cpu"));
 }
 
@@ -190,13 +190,13 @@ fn key_names_codes_and_list() {
 fn strings_are_escaped() {
     let mut t = T::new();
     t.app.show_toast(b"Say \"hi\"", b"a\\b", false);
-    let v = ui(&t);
+    let v = ui(&mut t);
     let l = find(&v, "toast");
     assert_eq!(l, r#"toast "Say \"hi\"" "a\\b""#);
 }
 
 /// The readback over any store.
-fn ui_store<S: ChannelStore>(app: &App, st: &S, dev: &Device, live: &LiveAll) -> Vec<String> {
+fn ui_store<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, live: &LiveAll) -> Vec<String> {
     let mut l = Line::new();
     let mut v = Vec::new();
     let mut i = 0;
@@ -221,7 +221,7 @@ fn setup_pages_read_back() {
     t.open(Dest::Setup);
     let mut heads = Vec::new();
     for _ in 0..8 {
-        let v = ui(&t);
+        let v = ui(&mut t);
         heads.push(find(&v, "setup page=").to_owned());
         t.tap(Key::Menu);
     }
@@ -234,13 +234,13 @@ fn setup_pages_read_back() {
     for _ in 0..2 {
         t.tap(Key::Menu);
     }
-    let v = ui(&t);
+    let v = ui(&mut t);
     assert!(v.iter().any(|l| l == r#"row 0 "Canada" "" sel"#), "{v:#?}");
     assert!(v.iter().any(|l| l == r#"row 0 "Extend TX" "Off""#), "{v:#?}");
     for _ in 0..5 {
         t.tap(Key::Menu);
     }
-    let v = ui(&t);
+    let v = ui(&mut t);
     assert!(v.iter().any(|l| l == r#"row 0 "Channels" "4""#), "{v:#?}");
     assert!(find(&v, "help \"summary\"").contains("No callsign"), "{v:#?}");
 }
@@ -250,7 +250,7 @@ fn setup_pages_read_back() {
 fn quick_menu_rows() {
     let mut t = T::new();
     t.hold(Key::Star);
-    let v = ui(&t);
+    let v = ui(&mut t);
     let q: Vec<_> = v.iter().filter(|l| l.starts_with("qmenu ")).cloned().collect();
     assert_eq!(q[0], r#"qmenu "Knob" "Brightness" "7""#);
     assert_eq!(q[1], r#"qmenu "PTT A" "Reverse" "off""#);
@@ -263,19 +263,19 @@ fn quick_menu_rows() {
 fn more_recent_settings() {
     let mut t = T::new();
     t.open(Dest::Advanced);
-    assert_eq!(find(&ui(&t), "recent"), "recent", "none yet");
+    assert_eq!(find(&ui(&mut t), "recent"), "recent", "none yet");
     t.hold(Key::Exit);
     t.open(Dest::Quick);
     t.knob(1);
     t.hold(Key::Exit);
     t.open(Dest::Advanced);
-    let r = find(&ui(&t), "recent").to_owned();
+    let r = find(&ui(&mut t), "recent").to_owned();
     assert!(r.starts_with("recent \""), "{r}");
     if let crate::Screen::Advanced(mut a) = t.app.screen() {
         a.row = crate::screens::advanced::RECENT;
         t.app.screen = crate::Screen::Advanced(a);
     }
-    let r = find(&ui(&t), "recent").to_owned();
+    let r = find(&ui(&mut t), "recent").to_owned();
     assert!(r.ends_with(" sel=1"), "{r}");
 }
 
@@ -286,13 +286,13 @@ fn options_rows_help_and_ask() {
     use crate::screens::opts::{Of, Options};
     let mut t = T::new();
     t.app.screen = crate::Screen::Options(Options { of: Of::Log, row: 1, confirm: false });
-    let v = ui(&t);
+    let v = ui(&mut t);
     assert_eq!(v[0].split(' ').nth(1), Some("Options"));
     assert!(v.iter().any(|l| l.starts_with("row 2 ") && l.ends_with(" sel")), "{v:#?}");
     assert!(v.iter().any(|l| l == r#"row 0 "Full menu" ">""#), "{v:#?}");
     assert!(v.iter().any(|l| l.starts_with("help ")), "{v:#?}");
     t.app.screen = crate::Screen::Options(Options { of: Of::Log, row: 1, confirm: true });
-    let v = ui(&t);
+    let v = ui(&mut t);
     let a = find(&v, "ask ");
     assert!(a.contains("?\" text="), "{a}");
     assert!(!v.iter().any(|l| l.starts_with("help ")), "{v:#?}");
@@ -306,18 +306,18 @@ fn coming_emergency_and_editors() {
     use crate::screens::transmit::Emergency;
     let mut t = T::new();
     t.app.screen = crate::Screen::Coming(Coming { dest: Dest::Group(7) });
-    let v = ui(&t);
+    let v = ui(&mut t);
     assert!(v[0].starts_with("screen Coming "), "{}", v[0]);
     assert!(find(&v, "coming ").starts_with("coming \""), "{v:#?}");
     t.app.screen = crate::Screen::Emergency(Emergency { slot: 1, aprs: false });
-    let v = ui(&t);
+    let v = ui(&mut t);
     assert_eq!(find(&v, "emergency"), "emergency slot=B");
     t.app.screen = crate::Screen::Emergency(Emergency { slot: 3, aprs: true });
-    assert_eq!(find(&ui(&t), "aprs"), "aprs slot=HF");
+    assert_eq!(find(&ui(&mut t), "aprs"), "aprs slot=HF");
     t.app.screen = crate::Screen::Edit(crate::screens::edit::Edit { cell: 0 });
-    assert!(ui(&t)[0].starts_with("screen Edit "));
+    assert!(ui(&mut t)[0].starts_with("screen Edit "));
     t.app.screen = crate::Screen::ChEdit(crate::screens::chedit::ChEdit { cell: 0 });
-    assert!(ui(&t)[0].starts_with("screen ChEdit "));
+    assert!(ui(&mut t)[0].starts_with("screen ChEdit "));
 }
 
 /// BCR-28, BCR-31, HF (LINK-19): a broadcast slot's quick settings read back as FM's rows, Saved stations and
@@ -329,7 +329,7 @@ fn fm_and_hf_menus() {
     crate::screens::entry::tune_vfo(&mut t.app, 0, ferrite_core::freq::mhz(100) + 50_000);
     t.wait(300);
     t.tap(Key::Menu);
-    let v = ui(&t);
+    let v = ui(&mut t);
     assert!(v.iter().any(|l| l.starts_with("row 1 \"Step\"") && l.ends_with(" sel")), "{v:#?}");
     assert!(v.iter().any(|l| l == r#"row 5 "Saved stations" ">""#), "{v:#?}");
     assert!(v.iter().any(|l| l == r#"row 0 "More" ">""#), "{v:#?}");
@@ -338,13 +338,13 @@ fn fm_and_hf_menus() {
     t.wait(300);
     let crate::Screen::Hf(h) = t.app.screen() else { panic!("not HF") };
     t.app.screen = crate::Screen::Hf(crate::screens::hf::Hf { menu: true, row: 1, ..h });
-    let v = ui(&t);
+    let v = ui(&mut t);
     assert!(v.iter().any(|l| l.starts_with("row 2 ") && l.ends_with(" sel")), "{v:#?}");
     assert!(v.iter().any(|l| l == r#"row 0 "Full menu" ">""#), "{v:#?}");
     t.app.screen = crate::Screen::Hf(crate::screens::hf::Hf { menu: false, loaded: false, ..h });
     t.app.radio.ssb_patch = true;
     t.live.mode = ModeLive::Hf { freq: 958_000, rssi: -90, snr: 3, si4732: true, loading: 40 };
-    assert_eq!(find(&ui(&t), "hf"), "hf loading=40");
+    assert_eq!(find(&ui(&mut t), "hf"), "hf loading=40");
 }
 
 /// SCOPE (LINK-19): the scope line counts the bars swept, the blank ones and the sweeps from the Radio task.
@@ -358,7 +358,7 @@ fn scope_line_counts_the_sweep() {
     bars[1] = 30;
     bars[2] = 12;
     t.live.mode = ModeLive::Scope { centre: t.app.radio.centre, bars, n: 4, sweeps: 2, listen: 0, open: false };
-    let l = find(&ui(&t), "scope centre=").to_owned();
+    let l = find(&ui(&mut t), "scope centre=").to_owned();
     assert!(l.contains(" swept=4 blank=2 sweeps=2"), "{l}");
 }
 
@@ -368,7 +368,7 @@ fn refused_names_the_fix() {
     let mut t = T::new();
     t.app.radio.tx_built = true;
     t.press(Key::PTT, 300);
-    let v = ui(&t);
+    let v = ui(&mut t);
     let r = find(&v, "refused");
     assert!(r.starts_with("refused slot=A why=\""), "{r}");
     assert!(r.contains(" fix=\""), "{r}");
@@ -382,11 +382,11 @@ fn keyed_hf_and_strip() {
     let mut t = T::new();
     t.app.radio.keyed = Some(3);
     t.app.radio.mode = Mode::Strip;
-    let s = find(&ui(&t), "state").to_owned();
+    let s = find(&ui(&mut t), "state").to_owned();
     assert!(s.contains(" keyed=HF") && s.contains(" mode=strip"), "{s}");
     // LINK-19.7 (ferrite#146): the satellite uplink is SAT, not HF
     t.app.radio.keyed = Some(crate::sat::SAT_SLOT);
-    let s = find(&ui(&t), "state").to_owned();
+    let s = find(&ui(&mut t), "state").to_owned();
     assert!(s.contains(" keyed=SAT"), "{s}");
 }
 
@@ -394,11 +394,11 @@ fn keyed_hf_and_strip() {
 /// (a daylight radio's dark text on Console's dark background was unreadable).
 #[test]
 fn state_names_the_theme() {
-    let t = T::new();
+    let mut t = T::new();
     let was = ferrite_ui::theme::get();
     for theme in [ferrite_ui::theme::DARK, ferrite_ui::theme::DAYLIGHT, ferrite_ui::theme::NIGHT_RED, ferrite_ui::theme::CYBERPUNK, ferrite_ui::theme::COLOR] {
         ferrite_ui::theme::set(theme);
-        let s = find(&ui(&t), "state").to_owned();
+        let s = find(&ui(&mut t), "state").to_owned();
         assert!(s.ends_with(&std::format!(" theme={theme}")), "{s}");
     }
     ferrite_ui::theme::set(was);
@@ -412,7 +412,7 @@ fn gps_position_with_a_fix() {
     app.open(Dest::GpsPosition);
     let dev = Device { gps: GpsState::Fix, sats: 9, ..Default::default() };
     let live = LiveAll::default();
-    let v = ui_store(&app, &s, &dev, &live);
+    let v = ui_store(&mut app, &s, &dev, &live);
     assert!(find(&v, "gps ").starts_with("gps \""), "{v:#?}");
     assert!(find(&v, "pos ").starts_with("pos \""), "{v:#?}");
     assert!(v.iter().filter(|l| l.starts_with("row 0 ")).count() >= 6, "the tiles: {v:#?}");
@@ -420,7 +420,7 @@ fn gps_position_with_a_fix() {
     assert!(near.contains(" deg="), "{near}");
     // no waypoints: None, and how to mark one
     while s.request(crate::data::Op::DeleteWaypoint(0)) {}
-    let v = ui_store(&app, &s, &dev, &live);
+    let v = ui_store(&mut app, &s, &dev, &live);
     assert_eq!(find(&v, "near "), r#"near "" "None: # marks one here""#);
 }
 
@@ -437,13 +437,13 @@ fn compose_book_and_service() {
     let live = LiveAll::default();
     app.tick(1000, &live, &s);
     app.render(&mut ferrite_ui::fb::FrameBuffer::new(), &live, &dev, &s); // the first draw settles the field
-    let v = ui_store(&app, &s, &dev, &live);
+    let v = ui_store(&mut app, &s, &dev, &live);
     assert!(find(&v, "compose").starts_with("compose to=\""), "{v:#?}");
     let b = find(&v, "book");
     assert!(b.contains(" group=\"") && b.contains(" rows="), "{b}");
     let svc = crate::screens::contacts::SERVICES[0].0;
     assert!(s.request(Op::Draft(Draft { to: ferrite_ui::text::Buf::from(svc.as_bytes()), text: ferrite_ui::text::Buf::new() })));
-    let v = ui_store(&app, &s, &dev, &live);
+    let v = ui_store(&mut app, &s, &dev, &live);
     assert!(!v.iter().any(|l| l.starts_with("book")), "a recipient: no book");
     assert!(find(&v, "service").starts_with("service format=\""), "{v:#?}");
 }
@@ -455,7 +455,7 @@ fn card_hits_and_dbm() {
     t.live.slots[0].hits = 4;
     t.live.slots[0].rssi = -80;
     t.app.set.smeter_dbm = true;
-    let v = ui(&t);
+    let v = ui(&mut t);
     let a = find(&v, "card A");
     assert!(a.contains(" hits=4"), "{a}");
     assert!(a.contains(" s=\"-80 dBm\""), "{a}");
@@ -475,7 +475,7 @@ fn broadcast_card_and_report() {
     let mut rt = [0u8; 64];
     rt[..9].copy_from_slice(b"Some text");
     t.live.mode = ModeLive::Fm { freq: 10_050, ps: *b"STATION ", rt, rssi: 40, snr: 20, stereo: true, pty: 0, heard: false };
-    let v = ui(&t);
+    let v = ui(&mut t);
     assert!(find(&v, "card B").ends_with(" kind=broadcast"), "{v:#?}");
     let b = find(&v, "bcast B");
     assert!(b.ends_with(" stereo=1 dbuv=40 snr=20"), "{b}");
@@ -484,7 +484,7 @@ fn broadcast_card_and_report() {
         t.tap(Key::Slot);
     }
     t.open(Dest::Quick);
-    let v = ui(&t);
+    let v = ui(&mut t);
     assert!(v[0].starts_with("screen Quick "), "{v:#?}");
     assert!(v.iter().any(|l| l.starts_with("row 1 \"Step\"")), "FM's rows (BCR-28): {v:#?}");
 }
@@ -495,6 +495,44 @@ fn value_editor_says_why_greyed() {
     let mut t = T::new();
     t.tap(Key::VfoMem);
     t.open(Dest::Value(crate::slot::Item::Step));
-    let v = find(&ui(&t), "value ").to_owned();
+    let v = find(&ui(&mut t), "value ").to_owned();
     assert!(v.ends_with(" grey=\"VFO only\""), "{v}");
+}
+
+/// LINK-19.9 (ferrite#464): the readback's rows and help come from the drawing, so a screen that draws rows reads
+/// them back with no description of its own: the position entry's rows and its help box, the save page's rows and
+/// Quick settings' help box, each row once, in the order drawn, the selected one `sel`.
+#[test]
+fn rows_and_help_come_from_the_drawing() {
+    let mut t = T::new();
+    t.open(Dest::PositionEntry);
+    let v = ui(&mut t);
+    let rows: Vec<_> = v.iter().filter(|l| l.starts_with("row ")).cloned().collect();
+    assert!(rows.iter().any(|l| l.starts_with("row 0 \"Latitude\" ") && l.ends_with(" sel")), "{v:#?}");
+    assert!(rows.iter().any(|l| l.starts_with("row 0 \"Grid square\" ")), "{v:#?}");
+    assert!(v.iter().any(|l| l.starts_with("help \"MENU 0 6 9\" ")), "{v:#?}");
+    assert_eq!(v.last().map(|l| l.starts_with("hints ")), Some(true), "the hints stay last: {v:#?}");
+    t.open(Dest::SaveChannel);
+    let v = ui(&mut t);
+    assert!(v.iter().any(|l| l.starts_with("row 0 \"Number\" ") && l.ends_with(" sel")), "{v:#?}");
+    t.open(Dest::Quick);
+    let v = ui(&mut t);
+    let rows: Vec<_> = v.iter().filter(|l| l.starts_with("row ")).collect();
+    assert_eq!(rows.len(), 10, "Quick's ten rows, each once: {v:#?}");
+    assert_eq!(rows.iter().filter(|l| l.ends_with(" sel") || l.contains(" sel ")).count(), 1, "{v:#?}");
+    assert!(v.iter().any(|l| l.starts_with("help ")), "Quick's help box: {v:#?}");
+}
+
+/// LINK-19.9: the talk-permit editor's steps (TONE-21) read back from its drawing, numbered, the selected one `sel`
+/// (the sim UI suite's talk_permit_editor found them missing once the hand-written rows went).
+#[test]
+fn permit_steps_read_back_from_the_drawing() {
+    let mut t = T::new();
+    t.open(Dest::Permit);
+    let v = ui(&mut t);
+    let rows: Vec<_> = v.iter().filter(|l| l.starts_with("row ")).cloned().collect();
+    assert_eq!(rows.len(), ferrite_core::permit::SLOTS, "{v:#?}");
+    assert!(rows[0].starts_with("row 1 \"Step 1\" \"") && rows[0].ends_with(" sel"), "{v:#?}");
+    assert!(rows[5].starts_with("row 6 \"Step 6\" "), "{v:#?}");
+    assert!(v.iter().any(|l| l.starts_with("permit on=")), "{v:#?}");
 }

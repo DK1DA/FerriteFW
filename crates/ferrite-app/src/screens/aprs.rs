@@ -318,6 +318,9 @@ impl View for Sent {
         let rows = self.cur.rows(n, ROWS2, &ALL, |row, i| {
             if let Some(e) = data.beacon_sent(i) {
                 let (ago, by, heard) = sent_row(&e);
+                // LINK-19: the readback's row, `grey` when not heard back
+                let sel = if i == self.cur.sel { ferrite_ui::panel::ROW_SEL } else { 0 };
+                lcd.row_hint(0, ago.as_bytes(), by.as_bytes(), sel | if heard { 0 } else { ferrite_ui::panel::ROW_GREY });
                 // APRS-53.2: one not heard back in amber
                 let r = Row2 { title: ago.as_bytes(), sub: by.as_bytes(), sub_c: if heard { 0 } else { AMBER }, selected: i == self.cur.sel, ..Row2::default() };
                 app.row2(lcd, row, &r);

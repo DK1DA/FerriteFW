@@ -189,15 +189,15 @@ impl T {
     }
 
     /// The readback's lines (LINK-19), as the link's `UI` gives them.
-    pub fn readback(&self) -> Vec<String> {
+    pub fn readback(&mut self) -> Vec<String> {
         let mut l = crate::term::cmd::Line::new();
         (0..)
-            .map_while(|i| crate::uistate::line(&self.app, &self.s, &self.dev, &self.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
+            .map_while(|i| crate::uistate::line(&mut self.app, &self.s, &self.dev, &self.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
             .collect()
     }
 
     /// The readback in one string, to look for a line or a value in.
-    pub fn ui(&self) -> String {
+    pub fn ui(&mut self) -> String {
         self.readback().join("\n")
     }
 
@@ -243,7 +243,7 @@ impl T {
 
     /// Asserts the readback has `text` somewhere.
     #[track_caller]
-    pub fn reads(&self, text: &str) {
+    pub fn reads(&mut self, text: &str) {
         let d = self.ui();
         assert!(d.contains(text), "{text:?} not in the readback of {}:\n{d}", self.name());
     }

@@ -357,10 +357,10 @@ impl Screen {
 }
 
 /// The readback now, as the compact form has it.
-fn compacted(pc: &Pc) -> Vec<Vec<u8>> {
+fn compacted(pc: &mut Pc) -> Vec<Vec<u8>> {
     let mut v = Vec::new();
     let mut l = Line::new();
-    while crate::uistate::line(&pc.app, &pc.st, &pc.dev, &pc.live, v.len() as u16, &mut l) {
+    while crate::uistate::line(&mut pc.app, &pc.st, &pc.dev, &pc.live, v.len() as u16, &mut l) {
         let mut b = [0u8; 256];
         let n = liveview::compact(l.as_bytes(), &mut b);
         v.push(b[..n].to_vec());
@@ -378,7 +378,7 @@ fn live_view_events() {
     for e in pc.events(200) {
         scr.take(&e);
     }
-    assert_eq!(scr.0, compacted(&pc));
+    assert_eq!(scr.0, compacted(&mut pc));
     // nothing changes: nothing sent
     assert!(pc.events(1000).is_empty());
     // a key: the delta within 100 ms
@@ -390,14 +390,14 @@ fn live_view_events() {
     for e in e {
         scr.take(&e);
     }
-    assert_eq!(scr.0, compacted(&pc));
+    assert_eq!(scr.0, compacted(&mut pc));
     // MENU: a whole new screen, in more than one event within the cap
     pc.app.key_down(Key::Menu, pc.now, &pc.st);
     pc.app.key_up(Key::Menu, pc.now + 50, &pc.st);
     for e in pc.events(1000) {
         scr.take(&e);
     }
-    assert_eq!(scr.0, compacted(&pc));
+    assert_eq!(scr.0, compacted(&mut pc));
 }
 
 /// APRS-34, LINK-44: a rejected message reads as state 6, a value of its own (0-5 keep their meaning, so an

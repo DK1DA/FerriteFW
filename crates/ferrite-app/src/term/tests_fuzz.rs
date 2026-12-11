@@ -140,7 +140,7 @@ fn run_lines(input: &[u8]) {
             Ok(cmd::Done::List(list)) => {
                 let mut out = cmd::Line::new();
                 let mut i = 0;
-                while cmd::list_line(&app, &st, &dev, &LiveAll::default(), list, i, &mut out) {
+                while cmd::list_line(&mut app, &st, &dev, &LiveAll::default(), list, i, &mut out) {
                     i += 1;
                     assert!(i < 5000, "a list that never ends");
                 }

@@ -112,11 +112,11 @@ impl T {
     }
 
     /// Card `slot`'s readback line (LINK-19).
-    fn card(&self, slot: char) -> String {
+    fn card(&mut self, slot: char) -> String {
         let mut l = crate::term::cmd::Line::new();
         let mut i = 0;
         let want = std::format!("card {slot} ");
-        while crate::uistate::line(&self.app, &self.st, &Device::default(), &LiveAll::default(), i, &mut l) {
+        while crate::uistate::line(&mut self.app, &self.st, &Device::default(), &LiveAll::default(), i, &mut l) {
             let s = String::from_utf8_lossy(l.as_bytes()).into_owned();
             if s.starts_with(&want) {
                 return s;
@@ -143,7 +143,7 @@ fn place_of(line: &str) -> Option<&str> {
 #[test]
 fn shown_in_every_layout_with_a_fix_and_a_channel_position() {
     for layout in 0..3 {
-        let t = T::new(layout);
+        let mut t = T::new(layout);
         let line = t.card('B');
         assert_eq!(place_of(&line), Some(want(0).as_str()), "layout {layout}: {line}");
         assert!(want(0).ends_with("km"), "{}", want(0));

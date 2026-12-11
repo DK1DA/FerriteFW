@@ -741,7 +741,7 @@ fn the_radio_queue_and_the_mail_badge() {
     let (dev, live) = (Device::default(), LiveAll::default());
     let mut l = ferrite_app::term::cmd::Line::new();
     let bar = (0..)
-        .map_while(|i| uistate::line(&a, &s, &dev, &live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
+        .map_while(|i| uistate::line(&mut a, &s, &dev, &live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
         .find(|t| t.starts_with("bar"))
         .unwrap();
     assert!(bar.contains(" inbox=1 "), "{bar}");

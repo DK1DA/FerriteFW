@@ -7,7 +7,7 @@ use common::Radio;
 
 /// The readback's line starting with `kind ` (the first), or a panic naming what was there.
 #[track_caller]
-fn line(r: &Radio, kind: &str) -> String {
+fn line(r: &mut Radio, kind: &str) -> String {
     let rb = r.sim.readback();
     rb.lines().find(|l| l.starts_with(&format!("{kind} "))).map(str::to_owned).unwrap_or_else(|| panic!("no {kind} line in:\n{rb}"))
 }
@@ -36,9 +36,9 @@ fn drawn(r: &mut Radio, s: &str) {
 fn hf_mode_readback() {
     let mut r = Radio::new();
     r.menu("0 3 3").wait(200);
-    assert!(line(&r, "hf").contains("loading="), "the patch loading first");
+    assert!(line(&mut r, "hf").contains("loading="), "the patch loading first");
     r.wait(4000);
-    let l = line(&r, "hf");
+    let l = line(&mut r, "hf");
     assert_eq!(field(&l, "freq"), "9.58000", "{l}");
     for (k, v) in [("band", "31 m"), ("rx", "SI4732"), ("mode", "AM"), ("step", "5 kHz"), ("bw", "6 kHz")] {
         assert_eq!(field(&l, k), v, "{l}");
@@ -46,7 +46,7 @@ fn hf_mode_readback() {
     }
     drawn(&mut r, &field(&l, "signal"));
     r.press(common::key("2")).wait(300);
-    assert_eq!(field(&line(&r, "hf"), "entry"), "Go to 2 kHz");
+    assert_eq!(field(&line(&mut r, "hf"), "entry"), "Go to 2 kHz");
     drawn(&mut r, "Go to 2 kHz");
     r.press(common::key("BACK")).wait(300);
     r.hold(common::key("OK")).wait(300);
@@ -63,7 +63,7 @@ fn broadcast_card_readback() {
     r.type_("98.1").press(common::key("OK")).wait(3000);
     let card = r.sim.readback().lines().find(|l| l.starts_with("card A")).unwrap().to_owned();
     assert_eq!(field(&card, "kind"), "broadcast", "{card}");
-    let card = line(&r, "bcast");
+    let card = line(&mut r, "bcast");
     assert!(card.starts_with("bcast A \""), "{card}");
     let rds = card.split('"').nth(1).unwrap().to_owned();
     assert!(!rds.is_empty(), "the sample station sends RDS: {card}");
@@ -80,7 +80,7 @@ fn scope_readback_counts_blank_bars() {
     let mut r = Radio::new();
     r.type_("63.9").press(common::key("OK")).wait(500);
     r.hold(common::key("1")).wait(3000);
-    let l = line(&r, "scope");
+    let l = line(&mut r, "scope");
     assert_eq!(field(&l, "centre"), "63.90000", "{l}");
     assert_eq!(field(&l, "blank"), "26", "64.025 to 64.650 MHz need the other relay state: {l}");
 }
@@ -107,10 +107,10 @@ fn crossband_start_readback() {
 fn setup_summary_readback() {
     let mut r = Radio::new();
     r.menu("0 9 7 1").wait(300);
-    assert!(line(&r, "setup").contains("page=1 of=8"), "{}", r.sim.readback());
+    assert!(line(&mut r, "setup").contains("page=1 of=8"), "{}", r.sim.readback());
     r.press(common::key("HASH")).wait(300);
     let rb = r.sim.readback();
-    assert!(line(&r, "setup").contains("page=8"), "{rb}");
+    assert!(line(&mut r, "setup").contains("page=8"), "{rb}");
     assert!(rb.contains("row 0 \"Channels\""), "{rb}");
     let help = rb.lines().find(|l| l.starts_with("help \"summary\"")).unwrap_or_else(|| panic!("{rb}"));
     assert!(help.contains("Add channels"), "{help}");
@@ -124,11 +124,11 @@ fn compose_readback() {
     let mut r = Radio::new();
     r.menu("0 5 2").wait(300);
     r.press(common::key("HASH")).wait(300);
-    let b = line(&r, "book");
+    let b = line(&mut r, "book");
     let sel = field(&b, "sel");
     drawn(&mut r, &sel);
     r.press(common::key("MENU")).wait(300);
-    let l = line(&r, "compose");
+    let l = line(&mut r, "compose");
     assert_eq!(field(&l, "to"), sel, "{l}");
     let count = field(&l, "count");
     assert!(count.ends_with("/67"), "{l}");
@@ -142,7 +142,7 @@ fn gps_position_readback() {
     let mut r = Radio::new();
     r.menu("0 6 2").wait(500);
     let rb = r.sim.readback();
-    let pos = line(&r, "pos");
+    let pos = line(&mut r, "pos");
     let parts: Vec<&str> = pos.split('"').collect();
     drawn(&mut r, parts[1]);
     for name in ["Grid", "Altitude", "Speed", "Course", "Local time", "UTC"] {
@@ -150,7 +150,7 @@ fn gps_position_readback() {
         let v = row.split('"').nth(3).unwrap();
         drawn(&mut r, v);
     }
-    let near = line(&r, "near");
+    let near = line(&mut r, "near");
     drawn(&mut r, near.split('"').nth(3).unwrap());
 }
 
@@ -161,7 +161,7 @@ fn squelch_readback() {
     let mut r = Radio::new();
     r.down(common::key("SIDE1"));
     r.knob(1).wait(1500);
-    let l = line(&r, "squelch");
+    let l = line(&mut r, "squelch");
     let level = field(&l, "level");
     drawn(&mut r, &level);
     assert!(field(&l, "s").starts_with('S'), "the live signal (it moves: not compared with the last drawing): {l}");
@@ -178,7 +178,7 @@ fn pin_entry_readback() {
     let mut r = Radio::new();
     r.menu("0 9 3 1").press(common::key("OK")).wait(300);
     r.type_("135").wait(200);
-    let l = line(&r, "pin");
+    let l = line(&mut r, "pin");
     assert!(l.starts_with("pin \"New PIN\""), "{l}");
     assert_eq!(field(&l, "typed"), "***", "{l}");
     assert!(!l.contains("135"), "never the digits: {l}");
