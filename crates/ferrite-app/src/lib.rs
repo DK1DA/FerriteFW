@@ -299,6 +299,9 @@ pub struct App {
     /// KEY-7.7: PTT B went down while 0 9 1 4 was Off: its release does nothing either, whatever the setting is by
     /// then.
     pub(crate) ptt_b_off: bool,
+    /// KEY-7.7: PTT B keyed (or found keyed) with 0 9 1 4 at Tone burst: the burst is on until it is let go, whatever
+    /// the setting is by then.
+    pub(crate) ptt_b_burst: bool,
     /// The theme in use before night red, for the quick menu's PTT B (0 7 1; RAM only). Bit 7 ([`DAY_STEP`]):
     /// daylight is PTT B's step after night red, so the next press goes back to the theme (HOME-17).
     pub(crate) day_theme: u8,
@@ -543,6 +546,7 @@ impl App {
             qmenu: None,
             ptt_block: 0,
             ptt_b_off: false,
+            ptt_b_burst: false,
             day_theme: 0,
             watch: 1,
             watch_on: 1,
@@ -913,7 +917,8 @@ impl App {
     /// VFO), so the transmission goes out on the hit; otherwise on the frequency the scan started from.
     /// The slot a PTT keys (KEY-7): PTT B keys slot B; PTT A and the side connector's key the active slot.
     pub(crate) fn ptt_target(&self, k: u8) -> u8 {
-        if k == ferrite_core::keys::PTT_B { 1 } else { self.active }
+        // KEY-7.7: PTT B at Tone burst keys the active slot, as PTT A
+        if k == ferrite_core::keys::PTT_B && self.set.ptt_b != settings::PTT_B_BURST { 1 } else { self.active }
     }
 
     fn scan_ptt(&mut self, slot: u8, store: &impl ChannelStore) {
@@ -1334,7 +1339,7 @@ impl App {
         self.tick_keys(now, store);
         // KEY-7.7 (ferrite#450): PTT B set Off (0 9 1 4) does nothing: no key-up, no wake, no end to a remote
         // transmission. The quick menu's own PTT B (night red, HOME-17) still works: it never transmits.
-        if key == Key::Ptt(ferrite_core::keys::PTT_B) && self.set.ptt_b == 1 && self.qmenu.is_none() {
+        if key == Key::Ptt(ferrite_core::keys::PTT_B) && self.set.ptt_b == settings::PTT_B_OFF && self.qmenu.is_none() {
             self.ptt_b_off = true;
             return;
         }
@@ -1416,6 +1421,12 @@ impl App {
                 self.scan_ptt(s, store);
             }
             self.screen.ptt(self, true);
+            // KEY-7.7: PTT B at Tone burst sends the burst once something is keyed (TONE-13, as PTT + SIDE2). The
+            // Radio task takes commands in order, so it starts once the key-up is done; a refused key-up drops it.
+            if k == ferrite_core::keys::PTT_B && self.set.ptt_b == settings::PTT_B_BURST && self.radio.keyed.is_some() {
+                self.ptt_b_burst = true;
+                self.out.push(RadioCmd::ToneBurst { on: true });
+            }
         }
     }
 
@@ -1423,6 +1434,9 @@ impl App {
         self.tick_keys(now, store);
         if key == Key::Ptt(ferrite_core::keys::PTT_B) && core::mem::take(&mut self.ptt_b_off) {
             return; // KEY-7.7: the press did nothing, nor does its release (a transmission on PTT A keeps going)
+        }
+        if key == Key::Ptt(ferrite_core::keys::PTT_B) && core::mem::take(&mut self.ptt_b_burst) {
+            self.out.push(RadioCmd::ToneBurst { on: false }); // KEY-7.7: the burst ends before the unkey
         }
         self.lpm_combo_up(key);
         if self.local_ptt_up(key) {
