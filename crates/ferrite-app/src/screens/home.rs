@@ -227,7 +227,7 @@ impl App {
         let s = self.active;
         let lv = &live.slots[s as usize];
         let freq = self.shown_freq(s, live);
-        if self.screen != Screen::Home || self.home_layout() > 1 || self.set.smeter_dbm || card_kind(self, s) != 0 {
+        if !matches!(self.screen, Screen::Home) || self.home_layout() > 1 || self.set.smeter_dbm || card_kind(self, s) != 0 {
             return None;
         }
         // keyed, waiting for the other band relay (WATCH-11), or a retune the radio hasn't confirmed yet

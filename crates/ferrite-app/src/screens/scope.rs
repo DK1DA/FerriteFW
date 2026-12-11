@@ -327,7 +327,7 @@ impl View for Scope {
                 }
             }
         }
-        if s != self && app.screen == Screen::Scope(self) {
+        if s != self && matches!(app.screen, Screen::Scope(x) if x == self) {
             app.screen = Screen::Scope(s);
         }
     }

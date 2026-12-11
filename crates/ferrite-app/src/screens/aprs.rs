@@ -78,6 +78,16 @@ impl Aprs {
         Aprs { cur: Cursor { sel: i, top: i }, station: true, call: call_key(call) }
     }
 
+    /// [`Self::follow`], kept on screen too while this is the screen up. Out of line: one copy (ferrite#470).
+    #[inline(never)]
+    fn followed(self, app: &mut App, d: &dyn Data) -> Aprs {
+        let me = self.follow(d);
+        if me != self && matches!(&app.screen, Screen::Aprs(s) if *s == self) {
+            app.screen = Screen::Aprs(me);
+        }
+        me
+    }
+
     /// APRS-3.1: the selection follows its station when a station heard moves to the top of the list: the
     /// station shown is the one picked, not whichever is at its old place now. One no longer listed (dropped
     /// for a new one) leaves the place as it was.
@@ -155,10 +165,7 @@ impl View for Aprs {
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let data = cx.store.data();
         // APRS-3.1: the station picked stays picked when the list reorders under it
-        let me = self.follow(data);
-        if me != self && app.screen == Screen::Aprs(self) {
-            app.screen = Screen::Aprs(me);
-        }
+        let me = self.followed(app, data);
         me.draw(app, lcd, cx);
     }
 
@@ -349,6 +356,16 @@ pub struct Traffic {
 crate::screens::shared::mix_fields!(Traffic { cur, at });
 
 impl Traffic {
+    /// [`Self::follow`], kept on screen too while this is the screen up. Out of line: one copy (ferrite#470).
+    #[inline(never)]
+    fn followed(self, app: &mut App, d: &dyn Data) -> Traffic {
+        let me = self.follow(d);
+        if me != self && matches!(&app.screen, Screen::AprsTraffic(s) if *s == self) {
+            app.screen = Screen::AprsTraffic(me);
+        }
+        me
+    }
+
     /// APRS-59.9: the selection stays on its packet as new ones come in above it (and the page with it), so the
     /// row picked is the one OK opens; one that has dropped off the end leaves the oldest picked.
     #[inline(never)]
@@ -472,10 +489,7 @@ impl View for Traffic {
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let data = cx.store.data();
         // APRS-59.9: the selection stays on its packet as new ones come in
-        let me = self.follow(data);
-        if me != self && app.screen == Screen::AprsTraffic(self) {
-            app.screen = Screen::AprsTraffic(me);
-        }
+        let me = self.followed(app, data);
         me.draw(app, lcd, cx);
     }
 

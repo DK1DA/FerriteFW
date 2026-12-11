@@ -124,7 +124,10 @@ pub use shared::{Cx, Hints};
 pub(crate) const STUCK_HEAD: &[u8] = b"PTT stuck";
 
 /// Which screen is up, with its state. One variant per screen module.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// No `PartialEq` outside the tests (ferrite#470: the derived one was built twice, about 3 KB, for a handful of
+/// comparisons): compare a variant with `matches!`.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub enum Screen {
     /// Home (chapter 6): stateless, so a plain variant.
     Home,
