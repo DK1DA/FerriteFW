@@ -468,6 +468,43 @@ pub fn hf_keeps_speaker(si: bool, was_si: bool, up: SiUp, want_ssb: bool) -> boo
     si && was_si && up == if want_ssb { SiUp::Ssb } else { SiUp::Am }
 }
 
+/// HF-19 (decision 351): the SSB patch as the Radio task knows it. The SI4732's own mode says SSB from the
+/// power-up on, before the patch is in, so a load that failed part way left a chip "up in SSB" without the patch,
+/// and the next sideband ran on it unpatched; this says whether the patch went in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SsbPatch {
+    loaded: bool,
+}
+
+impl SsbPatch {
+    /// A sideband tune with the chip up in `up`: whether it powers up with the patch flag and streams the patch
+    /// first (stock's order: power-up, the patch, the crystal's wait), unless it is up in SSB with the patch in.
+    pub fn needs_load(self, up: SiUp) -> bool {
+        up != SiUp::Ssb || !self.loaded
+    }
+
+    /// The SI4732 powered up or down: whatever patch it had is gone.
+    pub fn gone(&mut self) {
+        self.loaded = false;
+    }
+
+    /// The patch streamed in whole.
+    pub fn streamed(&mut self) {
+        self.loaded = true;
+    }
+
+    /// PWR-23.5, HF-19: leaving HF mode, whether the SI4732 is powered down (and held in reset): when HF's last
+    /// tune was on it (`last_on_si`), or whenever it is up in SSB (only HF mode runs SSB), so it never stays
+    /// powered after HF mode and the next sideband streams the patch again.
+    pub fn leave(&mut self, last_on_si: bool, up: SiUp) -> bool {
+        let down = last_on_si || up == SiUp::Ssb;
+        if down {
+            self.gone();
+        }
+        down
+    }
+}
+
 /// What the transmitting chip is set to before the path plan keys it (TX-23).
 #[cfg(feature = "tx")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

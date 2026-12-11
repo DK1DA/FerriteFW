@@ -1490,6 +1490,36 @@ fn hf_36_same_mode_retune_keeps_the_speaker() {
     assert!(!keep(false, true, SiUp::Am, false), "onto a BK4829 (18 MHz and up in AM): quiet first");
 }
 
+/// HF-19, HF-3, PWR-23.5 (decision 351): the Radio task's SI4732 decisions over HF mode's commands. Entering on a
+/// sideband streams the patch; a sideband retune keeps it; leaving powers the chip down, so every entry on a
+/// sideband streams it again (on black the 2nd and 3rd entries logged `hf si ssb ok` with no `hf ssb patch ms`:
+/// SSB ran without a fresh patch). A load that failed after the power-up leaves the chip up in SSB without the
+/// patch: the next sideband loads it, as does leaving HF from there.
+#[test]
+fn hf_19_every_sideband_entry_streams_the_patch() {
+    use chip::{SiUp, SsbPatch};
+    let mut p = SsbPatch::default();
+    // the first entry, on USB: the chip off
+    assert!(p.needs_load(SiUp::Other), "entry: power-up and the patch");
+    p.gone(); // the power-up
+    p.streamed();
+    assert!(!p.needs_load(SiUp::Ssb), "USB to LSB or CW: the patch kept");
+    // leaving HF mode (home): powered down
+    assert!(p.leave(true, SiUp::Ssb), "leaving HF mode powers the SI4732 down");
+    assert!(p.needs_load(SiUp::Other), "the next entry streams the patch again");
+    // even if HF's last tune isn't marked as the SI4732's, a chip up in SSB goes down on leaving
+    p.streamed();
+    assert!(p.leave(false, SiUp::Ssb), "up in SSB: powered down on leaving");
+    assert!(!p.leave(false, SiUp::Other), "chip 1's range, the SI4732 already off: nothing");
+    // a load that failed after the power-up: the chip says SSB, the patch isn't in
+    p.gone();
+    assert!(p.needs_load(SiUp::Ssb), "up in SSB without the patch: loaded again, never run unpatched");
+    // AM in between: back to a sideband loads it (HF-19)
+    p.streamed();
+    p.gone(); // the AM power-up
+    assert!(p.needs_load(SiUp::Am));
+}
+
 /// DEC-23.2: 512 baud is the 1.2K mode (REG_58 0x00C1 with the enable bit) with the bit clock (REG_72, tone 2's
 /// word) set for 512, as 1200 and 2400 set theirs.
 #[test]
