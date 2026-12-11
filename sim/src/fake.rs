@@ -435,8 +435,10 @@ impl FakeRadio {
                 }
             }
             RadioCmd::Hf { freq, mode, on } => {
+                // HF-19: the patch streams in again on a sideband on the SI4732 after AM or chip 1, as the radio's does
+                let ssb = |f: Freq10, m: u8| matches!(m, 3..=5) && f < mhz(30);
                 let t0 = match self.mode {
-                    Fake::Hf { t0, .. } => t0,
+                    Fake::Hf { t0, freq: f0, mode: m0 } if !(ssb(freq, mode) && !ssb(f0, m0)) => t0,
                     _ => self.now,
                 };
                 self.set(if on { Fake::Hf { t0, freq, mode } } else { Fake::Off });

@@ -49,6 +49,12 @@ impl Radio {
         // HF-10.1 (decision 446): SSB and CW stay on the SI4732 to 30 MHz (chip 1 has no SSB), an experiment past 18
         let si = freq < mhz(18) || matches!(mode, MODE_USB | MODE_LSB | MODE_CW) && freq < mhz(30);
         let was = self.hf.replace(HfOn { freq, mode, si });
+        if si && matches!(mode, MODE_USB | MODE_LSB | MODE_CW) && self.si.mode() != Some(SiMode::Ssb) {
+            // HF-3, HF-19: a load is coming (the power-up, the patch, the crystal's wait): its progress at 0 now, so
+            // the screen shows the load through the power-up, not the tuned screen until the first records go
+            self.live.mode = ModeLive::Hf { freq, rssi: -127, snr: 0, si4732: true, loading: 0 };
+            LIVE.sender().send(self.live);
+        }
         for n in 0..2u8 {
             if !(n == 1 && !si) {
                 self.tune_chip(n, None).await;

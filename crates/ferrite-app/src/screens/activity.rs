@@ -108,6 +108,12 @@ pub struct RadioUi {
     pub hf_pick_at: u32,
     /// A seek (hold 3 or 1) is running: the receiver's frequency is taken as it lands.
     pub hf_seeking: bool,
+    /// HF-3, HF-19: the last HF command put the SI4732 in a sideband (USB, LSB, CW), and when a command asked for
+    /// the patch's load (entering a sideband from AM or from off) while no progress has come from the Radio task
+    /// yet: the screen shows the load from that first frame, not the tuned screen for the second before the task
+    /// reports its progress. 0: none.
+    pub hf_ssb: bool,
+    pub hf_patch_at: u32,
     pub hf_entry: u32,
     /// A channel scan's list still going out to the Radio task ([`crate::chanscan`]), the store's channel version
     /// it was last sent for, and the channel-scanning slots whose list goes again (the channels changed).
@@ -198,6 +204,8 @@ impl RadioUi {
             hf_pick_at: 0,
             hf_counted: false,
             hf_seeking: false,
+            hf_ssb: false,
+            hf_patch_at: 0,
             hf_entry: 0,
             feed: None,
             scan_ver: 0,
@@ -482,7 +490,10 @@ impl App {
             Mode::Tone => self.out.push(RadioCmd::ToneSearch { slot: a, on: false }),
             Mode::Counter => self.out.push(RadioCmd::Counter(false)),
             Mode::Fm => {} // the broadcast's stop is the reconciler's (MODE-5)
-            Mode::Hf => self.out.push(RadioCmd::Hf { freq: self.set.hf.freq, mode: self.set.hf.mode, on: false }),
+            Mode::Hf => {
+                (self.radio.hf_ssb, self.radio.hf_patch_at) = (false, 0); // HF-19: off, so the next sideband loads
+                self.out.push(RadioCmd::Hf { freq: self.set.hf.freq, mode: self.set.hf.mode, on: false })
+            }
             Mode::Sat => {
                 self.out.push(RadioCmd::SatRx(0));
                 // SAT-25: no monitor left latched on home by the satellite screen's open downlink
