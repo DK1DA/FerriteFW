@@ -105,8 +105,10 @@ fn fixed(s: &[u8], frac: u32) -> Option<i64> {
     Some(v)
 }
 
-fn num(body: &[u8], idx: usize, frac: u32) -> Option<i64> {
-    field(body, idx).and_then(|f| fixed(f, frac))
+/// Field `idx` as a number (saturated to i32: every NMEA field this reads is far smaller).
+#[inline(never)]
+fn num(body: &[u8], idx: usize, frac: u32) -> Option<i32> {
+    field(body, idx).and_then(|f| fixed(f, frac)).map(|v| v.min(i32::MAX as i64) as i32)
 }
 
 fn fixed_signed(s: &[u8], frac: u32) -> Option<i64> {
@@ -291,7 +293,7 @@ impl Nmea {
                     if let (Some(f), Some(g)) = (field(body, 5), field(body, 6)) {
                         coord(f, g, &mut self.lon_e7);
                     }
-                    self.speed_kn10 = num(body, 7, 1).unwrap_or(0).clamp(0, u32::MAX as i64) as u32;
+                    self.speed_kn10 = num(body, 7, 1).unwrap_or(0).max(0) as u32;
                     self.course10 = num(body, 8, 1).unwrap_or(0).clamp(0, 3599) as u16;
                 }
                 if let Some(v) = num(body, 9, 0) {
@@ -574,6 +576,15 @@ mod tests {
         feed(&mut n, &["GPRMC,,A"]);
         assert!(n.valid);
         assert_eq!((n.lon_e7, n.speed_kn10, n.course10, n.date_dmy, n.utc_hms), (-756_976_667, 0, 0, 10_126, 10_206));
+    }
+
+    /// A number field too large for any real sentence saturates (the reader works in i32), not wraps.
+    #[test]
+    fn huge_fields_saturate() {
+        let mut n = Nmea::new();
+        feed(&mut n, &["GPRMC,010206,A,4525.0000,N,07541.8600,W,99999999999.9,0.0,010126,,,A"]);
+        assert_eq!(n.speed_kn10, i32::MAX as u32);
+        assert_eq!((n.date_dmy, n.utc_hms), (10_126, 10_206));
     }
 
     /// GPS-18: a BeiDou GSA without NMEA 4.10's system ID is told by its talker; a GSV of an unknown talker,
