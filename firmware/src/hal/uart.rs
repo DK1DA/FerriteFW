@@ -54,6 +54,10 @@ pub fn init(id: usize, baud: u32) {
     let u = &HW[id];
     irq::disable(u.irq);
     modify(u.en_reg, 0, u.en_bit);
+    // SAFE-8.5 (#559): a port that is on finishes its byte first: the reference manual (USART chapter) says not
+    // to disable it before TDC, or the transfer goes wrong (and TDC could stay 0). Bounded; the restart goes ahead
+    // whatever.
+    let _ = drain(id, 0, false);
     wr(u.base + USART_CTRL1, 0);
     RX[id].reset();
     LOST[id].store(false, Relaxed);
@@ -177,6 +181,8 @@ pub fn clear_rx(id: usize) {
 pub fn deinit(id: usize) {
     let u = &HW[id];
     irq::disable(u.irq);
+    // SAFE-8.5 (#559): the byte under way finished first (bounded), as `init` does
+    let _ = drain(id, 0, false);
     wr(u.base + USART_CTRL1, 0);
     // Analog: no input buffer left on a floating pin.
     u.tx.config(Mode::Analog);
