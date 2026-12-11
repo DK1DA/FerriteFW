@@ -106,7 +106,7 @@ fn name_fonts_from_their_part() {
     let glyphs: usize = NAME
         .iter()
         .map(|&c| {
-            let i = NAME_26.codes.iter().position(|&k| k == c as u16).unwrap();
+            let i = NAME_26.index(c as u32).unwrap();
             let end = NAME_26.glyphs.get(i + 1).map_or(NAME_26.bits.len(), |g| g.off as usize);
             end - NAME_26.glyphs[i].off as usize
         })
