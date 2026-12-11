@@ -2,7 +2,7 @@
 //!
 //! What the list screens read besides channels: the event log, APRS (heard, messages, the message being
 //! written), GPS (fix, satellites, waypoints), the scan lists (range presets, this scan's
-//! skips, zone options) and HF recent. Each comes from the task that owns it (the Storage task for
+//! skips, zone options) and HF recent. Each comes from the task that owns it (the store writer for
 //! flash records, the APRS and GPS tasks for what lives in their RAM) and is read on demand, one record at a
 //! time, newest first where that applies: the App never holds a copy (CHAN-9, APRS-4, INBOX-6). Changes go
 //! back to the owner as requests ([`Op`]).
@@ -773,7 +773,7 @@ pub trait Data {
         false
     }
 
-    /// Writes are still queued or running (the Storage task): what the store answers may not include them yet.
+    /// Writes are still queued or running (the store writer): what the store answers may not include them yet.
     /// The terminal's `load` waits for this before each line (TERM-13).
     fn busy(&self) -> bool {
         false

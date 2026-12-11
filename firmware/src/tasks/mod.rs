@@ -11,7 +11,6 @@ pub mod link;
 pub mod radio;
 pub mod restore;
 pub mod sstv;
-pub mod storage;
 pub mod ui;
 
 use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
