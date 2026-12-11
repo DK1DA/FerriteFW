@@ -179,7 +179,7 @@ macro_rules! settings_fields {
             layout, theme, pin_mode, pin, pin_len, pin_misses, pin_wait, bt, same, fm_freq, fm_step,
             fm_agc, fm_monitor, setup_done, home_ch, xb, hf, cable_port, coord_fmt, fixed_on, fixed,
             fixed_alt, same_codes, scope_bars, scope_step, scope_dwell, scope_trig, scope_line, scope_wf,
-            scope_mode, term_colour, aprs_mode, predictive, lpm, lpm_below, spare_tokens, backlight,
+            scope_mode, spare_colour, aprs_mode, predictive, lpm, lpm_below, spare_tokens, backlight,
             keypad_light, leds, auto_off, auto_lock, dtmf_sidetone, arrival_tone,
         } bits {
             show_hidden, chan_only, cable_log, aprs_fixed, scan_tx, acars_text, pocsag_named,
@@ -634,6 +634,25 @@ mod tests {
         assert_eq!(c.hf, Settings::DEFAULT.hf);
     }
 
+    /// The byte that held 0 9 9 3's Terminal colour (TERM-18, gone with the VT100 pages) stays where it was: an
+    /// older record with it on loads into the spare, changes nothing else, and saves back as read, the same length.
+    #[test]
+    fn old_terminal_colour_is_ignored() {
+        let mut v = Vec2(std::vec::Vec::new());
+        Settings::DEFAULT.save(&mut v);
+        let mut on = Vec2(std::vec::Vec::new());
+        Settings { spare_colour: 1, ..Settings::DEFAULT }.save(&mut on);
+        assert_eq!(on.0.len(), v.0.len());
+        let at: std::vec::Vec<usize> = (0..v.0.len()).filter(|&i| v.0[i] != on.0[i]).collect();
+        assert_eq!(at.len(), 1, "one byte, where Terminal colour was");
+        let mut b = Settings::DEFAULT;
+        b.load(&mut SliceSource(&on.0));
+        assert_eq!(Settings { spare_colour: 0, ..b }, Settings::DEFAULT);
+        let mut x = Vec2(std::vec::Vec::new());
+        b.save(&mut x);
+        assert_eq!(x.0, on.0, "saved back as read");
+    }
+
     /// KEY-14.5: the byte that held 0 9 1 2's Lock covers (decision 302) stays where it was, so the record keeps
     /// its length; a stored choice loads into the spare and changes nothing (the mode is chosen at each lock).
     #[test]
@@ -669,7 +688,7 @@ mod tests {
     }
 
     /// The bytes saved after the spare: 0 8 3's mic gain, 0 8 1's timeout, then the eight settings wired in
-    /// decision 243 (menu timeout to scan return), 0 7 5 6's message volume, 0 9 9 4's MCU clock (PWR-26.5), 0 9
+    /// decision 243 (menu timeout to scan return), 0 7 5 6's message volume, 0 9 9 3's MCU clock (PWR-26.5), 0 9
     /// 5's squelch (SQL-18.3), 0 5 9 6's APRS mute, 0 4 3's DTMF decode, 0 5 9 7's shared VHF (WATCH-17.3), 0 2
     /// 5's Local zone (CHAN-34), the satellite list's minimum elevation (SAT-22) and 0 5 9 8's decode log
     /// (APRS-56), a byte each; then 0 9 5's squelch again at the end (SQL-18.3, SQL-18.7: the old byte is ignored);

@@ -380,7 +380,6 @@ pub(crate) const SUBS: [((u8, u8), Items); 23] = [
     ((9, 9), items!(
         "Advanced squelch||", txtc!("Thresholds per band."),
         "Calibration||", txtc!("The factory calibration, read only."),
-        "Terminal colour|Off|", txtc!("ANSI colour on the cable terminal."),
         "MCU clock|Dynamic|", txtc!("Fast only while needed, or always."),
         // TERM-28: the cable log is in bench builds only; last, so the items above keep their numbers.
         ; cable_log!()
@@ -628,7 +627,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 111 + cfg!(feature = "bench") as usize] = [
+static SETTINGS: [Setting; 110 + cfg!(feature = "bench") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -741,10 +740,9 @@ static SETTINGS: [Setting; 111 + cfg!(feature = "bench") as usize] = [
     field!([9, 2, 1], bt: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([9, 2, 3], cable_port: u8, pick!(CABLE_PORTS), Nothing),
     field!([9, 5, 0], sq_soft: bool, Kind::Flip(&["Chip", "Software"]), Nothing), // SQL-18.3, SQL-18.7: Chip first, the default
-    field!([9, 9, 3], term_colour: bool, Kind::Flip(&ON_OFF), Nothing),
-    field!([9, 9, 4], mcu_fixed: bool, Kind::Flip(&["Dynamic", "Fixed"]), Nothing), // PWR-26.5
+    field!([9, 9, 3], mcu_fixed: bool, Kind::Flip(&["Dynamic", "Fixed"]), Nothing), // PWR-26.5
     #[cfg(feature = "bench")]
-    field!([9, 9, 5], cable_log: bool, Kind::Flip(&ON_OFF), Nothing), // TERM-28: bench builds only
+    field!([9, 9, 4], cable_log: bool, Kind::Flip(&ON_OFF), Nothing), // TERM-28: bench builds only
 ];
 
 fn row(p: &[u8]) -> Option<&'static Setting> {
