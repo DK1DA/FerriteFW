@@ -307,12 +307,6 @@ pub enum BroadcastCmd {
     Seek { up: bool },
 }
 
-/// To the Storage task: the only one that touches the SPI flash.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StorageCmd {
-    SaveSettings,
-}
-
 /// A SAME header the decoder heard (DSP task to the UI task, which raises the alert: WX-4, WX-5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SameDecoded {
