@@ -14,7 +14,6 @@ pub fn bodies() -> Vec<(Kind, Vec<u8>)> {
             let body = match &k.magic {
                 b"FTXT" => ferrite_app::text::BODY.to_vec(),
                 b"FLGO" => ferrite_ui::logo::body(),
-                b"FVTP" => ferrite_app::term::template_pack().to_vec(),
                 b"FDIC" => ferrite_app::words::BODY.to_vec(),
                 b"FNMF" => ferrite_ui::names::body(),
                 m => panic!("no body for part {m:?}"),

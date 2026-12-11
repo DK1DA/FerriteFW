@@ -1,7 +1,7 @@
 //! A channel's fields and their rules, written once (decision 223): the radio's channel editor
-//! ([`crate::screens::chedit`]), the terminal's ([`crate::term`]'s Page::Edit), the command line's `ch` and `load`
-//! ([`crate::term::cmd`]) and the link's channel writes all step, type, reset and check a channel here, and each
-//! keeps only its own layout and words (the grid and its notes, the terminal's rows, `key=value`).
+//! ([`crate::screens::chedit`]), the command line's `ch` and `load` ([`crate::term::cmd`]) and the link's channel
+//! writes all step, type, reset and check a channel here, and each keeps only its own layout and words (the grid and
+//! its notes, `key=value`).
 //!
 //! A change works on a copy and is kept only when the whole channel still passes [`check_edit`] (CHAN-22, CHAN-26,
 //! TX-37); a refusal names its field, so each caller heads it its own way ("Power: ...", `power: ...`).

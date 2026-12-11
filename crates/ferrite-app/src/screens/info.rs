@@ -267,7 +267,7 @@ const CHECKS: [InfoRow; 7] = [
     ("BK4829 UHF", |Ctx { dev: d, .. }, b| check_row(3, d, b)),
     ("SI4732", |Ctx { dev: d, .. }, b| check_row(4, d, b)),
     ("Calibration", |Ctx { dev: d, .. }, b| check_row(5, d, b)),
-    // UPD-21: the text pack, logo and terminal templates for this build (not a transmit lock)
+    // UPD-21: the text pack, logo, words and name fonts for this build (not a transmit lock)
     ("SPI parts", |_, b| {
         let (ok, all) = ferrite_core::part::count();
         let _ = ufmt::uwrite!(b, "{} of {}", ok, all);

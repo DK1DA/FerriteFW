@@ -2,7 +2,7 @@
 """TERM-38.1, TERM-47 (ferrite#523): the tx-bench image's feature set, which has to fit in 948 KB:
 `python3 -m unittest discover -s tools/tests`.
 
-tools/mkbtf.sh builds tx-bench without the VT100 pages and without `bench-extra` (`fsk`, `synthfsk`: no tool calls
+tools/mkbtf.sh builds tx-bench (no build has the VT100 pages since they were removed) without `bench-extra` (`fsk`, `synthfsk`: no tool calls
 them); the `bench` feature mustn't pull `bench-extra` back in, and no tool in tools/ may need a command only a
 bench-extra build has.
 """
@@ -44,12 +44,11 @@ class TxBench(unittest.TestCase):
         self.build = m.group(1).split()
         self.feats = set(self.build[self.build.index("--features") + 1].split(","))
 
-    def test_no_vt100_pages(self):
-        self.assertIn("--no-default-features", self.build)
-        on = set().union(*(closure(self.fw, f) for f in self.feats))
-        self.assertNotIn("vt100", on)
-        self.assertNotIn("ferrite-app/vt100", on)
-        self.assertIn("sat-predict", on, "the user build's satellite predictions stay")
+    def test_no_vt100_anywhere(self):
+        """The VT100 pages are gone from every build: no feature names them; the line commands stay in bench."""
+        self.assertFalse(any("vt100" in f or any("vt100" in d for d in deps) for f, deps in self.fw.items()), self.fw)
+        self.assertNotIn("--no-default-features", self.build, "tx-bench keeps the default features (sat-predict)")
+        self.assertIn("ferrite-app/line-cmds", closure(self.fw, "bench"))
 
     def test_no_bench_extra(self):
         on = set().union(*(closure(self.fw, f) for f in self.feats))

@@ -33,7 +33,7 @@ bench = ["ferrite-core/bench", "ferrite-app/bench", "ferrite-app/bench-extra"]
 
 [dependencies]
 ferrite-core.workspace = true
-ferrite-app = { workspace = true, features = ["vt100", "line-cmds"] }
+ferrite-app = { workspace = true, features = ["line-cmds"] }
 ferrite-ui = { workspace = true, features = ["std"] }
 ferrite-store = { workspace = true, features = ["std"] }
 

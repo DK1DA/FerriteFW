@@ -67,6 +67,15 @@ class Check(unittest.TestCase):
         self.assertTrue(signed)
         self.assertEqual([(n, a) for n, a, _ in ffw.spi_parts(m, entries)], [("spi/text-en.bin", 0x090000), ("spi/logo.bin", 0x240000)])
 
+    def test_an_older_file_with_the_terminal_pages_installs(self):
+        """The VT100 pages' part (term-vt.bin at 0x248000) went with the pages; a .ffw from before still has it, and
+        installs whole: the slot is in the boot screens region parts may use, left unused by today's firmware."""
+        parts = [("text-en.bin", part(b"FTXT", b"\x01\x00\x00\x00\x08\x00\x00\x02hi"), 0x090000, 0x10000),
+                 ("term-vt.bin", part(b"FVTP", b"\x00" * 300), 0x248000, 0x8000)]
+        b, pub = make(parts)
+        m, entries, _ = ffw.check(b, pubkey_text=pub)
+        self.assertEqual([(n, a) for n, a, _ in ffw.spi_parts(m, entries)], [("spi/text-en.bin", 0x090000), ("spi/term-vt.bin", 0x248000)])
+
     def test_the_pack_tool_makes_a_file_check_takes(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "x.btf"), "wb").write(b"\0" * 2048)

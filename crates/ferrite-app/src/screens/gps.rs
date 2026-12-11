@@ -387,12 +387,6 @@ pub(crate) fn position_shown(app: &App, data: &dyn Data, dev: &Device) -> PosSho
     PosShown { status, age, fix: fix_lines, near }
 }
 
-/// The tiles' labels (the terminal's VT pages).
-#[cfg(feature = "vt100")]
-pub(crate) fn tile_names() -> impl Iterator<Item = &'static [u8]> {
-    TILES.iter().map(|t| t.0)
-}
-
 // ---- the satellites page (C17, GPS-18) ----
 
 /// The sky plot's centre and radius (the horizon); rings at 30 and 60 degrees of elevation.

@@ -422,7 +422,7 @@ def write_spi(a, parts):
         ffw.write_parts(lambda ty, p: r.link.ask(ty, p), r.hello, parts)
     except ffw.Refused as e:
         sys.exit("SPI parts not written:\n  " + "\n  ".join(e.problems) +
-                 "\n(the firmware runs without them: short messages, the plain terminal, no logo)")
+                 "\n(the firmware runs without them: short messages, no logo)")
     finally:
         r.close()
 
