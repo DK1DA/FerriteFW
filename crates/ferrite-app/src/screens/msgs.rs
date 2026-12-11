@@ -515,8 +515,8 @@ fn notice_page(app: &mut App, lcd: &mut impl Panel, clock_min: Option<u16>, n: &
 
 /// Multi-tap letters per digit (KEY-12); 1 has the punctuation, the same marks as predictive's (TEXT-2.1).
 const TAPS: [&[u8]; 10] = [b" 0", b".,?!'/-@:+1", b"abc2", b"def3", b"ghi4", b"jkl5", b"mno6", b"pqrs7", b"tuv8", b"wxyz9"];
-/// The same key again within this many ms changes the last letter instead of adding one.
-pub const TAP_MS: u32 = 1000;
+// The same key again within text entry's TAP_MS changes the last letter instead of adding one.
+use super::text::TAP_MS;
 /// APRS limits: an addressee of 9, a message of 67 characters.
 const TO_MAX: usize = 9;
 const TEXT_MAX: usize = 67;
@@ -534,7 +534,7 @@ pub struct Compose {
     pub field: u8,
     /// Multi-tap: 0 lower case, 1 capitals, 2 digits (# cycles).
     pub case: u8,
-    /// The last multi-tap key (its digit + 1, 0 none), how often it was tapped, and when (ms / 64).
+    /// The last multi-tap key (its digit + 1, 0 none), the place on it of the letter typed, and when (ms / 64).
     pub key: u8,
     pub taps: u8,
     pub at: u16,
@@ -1051,23 +1051,20 @@ impl View for Compose {
         s.punct = 0; // 1 starts a new mark after anything else (a BACK, too)
         match (e.key, e.press) {
             (Key::Digit(k), Short) => {
-                let set = TAPS[k as usize];
-                let ch = |taps: u8| {
-                    let c = if s.case == 2 { b'0' + k } else { set[taps as usize % set.len()] };
-                    if s.case == 1 || to { c.to_ascii_uppercase() } else { c }
-                };
-                // the recipient takes capitals, digits and "-" only
-                let ok = |c: u8| !to || c.is_ascii_alphanumeric() || c == b'-';
+                let set = if s.case == 2 { super::text::legend(2, k) } else { TAPS[k as usize % 10] };
                 let again = s.key == k + 1 && now.wrapping_sub(s.at) < (TAP_MS / 64) as u16 && s.case != 2 && !cur.is_empty();
-                s.taps = if again { s.taps.wrapping_add(1) } else { 0 };
-                while !ok(ch(s.taps)) {
-                    s.taps = s.taps.wrapping_add(1);
-                }
+                let caps = s.case == 1 || to;
+                // the recipient takes capitals, digits and "-" only
+                let (i, c) = super::text::letter(set, if again { s.taps as usize + 1 } else { 0 }, &|c| {
+                    let c = if caps { c.to_ascii_uppercase() } else { c };
+                    (!to || c.is_ascii_alphanumeric() || c == b'-').then_some(c)
+                });
+                s.taps = i;
                 if again {
                     pop(&mut cur);
-                    cur.push(&[ch(s.taps)]);
+                    cur.push(&[c]);
                 } else if cur.len() < max {
-                    cur.push(&[ch(s.taps)]);
+                    cur.push(&[c]);
                 } else if !to {
                     refuse_full(app, s);
                 }
