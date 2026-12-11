@@ -4,11 +4,6 @@
 pub const W: i32 = 240;
 pub const H: i32 = 320;
 
-/// [`Panel::row_hint`]'s flags: the row is selected, has the not-default dot (MENU-12), is greyed (MENU-14).
-pub const ROW_SEL: u8 = 1;
-pub const ROW_DOT: u8 = 2;
-pub const ROW_GREY: u8 = 4;
-
 pub trait Panel {
     /// Inclusive; starts a RAM write. Pixels then fill it row by row.
     fn window(&mut self, x0: i32, y0: i32, x1: i32, y1: i32);
@@ -27,15 +22,6 @@ pub trait Panel {
     /// listener: the screen as drawn). Panels ignore it.
     #[inline(always)]
     fn mask_hint(&mut self, _x0: i32, _y0: i32, _x1: i32, _y1: i32, _c: u16) {}
-    /// A list or table row about to be drawn (LINK-19's readback: its `row` lines come from the drawing): the number
-    /// it shows (0 none), its name and its whole value (before any cut), and [`ROW_SEL`], [`ROW_DOT`], [`ROW_GREY`].
-    /// Panels ignore it.
-    #[inline(always)]
-    fn row_hint(&mut self, _num: u8, _name: &[u8], _value: &[u8], _flags: u8) {}
-    /// A help box about to be drawn (LINK-19's `help` line): where it is (the item's path) and its text. Panels
-    /// ignore it.
-    #[inline(always)]
-    fn help_hint(&mut self, _at: &[u8], _text: &[u8]) {}
     /// This panel only reads the texts (LINK-19.5's listener): the drawing stops after each text's hint, no glyph
     /// is rasterised. Only the listener says so.
     #[inline(always)]

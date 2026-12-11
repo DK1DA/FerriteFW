@@ -189,7 +189,7 @@ fn dry_tx_on_the_transmit_screen() {
     t.app.set_dry_tx(true);
     let mut l = crate::term::cmd::Line::new();
     let r: Vec<std::string::String> = (0..)
-        .map_while(|i| crate::uistate::line(&mut t.app, &s, &dev, &t.live, i, &mut l).then(|| std::string::String::from_utf8_lossy(l.as_bytes()).into_owned()))
+        .map_while(|i| crate::uistate::line(&t.app, &s, &dev, &t.live, i, &mut l).then(|| std::string::String::from_utf8_lossy(l.as_bytes()).into_owned()))
         .collect();
     assert!(r.iter().any(|x| x.starts_with("transmit") && x.contains(" dry=1")), "{r:?}");
     assert!(r.iter().any(|x| x.starts_with("bar") && x.contains(" dry=1")), "{r:?}");

@@ -461,7 +461,7 @@ pub fn fresh(s: &State) -> Result<Radio, String> {
 
 /// Where the radio is, finer than the screen's name: the readback's first line (`screen SatPass "Satellites"
 /// title="ISS"`).
-pub fn place_of(r: &mut Radio) -> String {
+pub fn place_of(r: &Radio) -> String {
     r.sim.readback().lines().next().unwrap_or("").to_string()
 }
 

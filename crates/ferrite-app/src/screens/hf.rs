@@ -698,6 +698,11 @@ pub(crate) struct Shown {
     pub seeking: bool,
 }
 
+/// The options' names, for the readback's rows.
+pub(crate) fn option_names() -> impl Iterator<Item = &'static str> {
+    OPTIONS.iter().map(|o| o.0)
+}
+
 impl Hf {
     /// The typed frequency as the screen shows it ("Go to 7074 kHz"), empty when nothing is typed.
     fn entry_text(self, app: &App) -> Buf<24> {

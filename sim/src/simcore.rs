@@ -1288,9 +1288,9 @@ impl SimCore {
             .join("\n")
     }
     /// The UI readback (LINK-19, `ui`), as the link sends it.
-    pub fn readback(&mut self) -> String {
+    pub fn readback(&self) -> String {
         let (mut out, mut l, mut i) = (String::new(), ferrite_app::term::cmd::Line::new(), 0);
-        while ferrite_app::uistate::line(&mut self.app, &*self.store, &self.dev, &self.radio.live, i, &mut l) {
+        while ferrite_app::uistate::line(&self.app, &*self.store, &self.dev, &self.radio.live, i, &mut l) {
             out.push_str(&String::from_utf8_lossy(l.as_bytes()));
             out.push('\n');
             i += 1;

@@ -1,11 +1,9 @@
 //! What the screen shows, as text (manual chapter 29, LINK-19; decision 150): the link's `UI` and the terminal's
 //! `ui`. A PC script presses keys over the link and reads this back to check the radio's UI as a person would.
 //!
-//! It is built from the App's own state, the same values the drawing code draws, never from pixels; the screen's
-//! rows and help boxes come from the drawing itself (LINK-19.9, ferrite#464): the screen is drawn again into
-//! [`Rows`], which writes the `row` and `help` lines the widgets say they draw. One line at a time, by number
-//! ([`line`]): nothing is held, so it costs no RAM, and a page of an answer is the next lines. The lines, in this
-//! order:
+//! It is built from the App's own state, the same values the drawing code draws (each screen's rows come from the
+//! functions its `render` uses), never from pixels. One line at a time, by number ([`line`]): nothing is held, so
+//! it costs no RAM, and a page of an answer is the next lines. The lines, in this order:
 //!
 //! - `screen ID "Name" title="..."`: the screen (ID is stable: its variant), its name and the status bar's title.
 //! - `state frame=N ago=MS dark=0 locked=0 active=A keyed=- remote=0 mode=off fm=0 leave=0 theme=0`: redraws that changed
@@ -34,7 +32,7 @@
 
 use crate::chan::ChannelStore;
 use crate::screens::{self, shared::Cx};
-use crate::slot::{card_tone, mode_chip, shift_chip};
+use crate::slot::{card_tone, mode_chip, shift_chip, QUICK};
 use crate::term::cmd::Line;
 use crate::{App, Screen};
 use ferrite_core::freq::Freq10;
@@ -44,71 +42,33 @@ use ferrite_ui::text::Buf;
 use ferrite_ui::widgets as w;
 use ufmt::uwrite;
 
-/// Line `i` of the readback (LINK-19, `UI` what=0) into `out`; false past the last: [`line_all`] without the texts.
-#[inline]
-pub fn line<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, live: &LiveAll, i: u16, out: &mut Line) -> bool {
-    line_all(app, st, dev, live, false, i, out)
-}
-
-/// Line `i` of the readback into `out`; false past the last. With `texts` (LINK-19.5), the screen as drawn: the
-/// description without the screen's own lines, the hints, then `t` lines (see [`Listener`]); home's default layout
-/// keeps its structured cards (its meters and card shapes aren't text). Without, the screen's rows and help come from
-/// the drawing too (ferrite#464): it is drawn again into [`Rows`], which writes the `row` and `help` lines the
-/// widgets say they draw, then the hints.
-pub fn line_all<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, live: &LiveAll, texts: bool, i: u16, out: &mut Line) -> bool {
-    // Home's default layout keeps its structured cards; its other two (HOME-3) and Low Power Mode's are sent as drawn
-    let texts = texts && !(matches!(app.screen, Screen::Home) && app.home_layout() == 0 && !app.lpm_home());
+/// Line `i` of the description into `out`; false past the last.
+pub fn line<S: ChannelStore>(app: &App, st: &S, dev: &Device, live: &LiveAll, i: u16, out: &mut Line) -> bool {
     out.clear();
-    let mut d = Desc { want: i, n: 0, out, got: false, bare: texts };
+    let mut d = Desc { want: i, n: 0, out, got: false, bare: false };
     describe(app, &Cx { live, dev, store: st }, &mut d);
-    if !texts && !d.got {
-        app.render_texts(&mut Rows(&mut d), live, dev, st);
-    }
-    if !d.got {
-        hints(app, &mut d);
-    }
-    if texts && !d.got {
-        let mut l = Listener { d: &mut d, k: 0, row: None, open: false, on: false, style: (0, 0, 0), win: (0, 0, 0, 0), bg: ferrite_ui::theme::map_bg(ferrite_ui::gfx::BG) };
-        app.render_texts(&mut l, live, dev, st);
-    }
     d.got
 }
 
-/// The plain readback's panel (ferrite#464): nothing is drawn; each list or table row and each help box the drawing
-/// says it draws ([`Panel::row_hint`](ferrite_ui::panel::Panel::row_hint), `help_hint`) becomes its `row` or `help`
-/// line, in drawing order.
-struct Rows<'a, 'b>(&'a mut Desc<'b>);
-
-impl ferrite_ui::panel::Panel for Rows<'_, '_> {
-    fn window(&mut self, _: i32, _: i32, _: i32, _: i32) {}
-    fn push(&mut self, _: u16, _: u32) {}
-    fn push_buf(&mut self, _: &[u16]) {}
-
-    // The panel's methods are kept in fast flash by name (memory.x): the work is out of line, in slow flash.
-    fn row_hint(&mut self, num: u8, name: &[u8], value: &[u8], flags: u8) {
-        hinted_row(self.0, num, name, value, flags);
+/// LINK-19.5: line `i` of the readback with the screen as drawn when `texts`: the description without the screen's
+/// own lines (its rows, values, help: the drawing says them), then `t` lines (see [`Listener`]); as [`line`] without
+/// `texts`, and for home's default layout, which keeps its structured cards (its meters and card shapes aren't text).
+pub fn line_all<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, live: &LiveAll, texts: bool, i: u16, out: &mut Line) -> bool {
+    // Home's default layout keeps its structured cards; its other two (HOME-3) and Low Power Mode's are sent as drawn
+    if !texts || matches!(app.screen, Screen::Home) && app.home_layout() == 0 && !app.lpm_home() {
+        return line(app, st, dev, live, i, out);
     }
-
-    fn help_hint(&mut self, at: &[u8], text: &[u8]) {
-        help(self.0, at, text);
+    out.clear();
+    let mut d = Desc { want: i, n: 0, out, got: false, bare: true };
+    describe(app, &Cx { live, dev, store: st }, &mut d);
+    if d.got {
+        return true;
     }
-
-    fn offscreen(&self) -> bool {
-        true
-    }
-
-    fn text_only(&self) -> bool {
-        true
-    }
-}
-
-/// A row the drawing says it draws ([`Rows`]): its `row` line; a blank one (entry's unused rows) isn't sent.
-#[inline(never)]
-fn hinted_row(d: &mut Desc, num: u8, name: &[u8], value: &[u8], flags: u8) {
-    use ferrite_ui::panel::{ROW_DOT, ROW_GREY, ROW_SEL};
-    if !(name.is_empty() && value.is_empty()) {
-        row(d, num, name, value, flags & ROW_SEL != 0, flags & ROW_DOT != 0, flags & ROW_GREY != 0);
-    }
+    let base = d.n;
+    let mut d = Desc { want: i.wrapping_sub(base), n: 0, out: d.out, got: false, bare: true };
+    let mut l = Listener { d: &mut d, k: 0, row: None, open: false, on: false, style: (0, 0, 0), win: (0, 0, 0, 0), bg: ferrite_ui::theme::map_bg(ferrite_ui::gfx::BG) };
+    app.render_texts(&mut l, live, dev, st);
+    d.got
 }
 
 /// LINK-19.5: a `t` line holds one row of the screen: items whose top is inside its first full-height item's line
@@ -596,14 +556,9 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
     if !d.bare {
         body(app, cx, d);
     }
-}
-
-/// `hints "KEY" "label" ...`: the hint bar's pairs, the readback's last line (or, with the screen as drawn, the
-/// last before its `t` lines).
-fn hints(app: &App, d: &mut Desc) {
     if let Some(l) = d.ln() {
         l.push(b"hints");
-        for (k, v) in app.screen.hints(app).as_slice() {
+        for (k, v) in sc.hints(app).as_slice() {
             l.push(b" ");
             q(l, k.as_bytes());
             l.push(b" ");
@@ -629,7 +584,6 @@ fn row(d: &mut Desc, num: u8, name: &[u8], value: &[u8], sel: bool, dot: bool, g
 }
 
 /// `help "where" "text"`: the help box.
-#[inline(never)]
 fn help(d: &mut Desc, at: &[u8], text: &[u8]) {
     if let Some(l) = d.ln() {
         l.push(b"help ");
@@ -661,6 +615,24 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
             aprs_card_line(app, cx, d);
             aprs_sq_line(app, cx, d);
         }
+        Screen::Quick(qk) => {
+            if quick::fm_rows(app) {
+                // BCR-28, BCR-31: FM's own rows, then the saved stations and More
+                for (i, (name, ..)) in fm::OPTIONS.iter().enumerate() {
+                    let mut v = Buf::<24>::new();
+                    let changed = fm::option_text(app, cx.dev, i as u8, &mut v);
+                    row(d, i as u8 + 1, name.as_bytes(), v.as_bytes(), i as u8 == qk.row, changed, false);
+                }
+                let n = fm::OPTIONS.len() as u8;
+                row(d, n + 1, b"Saved stations", b">", qk.row == n, false, false);
+                row(d, 0, b"More", b">", qk.row > n, false, false);
+                return;
+            }
+            for (i, item) in QUICK.into_iter().enumerate() {
+                let v = quick::row_value(app, item);
+                row(d, ((i + 1) % 10) as u8, item.name().as_bytes(), v.as_bytes(), i as u8 == qk.row, !app.is_default(item), app.greyed(item).is_some());
+            }
+        }
         Screen::Advanced(a) => {
             if let Some(l) = d.ln() {
                 l.push(b"recent");
@@ -672,12 +644,47 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                     kn(l, "sel", (a.row - advanced::RECENT) as u32 + 1);
                 }
             }
+            for (i, (name, _)) in advanced::GROUPS.iter().enumerate() {
+                let v = advanced::group_value(app, cx.store.count(), cx.dev, i);
+                row(d, i as u8 + 1, name.as_bytes(), v.as_bytes(), i as u8 == a.row, false, false);
+            }
+        }
+        Screen::Group(g) => {
+            for i in 0..g.items().len() as u8 {
+                let (name, v, dot, grey) = g.row(app, cx.dev, cx.store, i);
+                row(d, i + 1, name.as_bytes(), v.as_bytes(), i == g.row, dot, grey);
+            }
+            let (path, h) = g.help(app);
+            help(d, path.as_bytes(), h.load().as_bytes());
+        }
+        Screen::QGrid(g) => {
+            for (i, (label, p)) in g.page.cells().iter().enumerate() {
+                let (v, dot, grey) = screens::qgrid::QGrid::value(app, cx.dev, p);
+                row(d, i as u8 + 1, label.as_bytes(), v.as_bytes(), i as u8 == g.cell, dot, grey);
+            }
+            let (path, h) = g.help(app);
+            help(d, path.as_bytes(), h.load().as_bytes());
         }
         Screen::Options(o) => {
+            let all = opts::rows(o.of);
+            let bad = opts::malformed(o.of, cx.store.data()); // APRS-59.10
+            for (i, (label, act, _)) in all.iter().enumerate() {
+                let v: &[u8] = match act {
+                    opts::Act::Open(screens::nav::Dest::AprsTraffic) if bad.0 > 0 => bad.1.as_bytes(),
+                    opts::Act::Open(_) => b">",
+                    _ => b"",
+                };
+                row(d, i as u8 + 1, label.as_bytes(), v, i as u8 == o.row, false, false);
+            }
+            row(d, 0, b"Full menu", b">", false, false, false);
+            let (label, _, h) = all[o.row as usize % all.len()];
+            let h = crate::text::load(h);
             if o.confirm {
-                let all = opts::rows(o.of);
-                let (label, _, h) = all[o.row as usize % all.len()];
-                ask(d, label.as_bytes(), b"?", crate::text::load(h).as_bytes());
+                ask(d, label.as_bytes(), b"?", h.as_bytes());
+            } else if bad.0 > 0 && matches!(all[o.row as usize % all.len()].1, opts::Act::Open(screens::nav::Dest::AprsTraffic)) {
+                help(d, opts::title(o.of), bad.2.as_bytes());
+            } else {
+                help(d, opts::title(o.of), h.as_bytes());
             }
         }
         Screen::Status(s) => table(app, cx, &status::PAGE, Some(s.row), d),
@@ -692,6 +699,13 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                     q(l, b.as_bytes());
                     l.push(b" ");
                     q(l, text.as_bytes());
+                }
+            } else if !matches!(i.page, info::Page::Help(_)) {
+                let p = info::def(i.page);
+                let t = screens::table::Table { rows: p.rows, go: &[], y: 0, h: 0, style: w::KV_STATUS };
+                table(app, cx, &t, None, d);
+                if !matches!(p.note, info::Note::None) {
+                    help(d, p.title.as_bytes(), info::note_text(i.page, p.note).as_bytes()); // the page's note under its rows
                 }
             }
         }
@@ -767,6 +781,10 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                     kq(l, "note", info.note);
                 }
             }
+            for (label, v, _) in info.rows.iter().filter(|r| !r.0.is_empty()) {
+                row(d, 0, label, v.as_bytes(), false, false, false);
+            }
+            help(d, b"", crate::text::load(e.tip()).as_bytes());
         }
         Screen::Zones(z) => zones_lines(app, cx, z, d),
         Screen::Text(_) => {
@@ -827,6 +845,16 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         }
         Screen::Permit(p) => {
             // TONE-21: each step's pitch and length, the one picked, and the length played
+            for i in 0..ferrite_core::permit::SLOTS {
+                let (hz, ms) = (app.set.permit_hz[i], app.set.permit_ms[i]);
+                let mut v = Buf::<28>::new();
+                v.push(super::screens::permit::hz_text(hz).as_bytes());
+                v.push(b" ");
+                v.push(super::screens::permit::ms_text(ms).as_bytes());
+                let mut name = Buf::<8>::new();
+                let _ = uwrite!(name, "Step {}", i + 1);
+                row(d, i as u8 + 1, name.as_bytes(), v.as_bytes(), p.row as usize == i, false, false);
+            }
             if let Some(l) = d.ln() {
                 let _ = uwrite!(l, "permit on={} col={}", app.set.permit_on as u8, p.col);
                 kq(l, "total", super::screens::permit::total_text(app).as_bytes());
@@ -862,10 +890,23 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         }
         Screen::Crossband(c) => xb_lines(app, cx, c, d),
         Screen::Setup(s) => {
-            let (page, of, head) = s.heading();
+            let mut rows = [(Buf::<20>::new(), Buf::<40>::new(), false); 10]; // 40: the owner card's e-mail (SETUP-11)
+            let mut k = 0;
+            let (page, of, head, note) = s.shown(app, cx.store.count(), &mut |name, v, sel| {
+                if k < rows.len() {
+                    rows[k] = (Buf::from(name), Buf::from(v), sel);
+                    k += 1;
+                }
+            });
             if let Some(l) = d.ln() {
                 let _ = uwrite!(l, "setup page={} of={}", page, of);
                 kq(l, "head", head.as_bytes());
+            }
+            for (name, v, sel) in &rows[..k] {
+                row(d, 0, name.as_bytes(), v.as_bytes(), *sel, false, false);
+            }
+            if !note.is_empty() {
+                help(d, b"summary", note.as_bytes());
             }
         }
         Screen::Compose(c) => {
@@ -904,12 +945,15 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 q(l, p.status.as_bytes());
                 kq(l, "age", p.age.as_bytes());
             }
-            if let Some((a, b, _)) = &p.fix {
+            if let Some((a, b, tiles)) = &p.fix {
                 if let Some(l) = d.ln() {
                     l.push(b"pos ");
                     q(l, a.as_bytes());
                     l.push(b" ");
                     q(l, b.as_bytes());
+                }
+                for (name, v) in gps::tile_names().zip(tiles) {
+                    row(d, 0, name, v.as_bytes(), false, false, false);
                 }
                 if let Some(l) = d.ln() {
                     l.push(b"near ");
@@ -942,6 +986,16 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                     if i == st.cur.sel {
                         l.push(b" sel");
                     }
+                }
+            });
+        }
+        // APRS-53: the Sent page's rows on the page: `row 0 "4 min ago" "by VE3RSB-1"`, `grey` when not heard back
+        Screen::AprsSent(st) => {
+            let data = cx.store.data();
+            st.cur.rows(data.beacons_sent(), screens::lists::ROWS2, &|_| true, |_, i| {
+                if let Some(e) = data.beacon_sent(i) {
+                    let (ago, by, heard) = aprs::sent_row(&e);
+                    row(d, 0, ago.as_bytes(), by.as_bytes(), i == st.cur.sel, false, !heard);
                 }
             });
         }
@@ -1088,6 +1142,12 @@ fn sat_lines(app: &App, s: &screens::sat::SatScr, d: &mut Desc) {
     }
     // SAT-22: the satellite's options, as the options pages give theirs
     if s.opt != 0 {
+        for (i, (name, _)) in screens::sat::OPT_ROWS.iter().enumerate() {
+            let mut v = Buf::<16>::new();
+            screens::sat::opt_value(app, s.sat, i as u8 + 1, &mut v);
+            row(d, i as u8 + 1, name.as_bytes(), v.as_bytes(), i as u8 + 1 == s.opt, false, false);
+        }
+        row(d, 0, b"Full menu", b">", false, false, false);
         return;
     }
     if screens::sat::page_id(s) == "SatList" || screens::sat::page_id(s) == "SatAlarm" {
@@ -1130,7 +1190,11 @@ fn hf_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, h: screens::hf::Hf, d: &mut 
         }
         return;
     }
-    if v.menu.is_some() {
+    if let Some((sel, vals)) = &v.menu {
+        for (i, (name, val)) in screens::hf::option_names().zip(vals).enumerate() {
+            row(d, i as u8 + 1, name.as_bytes(), val.as_bytes(), i as u8 == *sel, false, false);
+        }
+        row(d, 0, b"Full menu", b">", false, false, false);
         return;
     }
     if let Some(l) = d.ln() {
@@ -1172,9 +1236,12 @@ fn xb_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, c: screens::xb::Crossband, d
             kn(l, "ab", x.strip.iter().filter(|&&v| v > 0).count() as u32);
             kn(l, "ba", x.strip.iter().filter(|&&v| v < 0).count() as u32);
         }
+        for (name, v) in xb::CELLS.iter().zip(xb::cells(&cfg, &x)) {
+            row(d, 0, name, v.as_bytes(), false, false, false);
+        }
         return;
     }
-    let (sides, _, checks) = xb::start_shown(app, cx.dev.battery_pct);
+    let (sides, grid, checks) = xb::start_shown(app, cx.dev.battery_pct);
     if let Some(l) = d.ln() {
         l.push(b"xb running=0");
         kn(l, "cell", c.cell as u32);
@@ -1188,6 +1255,9 @@ fn xb_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, c: screens::xb::Crossband, d
                 l.push(b" sel");
             }
         }
+    }
+    for (i, (name, v)) in xb::grid_names().iter().zip(&grid).enumerate() {
+        row(d, 0, name.as_bytes(), v.as_bytes(), c.cell as usize == 2 + i, false, false);
     }
     for (k, t) in &checks {
         if let Some(l) = d.ln() {

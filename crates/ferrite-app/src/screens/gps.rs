@@ -258,7 +258,6 @@ fn position(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, fix: Option<Fi
     for (k, (label, what)) in TILES.into_iter().enumerate() {
         let v = tile_value(app, f, dev, what);
         if app.dirty(R_ROW + 1 + k, Mix::new().h(&v.as_bytes()).h(&k).get()) {
-            lcd.row_hint(0, label, v.as_bytes(), 0); // LINK-19: the readback's row
             tile(lcd, k as i32, label, v.as_bytes(), if what == 3 && !moving { SUB } else { TEXT });
         }
     }
@@ -385,6 +384,11 @@ pub(crate) fn position_shown(app: &App, data: &dyn Data, dev: &Device) -> PosSho
     });
     let near = fix.and_then(|f| nearest(data, f)).map(|((m, deg), wp)| (Buf::from(wp.name.as_bytes()), near_text(m, deg, app.set.units), deg));
     PosShown { status, age, fix: fix_lines, near }
+}
+
+/// The tiles' labels.
+pub(crate) fn tile_names() -> impl Iterator<Item = &'static [u8]> {
+    TILES.iter().map(|t| t.0)
 }
 
 // ---- the satellites page (C17, GPS-18) ----

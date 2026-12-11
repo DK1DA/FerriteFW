@@ -65,7 +65,7 @@ fn cmds(r: &mut Radio) -> String {
 }
 
 /// The message on screen after the key: the readback's toast or popup line.
-fn message(r: &mut Radio) -> String {
+fn message(r: &Radio) -> String {
     r.sim.readback().lines().find(|l| l.starts_with("toast ") || l.starts_with("popup ")).unwrap_or("").to_string()
 }
 
@@ -104,7 +104,7 @@ fn record(from: usize, to: usize) -> String {
             if !c.is_empty() {
                 line.push_str(&format!(" | {c}"));
             }
-            let m = message(&mut r);
+            let m = message(&r);
             if !m.is_empty() {
                 line.push_str(&format!(" | {m}"));
             }

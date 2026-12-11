@@ -183,13 +183,13 @@ fn a_picture_holds_the_squelch_open() {
 }
 
 /// The readback's lines (LINK-19) as text.
-fn readback(a: &mut App, st: &Store) -> Vec<String> {
+fn readback(a: &App, st: &Store) -> Vec<String> {
     let (dev, live) = (ferrite_core::msg::Device::default(), ferrite_core::msg::LiveAll::default());
     let mut l = ferrite_app::term::cmd::Line::new();
     (0..).map_while(|i| ferrite_app::uistate::line(a, st, &dev, &live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned())).collect()
 }
 
-fn sstv_line(a: &mut App, st: &Store) -> String {
+fn sstv_line(a: &App, st: &Store) -> String {
     readback(a, st).into_iter().find(|t| t.starts_with("sstv")).expect("an sstv line")
 }
 
@@ -210,7 +210,7 @@ fn readback_says_what_the_sstv_screen_shows() {
     }
     assert!(matches!(a.screen(), ferrite_app::screens::Screen::Sstv(_)), "MENU 0 3 7 opens SSTV");
     a.sstv_prepare(&st);
-    let t = sstv_line(&mut a, &st);
+    let t = sstv_line(&a, &st);
     assert!(t.contains("view=\"card\"") && t.contains("page=\"main\"") && !t.contains(" rx="), "{t}");
     // a picture coming in: its mode, slot and lines so far; the screen shows its slot
     let c = decoded(8);
@@ -218,18 +218,18 @@ fn readback_says_what_the_sstv_screen_shows() {
     for (ev, px) in c.0.iter().zip(&c.1).take(n + 1) {
         a.sstv_event(*ev, px, &st);
     }
-    let t = sstv_line(&mut a, &st);
+    let t = sstv_line(&a, &st);
     assert!(t.contains("view=2 slot=\"rx\" mode=\"Robot 36\" lines=\"open\""), "{t}");
     assert!(t.contains(" rx=\"Robot 36\" rx_slot=2 rx_lines=20") && t.contains(" held=1"), "{t}");
     for (ev, px) in c.0.iter().zip(&c.1).skip(n + 1) {
         a.sstv_event(*ev, px, &st);
     }
-    let t = sstv_line(&mut a, &st);
+    let t = sstv_line(&a, &st);
     assert!(t.contains("lines=240 complete=1") && !t.contains(" rx=") && !t.contains("held"), "{t}");
     // the Send page (OK), the knob's next mode
     press(&mut a, Key::Menu);
     a.knob(1, 5000, &st);
-    let t = sstv_line(&mut a, &st);
+    let t = sstv_line(&a, &st);
     assert!(t.contains("page=\"send\" send=\"Martin M1\""), "{t}");
 }
 
@@ -284,13 +284,13 @@ fn hash_picks_the_receive_mode() {
     assert_eq!(l[0], "Robot 36, waiting for sync", "{l:?}");
     assert!(l[1].starts_with("Listening on A, "), "{l:?}");
     assert_eq!(l[2], "Mode: Robot 36 (# next)");
-    assert!(sstv_line(&mut a, &st).contains(" forced=\"Robot 36\""));
+    assert!(sstv_line(&a, &st).contains(" forced=\"Robot 36\""));
     // # again: Martin M1; the Robot 36 wait the decoder ends has no lines: no toast, no picture, the older one shown
     press(&mut a, Key::Hash);
     assert_eq!(a.sstv.force.take(), Some(44));
     a.sstv_event(Event::End(false), &[0; WIDTH], &st);
-    let lost = |a: &mut App| readback(a, &st).iter().any(|l| l.contains("Signal lost"));
-    assert!(!lost(&mut a), "no \"Signal lost\" for a wait that never started");
+    let lost = |a: &App| readback(a, &st).iter().any(|l| l.contains("Signal lost"));
+    assert!(!lost(&a), "no \"Signal lost\" for a wait that never started");
     assert_eq!(headers(&st)[3], None, "the wait's slot erased again");
     assert_eq!(a.sstv.view, 2, "the picture received shown again");
     a.sstv_event(Event::Start(44), &[0; WIDTH], &st);
@@ -311,10 +311,10 @@ fn hash_picks_the_receive_mode() {
     press(&mut a, Key::Hash);
     assert_eq!(a.sstv.force.take(), Some(0), "Auto: the decoder stopped");
     a.sstv_event(Event::End(false), &[0; WIDTH], &st);
-    assert!(!lost(&mut a));
+    assert!(!lost(&a));
     let l = info(&a, &st);
     assert_eq!(l[2], "Mode: Auto (# next)");
-    assert!(!sstv_line(&mut a, &st).contains("forced"));
+    assert!(!sstv_line(&a, &st).contains("forced"));
     // # Robot 36 and a picture in that mode: it ends back on Auto, saved with its toast
     press(&mut a, Key::Hash);
     assert_eq!(a.sstv.force.take(), Some(8));
@@ -323,7 +323,7 @@ fn hash_picks_the_receive_mode() {
     }
     assert_eq!(a.sstv.forced_vis(), None);
     assert_eq!(info(&a, &st)[2], "Mode: Auto (# next)");
-    assert!(readback(&mut a, &st).iter().any(|l| l == "toast \"Picture saved\" \"Robot 36\""), "{:?}", readback(&mut a, &st));
+    assert!(readback(&a, &st).iter().any(|l| l == "toast \"Picture saved\" \"Robot 36\""), "{:?}", readback(&a, &st));
 }
 
 /// A header written into slot `slot` (as Console or an older Ferrite would have left it).
@@ -366,7 +366,7 @@ fn either_picture_to_send_is_sent() {
     assert_eq!(a.sstv.view, 0);
     assert_eq!(info(&a, &st)[0], "Nothing to send yet");
     press(&mut a, Key::Menu);
-    assert!(sstv_line(&mut a, &st).contains("page=\"main\""), "no Send page for an empty slot");
+    assert!(sstv_line(&a, &st).contains("page=\"main\""), "no Send page for an empty slot");
     // the second alone: the empty first left out
     put_header(&st, 1, &to_send(b"QSL"));
     let n = views(&headers(&st), &mut v);
@@ -381,7 +381,7 @@ fn either_picture_to_send_is_sent() {
         assert_eq!(a.sstv.view, slot);
         let l = info(&a, &st);
         assert_eq!((l[0].as_str(), l[1].as_str()), (format!("To send {}", slot + 1).as_str(), name));
-        assert!(sstv_line(&mut a, &st).contains(&format!("view={slot} slot=\"send\"")));
+        assert!(sstv_line(&a, &st).contains(&format!("view={slot} slot=\"send\"")));
         press(&mut a, Key::Menu); // Send
         press(&mut a, Key::Menu); // OK sends
         assert_eq!(a.sstv.send.take().map(|s| (s.src, s.vis)), Some((slot, 8)), "slot {slot} sent in Robot 36");

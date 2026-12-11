@@ -97,13 +97,13 @@ fn scanning_small_card() {
     t.wait(100);
     t.shows("3 hits");
     t.shows("last 146.520");
-    let card = |t: &mut T| t.readback().into_iter().find(|l| l.starts_with("card B")).unwrap();
-    assert!(card(&mut t).contains("lasthit=\"146.520\""), "LINK-19.4: the readback has the last hit: {}", card(&mut t));
+    let card = |t: &T| t.readback().into_iter().find(|l| l.starts_with("card B")).unwrap();
+    assert!(card(&t).contains("lasthit=\"146.520\""), "LINK-19.4: the readback has the last hit: {}", card(&t));
     t.live.slots[1].hits = 0;
     t.wait(100);
     t.shows("0 hits");
     t.hides("last ");
-    assert!(!card(&mut t).contains("lasthit="), "{}", card(&mut t));
+    assert!(!card(&t).contains("lasthit="), "{}", card(&t));
 }
 
 /// HOME-4: a split's TX frequency takes the band's place in the active card's header.

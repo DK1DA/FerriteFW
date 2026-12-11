@@ -2769,13 +2769,13 @@ pub fn dump_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, p: &mut DumpP
 }
 
 /// The console's lists: help, the settings not at their defaults, one channel.
-pub fn list_line<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, live: &ferrite_core::msg::LiveAll, l: List, i: u16, out: &mut Line) -> bool {
+pub fn list_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, live: &ferrite_core::msg::LiveAll, l: List, i: u16, out: &mut Line) -> bool {
     out.clear();
     if !cfg!(feature = "line-cmds") && !matches!(l, List::Ui | List::UiKeys | List::UiStatus | List::UiTexts | List::UiRadio) {
         return false; // decision 347: the text lists are the line commands'; the readback stays
     }
     match l {
-        List::Ui | List::UiTexts => crate::uistate::line_all(app, st, dev, live, false, i, out), // the texts: the link's own
+        List::Ui | List::UiTexts => crate::uistate::line(app, st, dev, live, i, out), // the texts: the link's own
         List::UiKeys => crate::uistate::key_line(i, out),
         List::UiStatus if i == 0 => {
             crate::uistate::status_line(app, live, out);

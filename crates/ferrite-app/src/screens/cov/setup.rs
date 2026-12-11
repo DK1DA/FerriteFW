@@ -360,7 +360,7 @@ fn summary_rows_and_note() {
     let empty = crate::chan::Table { zones: &[], channels: &[] };
     let mut l = crate::term::cmd::Line::new();
     let lines: Vec<String> = (0..)
-        .map_while(|i| crate::uistate::line(&mut t.app, &empty, &t.dev, &t.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
+        .map_while(|i| crate::uistate::line(&t.app, &empty, &t.dev, &t.live, i, &mut l).then(|| String::from_utf8_lossy(l.as_bytes()).into_owned()))
         .collect();
     assert!(lines.iter().any(|l| l.contains("\"Channels\" \"none yet\"")), "{lines:?}");
     t.app.render(&mut t.fb, &t.live, &t.dev, &empty);

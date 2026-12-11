@@ -150,7 +150,7 @@ fn hf_6_1_aprs_paused_with_c_active() {
     let mut l = crate::term::cmd::Line::new();
     let mut lines = std::string::String::new();
     let mut i = 0;
-    while crate::uistate::line(&mut t.app, &s, &dev, &t.live, i, &mut l) && i < 200 {
+    while crate::uistate::line(&t.app, &s, &dev, &t.live, i, &mut l) && i < 200 {
         lines.push_str(&std::string::String::from_utf8_lossy(l.as_bytes()));
         lines.push('\n');
         i += 1;

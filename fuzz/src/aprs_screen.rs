@@ -239,7 +239,7 @@ impl AprsUi {
         app.render(&mut self.fb, &self.live, &self.dev, store);
         let mut l = ferrite_app::term::cmd::Line::new();
         for i in 0..512 {
-            if !ferrite_app::uistate::line(self.app.as_deref_mut().unwrap(), self.store.as_deref().unwrap(), &self.dev, &self.live, i, &mut l) {
+            if !ferrite_app::uistate::line(self.app.as_deref().unwrap(), self.store.as_deref().unwrap(), &self.dev, &self.live, i, &mut l) {
                 break;
             }
         }

@@ -57,10 +57,10 @@ impl A {
     }
 
     /// The readback's `acars` line.
-    fn line(&mut self) -> String {
+    fn line(&self) -> String {
         let mut l = Line::new();
         let mut i = 0;
-        while crate::uistate::line(&mut self.app, &self.s, &Device::default(), &self.live, i, &mut l) {
+        while crate::uistate::line(&self.app, &self.s, &Device::default(), &self.live, i, &mut l) {
             let s = String::from_utf8_lossy(l.as_bytes()).into_owned();
             if s.starts_with("acars") {
                 return s;
