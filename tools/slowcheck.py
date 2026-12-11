@@ -60,8 +60,11 @@ SLOW_TABLES = [
 # "slow call" from the DSP task that came and went with the layout). Oct 27, 2026: stuck::NAMES' bytes "TT", 4, 8
 # (the side PTT bit and its length) read as a .slow_rodata address once the txeq merge grew that part, a false slow
 # table; txtest's pulse-shape taps, a false pointer into .slow_text. Nov 25, 2026: the SSTV test card's glyph rows,
-# a false 2 KB slow table once ACARS's receiver moved the layout.
-NUMBER_TABLES = re.compile(r"^(udsp::trig::(SIN|COS)|ferrite_core::stuck::NAMES|ferrite_core::txtest::(RRC|GAUSS)|ferrite_core::sstv::GLYPHS)\b")
+# a false 2 KB slow table once ACARS's receiver moved the layout. Dec 10, 2026: ufx25::gf::EXP starts with α^0..α^3,
+# the bytes 1, 2, 4, 8: the word 0x08040201, inside .slow_rodata once that part reached it, a false 48 B slow table
+# "read by gf::mul" (tools/tests/test_slowcheck.py).
+NUMBER_TABLES = re.compile(r"^(udsp::trig::(SIN|COS)|ferrite_core::stuck::NAMES|ferrite_core::txtest::(RRC|GAUSS)|ferrite_core::sstv::GLYPHS"
+                           r"|ufx25::gf::(EXP|LOG))\b")
 
 # The tasks run by the interrupt executors (main.rs).
 IRQ_TASKS = re.compile(r"TaskStorage.*7ferrite5tasks(5radio|3dsp|5input)11___task_task.*4poll")
