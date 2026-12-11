@@ -117,6 +117,17 @@ impl View for Advanced {
         let (row, dev) = (self.row, cx.dev);
         let recent = app.recent;
         let sel = (row >= RECENT).then(|| (row - RECENT) as usize);
+        // LINK-19.9: the readback's `recent "name" ... sel=N`
+        if let Some(l) = lcd.line_hint() {
+            l.push(b"recent");
+            for r in recent.iter().flatten() {
+                l.push(b" ");
+                rb::q(l, r.label().as_bytes());
+            }
+            if let Some(s) = sel {
+                rb::kn(l, "sel", s as u32 + 1);
+            }
+        }
         if app.dirty(R_TOP, Mix::new().h(&recent).h(&sel).get()) {
             w::field(lcd, 0, 54, 21, 40, 35, b"", const { &w::st(&UI_12, SUB, BG, Align::Left) });
             w::field(lcd, 8, 46, 21, 40, 35, b"Recent", &w::st(&UI_12, if sel.is_some() { BLUE } else { SUB }, BG, Align::Left));

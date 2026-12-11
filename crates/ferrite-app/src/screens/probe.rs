@@ -134,6 +134,34 @@ pub(crate) fn set_tone(app: &mut App, slot: u8, t: u16, tx: bool) {
     app.out.push(RadioCmd::SlotParam { slot, param, value: t as i32 });
 }
 
+impl ToneSearch {
+    /// LINK-19.9, TSRCH-2: the readback's `tsearch slot=A found="..." open=0 s="S3" ask=0 hits="..."`: the tone found
+    /// ("" while searching), the slot's signal, the question, the last hits. Out of line: its buffers stay off the
+    /// drawing's stack.
+    #[inline(never)]
+    fn line(self, l: &mut crate::term::cmd::Line, app: &App, live: &LiveAll, found: u16) {
+        let mut t = Buf::<16>::new();
+        tone_text(found, &mut t);
+        l.push(b"tsearch");
+        rb::slot_word(l, self.slot);
+        rb::kq(l, "found", t.as_bytes());
+        let lv = live.slots[self.slot as usize];
+        rb::kn(l, "open", lv.squelch_open as u32);
+        rb::kq(l, "s", w::s_text(lv.rssi).as_bytes());
+        rb::kn(l, "ask", self.ask_tx as u32);
+        l.push(b" hits=");
+        let mut hits = Buf::<64>::new();
+        for h in app.radio.hits.iter().filter(|h| h.what != 0) {
+            tone_text(h.what as u16, &mut t);
+            if !hits.is_empty() {
+                hits.push(b",");
+            }
+            hits.push(t.as_bytes());
+        }
+        rb::q(l, hits.as_bytes());
+    }
+}
+
 impl View for ToneSearch {
     fn name(self) -> &'static str {
         "Tone search"
@@ -181,6 +209,9 @@ impl View for ToneSearch {
         slot_card(app, lcd, cx.live, cx.store, self.slot);
         // The result, or "searching" and the time (TSRCH-2).
         let t = self.shown(app, cx.live);
+        if let Some(l) = lcd.line_hint() {
+            self.line(l, app, cx.live, t);
+        }
         let secs = app.now.wrapping_sub(app.radio.t0) / 1000;
         let (mut d, mut kind) = (Buf::<16>::new(), Buf::<16>::new());
         if t != 0 {
@@ -352,6 +383,16 @@ impl View for Counter {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let (f, rssi, live) = self.shown(app, cx.live);
+        // LINK-19.9, TSRCH-6, TSRCH-11: the readback's `counter freq=MHz s="S9" meter=N live=1 hold=0`: the frequency (0
+        // while listening) and level shown, live or the last hit's, held
+        if let Some(l) = lcd.line_hint() {
+            l.push(b"counter freq=");
+            rb::mhz(l, f);
+            rb::kq(l, "s", if f == 0 { Buf::new() } else { w::s_text(rssi) }.as_bytes());
+            rb::kn(l, "meter", if f == 0 { 0 } else { w::meter_level(rssi) as u32 });
+            rb::kn(l, "live", live as u32);
+            rb::kn(l, "hold", self.hold as u32);
+        }
         if app.dirty(1, Mix::new().h(&self.hold).get()) {
             w::field(lcd, 8, 170, 22, 40, 35, b"Strongest nearby signal", const { &w::st(&UI_12, SUB, BG, Align::Left) });
             ferrite_ui::canvas::banded(lcd, 178, 22, 62, 18, BG, |lcd| {

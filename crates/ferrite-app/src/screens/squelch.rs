@@ -94,6 +94,14 @@ impl View for Squelch {
         let a = app.active;
         let sq = app.sq_level(a);
         let lv = cx.live.slots[a as usize];
+        // LINK-19.9, SQL-7, SQL-12: the readback's `squelch level=N`: open or closed, the live signal and the noise floor
+        if let Some(l) = lcd.line_hint() {
+            l.push(b"squelch");
+            rb::kn(l, "level", sq as u32);
+            rb::kn(l, "open", lv.squelch_open as u32);
+            rb::kq(l, "s", w::s_text(lv.rssi).as_bytes());
+            rb::kq(l, "floor", self.floor_text(lv.rssi, lv.squelch_open).as_bytes());
+        }
         if app.dirty(1, Mix::new().h(&a).h(&sq).get()) {
             w::badge(lcd, 8, 30, a, true, BG);
             w::field(lcd, 28, 200, 28, 46, 41, b"Squelch, active slot", const { &w::st(&UI_12, SUB, BG, Align::Left) });

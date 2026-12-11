@@ -365,6 +365,12 @@ impl View for Options {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let all = rows(self.of);
+        if self.confirm {
+            if let Some(l) = lcd.line_hint() {
+                let (label, _, h) = all[self.row as usize % all.len()];
+                crate::uistate::ask(l, label.as_bytes(), b"?", h);
+            }
+        }
         app.page(lcd, (self.of, self.confirm));
         let retries = retries_text(app.aprs_cfg().retries); // APRS-13.6: the row shows its value
         // APRS-59.10: the APRS list's Traffic row counts the packets dropped as malformed, its help says the last

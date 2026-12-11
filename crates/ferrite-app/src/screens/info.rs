@@ -525,6 +525,15 @@ impl View for Info {
         let mut b = Buf::<40>::new();
         let busy = app.transferring();
         if let Some((head, text, c)) = message(self.page, cx.dev, busy, &mut b) {
+            // LINK-19.9: the readback's `message "head" "line" "text"` (before UPD-16.2's part count below)
+            if let Some(l) = lcd.line_hint() {
+                l.push(b"message ");
+                rb::q(l, head.as_bytes());
+                l.push(b" ");
+                rb::q(l, b.as_bytes());
+                l.push(b" ");
+                rb::q(l, text.as_bytes());
+            }
             // UPD-16.2: which part, and whether it is being written or read back (each part's bar runs twice)
             if let (Page::FinishUpdate, true, (i, n @ 1..)) = (self.page, busy, app.update_part) {
                 let _ = uwrite!(b, "Part {} of {}: {}", i, n, if app.update_checking { "checking" } else { "writing" });

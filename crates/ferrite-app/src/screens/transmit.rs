@@ -484,6 +484,15 @@ impl View for Transmit {
         let secs = if app.radio.keyed.is_some() { app.now.wrapping_sub(app.radio.t0) / 1000 } else { 0 };
         let (y, h) = place(s, s);
         let remote = app.remote_keyed();
+        // LINK-19.9: the readback's `transmit slot=A remote=0 dial=0 secs=N dry=0` (TX-48: "Dry TX: no RF" shown)
+        if let Some(l) = lcd.line_hint() {
+            l.push(b"transmit");
+            rb::slot_word(l, s);
+            rb::kn(l, "remote", remote as u32);
+            rb::kn(l, "dial", self.dial as u32);
+            rb::kn(l, "secs", app.now.wrapping_sub(app.radio.t0) / 1000);
+            rb::kn(l, "dry", app.dry_tx() as u32);
+        }
         if app.dirty(1, 1 + remote as u32) {
             parts::card(lcd, 6, y, 228, h, RED);
             lcd.fill_r(7, y + 1, 226, 20, 2, RED);
@@ -722,6 +731,17 @@ impl View for TxRefused {
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let f = tx_freq(app, self.slot);
+        // LINK-19.9: the readback's `refused slot=A why="..."`
+        if let Some(l) = lcd.line_hint() {
+            l.push(b"refused");
+            rb::slot_word(l, self.slot);
+            rb::kq(l, "why", short(self.why).as_bytes());
+            rb::kn(l, "beeps", app.refusal_beeps as u32); // SND-4: refusal beeps sent since power-on
+            if let Some((path, name, _)) = fix(app, self.why) {
+                rb::kq(l, "fix", path.as_bytes()); // TX-20: the menu path that fixes it, and what it is
+                rb::kq(l, "fixes", name.as_bytes());
+            }
+        }
         let mut a = Buf::<96>::new();
         let mut more: &[u8] = b"";
         let fq = w::freq3(f);
@@ -898,6 +918,11 @@ impl View for Emergency {
     fn render(self, app: &mut App, lcd: &mut impl Panel, _: &Cx<impl ChannelStore>) {
         let (y, h) = (80, 120);
         let f = tx_freq(app, self.slot);
+        // LINK-19.9: the readback's `emergency slot=A` (`aprs slot=C`)
+        if let Some(l) = lcd.line_hint() {
+            l.push(if self.aprs { b"aprs" as &[u8] } else { b"emergency" });
+            rb::slot_word(l, self.slot);
+        }
         if app.dirty(1, Mix::new().h(&f).get()) {
             let mut a = Buf::<64>::new();
             if self.aprs {

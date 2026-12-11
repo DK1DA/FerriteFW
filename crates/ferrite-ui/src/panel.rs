@@ -36,6 +36,13 @@ pub trait Panel {
     /// ignore it.
     #[inline(always)]
     fn help_hint(&mut self, _at: &[u8], _text: &[u8]) {}
+    /// The plain readback's own line for the screen (LINK-19.9, ferrite#464: `value`, `ask`, `setup`, ...), written by
+    /// the screen's drawing where it has the values at hand: each call is one line, in drawing order; Some(the line to
+    /// write) when it is the one wanted. Panels have none.
+    #[inline(always)]
+    fn line_hint(&mut self) -> Option<&mut crate::text::Buf<256>> {
+        None
+    }
     /// This panel only reads the texts (LINK-19.5's listener): the drawing stops after each text's hint, no glyph
     /// is rasterised. Only the listener says so.
     #[inline(always)]
