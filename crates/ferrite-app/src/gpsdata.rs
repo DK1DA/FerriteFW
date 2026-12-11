@@ -327,31 +327,12 @@ pub fn local_to_utc(local: u32, tz: u8) -> u32 {
     (local as i64 - q as i64 * 900) as u32
 }
 
-/// Metres between two positions (equirectangular: plenty for the arrival radii of 50 m to 1 km).
+/// Metres between two positions: the lists' flat-earth distance ([`dist_bearing`], within 0.5 % to a few hundred
+/// km; plenty for the arrival radii of 50 m to 1 km). One distance in the firmware, not a float copy beside it.
+///
+/// [`dist_bearing`]: crate::screens::lists::dist_bearing
 pub fn metres(a: Pos, b: Pos) -> u32 {
-    let lat = ((a.lat as f32 + b.lat as f32) * 0.5e-7).to_radians();
-    let dy = (a.lat - b.lat) as f32 * 1e-7;
-    let dx = (a.lon - b.lon) as f32 * 1e-7 * cos(lat);
-    let deg = sqrt(dx * dx + dy * dy);
-    (deg * 111_195.0) as u32
-}
-
-// no_std: the two float helpers the arrival check needs.
-fn cos(x: f32) -> f32 {
-    // Bhaskara-free: a short Taylor series is plenty for |x| <= 90 degrees.
-    let x2 = x * x;
-    1.0 - x2 / 2.0 + x2 * x2 / 24.0 - x2 * x2 * x2 / 720.0
-}
-
-fn sqrt(x: f32) -> f32 {
-    if x <= 0.0 {
-        return 0.0;
-    }
-    let mut r = x.max(1e-12);
-    for _ in 0..20 {
-        r = 0.5 * (r + x / r);
-    }
-    r
+    crate::screens::lists::dist_bearing(a, b).0
 }
 
 /// The arrival alarm (GPS-12): fires once when a current fix comes within `radius_m` of the waypoint being

@@ -140,19 +140,19 @@ impl View for Gps {
 /// A distance in the units of 0 6 4: metric "850 m", "4.2 km"; imperial "300 ft", "2.6 mi"; nautical "1.84 nmi".
 pub(crate) fn dist_u(m: u32, units: u8, b: &mut Buf<16>) {
     b.clear();
+    // u32 throughout: m × 100 stays in range to 42,000 km, past the longest distance a position pair gives
     let _ = match units {
         1 => {
-            let ft = m as u64 * 3281 / 1000;
-            let tenths = m as u64 * 10 / 1609;
+            let tenths = m * 10 / 1609;
             match tenths {
-                0 => uwrite!(b, "{} ft", ft as u32),
-                1..=99 => uwrite!(b, "{}.{} mi", (tenths / 10) as u32, (tenths % 10) as u32),
-                _ => uwrite!(b, "{} mi", ((tenths + 5) / 10) as u32),
+                0 => uwrite!(b, "{} ft", m * 3281 / 1000),
+                1..=99 => uwrite!(b, "{}.{} mi", tenths / 10, tenths % 10),
+                _ => uwrite!(b, "{} mi", (tenths + 5) / 10),
             }
         }
         2 => {
-            let h = m as u64 * 100 / 1852; // hundredths of a nautical mile
-            if h < 1000 { uwrite!(b, "{}.{}{} nmi", (h / 100) as u32, (h / 10 % 10) as u32, (h % 10) as u32) } else { uwrite!(b, "{} nmi", ((h + 50) / 100) as u32) }
+            let h = m * 100 / 1852; // hundredths of a nautical mile
+            if h < 1000 { uwrite!(b, "{}.{}{} nmi", h / 100, h / 10 % 10, h % 10) } else { uwrite!(b, "{} nmi", (h + 50) / 100) }
         }
         _ => match m {
             0..=999 => uwrite!(b, "{} m", m),
@@ -622,6 +622,10 @@ mod tests {
         assert_eq!(d(40_000, 1), "25 mi");
         assert_eq!(d(3_300, 2), "1.78 nmi");
         assert_eq!(d(40_000, 2), "22 nmi");
+        // the far end (a position pair gives at most about 31,400 km): no overflow in any unit
+        assert_eq!(d(31_400_000, 0), "31400 km");
+        assert_eq!(d(31_400_000, 1), "19515 mi");
+        assert_eq!(d(31_400_000, 2), "16955 nmi");
     }
 
     /// GPS-16: speed and altitude in the chosen units.
