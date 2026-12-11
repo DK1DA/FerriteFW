@@ -53,7 +53,7 @@ macro_rules! no {
 }
 
 /// A refusal or usage line when the text pack is missing (UPD-22).
-const NO_PACK: &[u8] = b"refused (the text pack is missing: install this version's update file again)";
+pub(crate) const NO_PACK: &[u8] = b"refused (the text pack is missing: install this version's update file again)";
 
 /// A message's argument: a number, text as written, or bytes from the user (non-printing ones shown as `?`).
 #[derive(Clone, Copy)]

@@ -43,6 +43,8 @@ fn no_parts_every_fallback() {
     r.wait(400);
     let s = String::from_utf8_lossy(&r.sim.term_take()).to_string();
     assert!(s.contains("text pack is missing"), "{s:?}");
+    // LINK-5, UPD-22 (ferrite#470): a link refusal whose sentence is in the pack says the pack is missing instead.
+    link_refusal_without_pack(&mut r);
     r.sim.term_feed(b"get 0 7 1\r");
     r.wait(400);
     let s = String::from_utf8_lossy(&r.sim.term_take()).to_string();
@@ -57,3 +59,37 @@ fn no_parts_every_fallback() {
     assert!((60..180).any(|x| (150..190).any(|y| fb.at(x, y) != bg)), "the wordmark");
 }
 
+/// A channel written over the link with a name that isn't ASCII: `Invalid`, and the terminal's missing-pack line
+/// as the reason (its own sentence is in the pack).
+fn link_refusal_without_pack(r: &mut Radio) {
+    use ferrite_core::link::{self as wire, msg, what, MAX_WIRE, PROTOCOL};
+    let mut ask = |r: &mut Radio, ty: u8, seq: u8, payload: &[u8]| {
+        let mut w = [0u8; MAX_WIRE];
+        let n = wire::build(ty, seq, payload, &mut w).unwrap();
+        let mut bytes = vec![0u8];
+        bytes.extend_from_slice(&w[..n]);
+        r.sim.term_feed(&bytes);
+        let mut out = Vec::new();
+        for _ in 0..50 {
+            r.wait(20);
+            out.extend(r.sim.term_take());
+            if out.contains(&0) {
+                break;
+            }
+        }
+        let end = out.iter().position(|&b| b == 0).expect("an answer");
+        wire::parse(&mut out[..end]).expect("a good frame").payload.to_vec()
+    };
+    let a = ask(r, msg::HELLO, 1, &[PROTOCOL, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(&a[..2], &[0, PROTOCOL]);
+    let rd = ask(r, msg::READ_MANY, 2, &[what::CHANNEL, 0, 0, 1, 0]);
+    let total = rd[5] as usize;
+    let mut rec = rd[6..6 + total].to_vec();
+    rec[8] = 0xC3; // not ASCII
+    let mut p = vec![what::CHANNEL, 0, 0, total as u8];
+    p.extend_from_slice(&rec);
+    let a = ask(r, msg::WRITE_MANY, 3, &p);
+    let s = String::from_utf8_lossy(&a).to_string();
+    assert!(s.contains("text pack is missing"), "{s:?}");
+    r.wait(11_000); // the link's hold: Enter is the terminal's again
+}
