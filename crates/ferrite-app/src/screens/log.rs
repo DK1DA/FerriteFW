@@ -265,22 +265,22 @@ struct Same<'a> {
 }
 
 /// SAME event codes the detail names; others show their code.
-const SAME_EVENTS: [(&[u8], &str); 14] = [
-    (b"TOR", "Tornado Warning"),
-    (b"TOA", "Tornado Watch"),
-    (b"SVR", "Severe Thunderstorm Warning"),
-    (b"SVA", "Severe Thunderstorm Watch"),
-    (b"FFW", "Flash Flood Warning"),
-    (b"FLW", "Flood Warning"),
-    (b"WSW", "Winter Storm Warning"),
-    (b"BZW", "Blizzard Warning"),
-    (b"HUW", "Hurricane Warning"),
-    (b"SPS", "Special Weather Statement"),
-    (b"EAN", "Emergency Action Notification"),
-    (b"CEM", "Civil Emergency Message"),
-    (b"RWT", "Required Weekly Test"),
-    (b"RMT", "Required Monthly Test"),
-];
+/// One a line: the code, a space, the name (one string, not a table of slices).
+const SAME_EVENTS: &str = "\
+    TOR Tornado Warning\n\
+    TOA Tornado Watch\n\
+    SVR Severe Thunderstorm Warning\n\
+    SVA Severe Thunderstorm Watch\n\
+    FFW Flash Flood Warning\n\
+    FLW Flood Warning\n\
+    WSW Winter Storm Warning\n\
+    BZW Blizzard Warning\n\
+    HUW Hurricane Warning\n\
+    SPS Special Weather Statement\n\
+    EAN Emergency Action Notification\n\
+    CEM Civil Emergency Message\n\
+    RWT Required Weekly Test\n\
+    RMT Required Monthly Test";
 
 fn same(h: &[u8]) -> Same<'_> {
     let mut s = Same { org: "", event: "Alert", first_area: b"", areas: 0, purge: Buf::new(), issued: Buf::new(), sender: b"" };
@@ -300,7 +300,7 @@ fn same(h: &[u8]) -> Same<'_> {
                     _ => "",
                 }
             }
-            2 => s.event = SAME_EVENTS.iter().find(|e| e.0 == part).map_or("Alert", |e| e.1),
+            2 => s.event = ferrite_core::same::coded(SAME_EVENTS, part).unwrap_or("Alert"),
             _ => {
                 if s.areas == 0 {
                     s.first_area = part;
