@@ -3,7 +3,7 @@
 //! range and range rate; Doppler per side (SAT-8); the sun's azimuth and elevation (SAT-19); the bearing on a
 //! magnetic compass (SAT-18).
 
-use super::fmath::{atan2, deg, rad, sin_cos, sqrt, wrap_tau};
+use super::fmath::{atan2, deg, floor, rad, sin_cos, sqrt, wrap_tau};
 use super::sgp4::{Error, Sgp4, State};
 use super::Elements;
 use crate::freq::Freq10;
@@ -87,7 +87,9 @@ impl Observer {
     pub fn sun(&self, unix: u32) -> (f32, f32) {
         let s = unix as i64 - J2000_NOON as i64;
         let (d, f) = (s.div_euclid(86_400), s.rem_euclid(86_400) as f32 / 86_400.0);
-        let turn = |a: f32, r: f32| ((r * d as f32) % 360.0 + r * f + a) % 360.0;
+        // degrees reduced by floor, not `%`: f32 `%` pulls in libm's fmodf (about 400 bytes) for this one place
+        let w360 = |x: f32| x - floor(x * (1.0 / 360.0)) * 360.0;
+        let turn = |a: f32, r: f32| w360(w360(r * d as f32) + r * f + a);
         let l = turn(280.460, 0.985_647_4);
         let g = rad(turn(357.528, 0.985_600_3));
         let (sg, cg) = sin_cos(g);
