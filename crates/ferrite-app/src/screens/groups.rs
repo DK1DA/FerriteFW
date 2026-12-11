@@ -448,8 +448,9 @@ enum Tell {
 enum Kind {
     /// Two values (Off/On, or the two names given): any knob step flips it.
     Flip(&'static [&'static str; 2]),
-    /// One of a list's values, round and round.
-    Pick(&'static [&'static str]),
+    /// One of a list's values, round and round. A thin pointer to the list's slice, so a `Kind` is 8 bytes, not 12
+    /// (`pick!`).
+    Pick(&'static &'static [&'static str]),
     /// 0 to n - 1, round and round, shown by the function.
     Round(u8, fn(u8, &mut Buf<24>)),
     /// lo to hi in steps, stopping at the ends, shown by the function.
@@ -475,6 +476,13 @@ impl Setting {
     fn path(&self) -> &[u8] {
         &self.path[..if self.path[2] == 0 { 2 } else { 3 }]
     }
+}
+
+/// A `Kind::Pick` of a list.
+macro_rules! pick {
+    ($l:expr) => {
+        Kind::Pick(&(&$l as &[&str]))
+    };
 }
 
 /// A `Setting` for a field: `field!(scan_tx: bool, ...)` or `field!(theme: u8, ...)`.
@@ -517,12 +525,12 @@ static SETTINGS: [Setting; 111 + cfg!(feature = "bench") as usize] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
-    field!([1, 6, 1], pause_time: u8, Kind::Pick(&crate::settings::PAUSE_TIME_NAMES), Nothing),
+    field!([1, 6, 1], pause_time: u8, pick!(crate::settings::PAUSE_TIME_NAMES), Nothing),
     field!([1, 6, 2], scan_down: bool, Kind::Flip(&["Up", "Down"]), Nothing),
     field!([1, 6, 3], scan_tx: bool, Kind::Flip(&ON_OFF), ScanTx),
     field!([1, 6, 4], scan_return_hit: bool, Kind::Flip(&["Start", "Last hit"]), Nothing),
-    field!([2, 4, 0], ch_display: u8, Kind::Pick(&crate::settings::CHANNEL_DISPLAY), Nothing),
-    field!([2, 5, 0], local: u8, Kind::Pick(&crate::local::RANGES), Nothing), // CHAN-34
+    field!([2, 4, 0], ch_display: u8, pick!(crate::settings::CHANNEL_DISPLAY), Nothing),
+    field!([2, 5, 0], local: u8, pick!(crate::local::RANGES), Nothing), // CHAN-34
     field!([2, 6, 1], fm_step: u8, Kind::Round(FM_STEPS.len() as u8, fm_step_text), SiOpts),
     field!([2, 6, 2], fm_agc: u8, Kind::Round(crate::settings::AGC_MAX + 1, agc_text), SiOpts),
     field!([2, 6, 3], fm_monitor: bool, Kind::Flip(&ON_OFF), Nothing),
@@ -530,12 +538,12 @@ static SETTINGS: [Setting; 111 + cfg!(feature = "bench") as usize] = [
     field!([3, 1, 1], scope_bars: u8, Kind::Round(SCOPE_BAR_COUNTS.len() as u8, bars_text), Nothing),
     field!([3, 1, 2], scope_step: u8, Kind::Round(crate::slot::STEPS.len() as u8, scope_step_text), Nothing),
     field!([3, 1, 3], special),
-    field!([3, 1, 4], scope_trig: u8, Kind::Pick(&SCOPE_TRIGGERS), Nothing),
+    field!([3, 1, 4], scope_trig: u8, pick!(SCOPE_TRIGGERS), Nothing),
     field!([3, 1, 5], scope_wf: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([4, 2, 2], special), // DEC-20: Decode is Pager mode
     field!([4, 2, 3], special),
     field!([4, 2, 4], special),
-    field!([4, 2, 5], pocsag_fast: u8, Kind::Pick(&crate::settings::PAGER_SPEEDS), Nothing), // DEC-23
+    field!([4, 2, 5], pocsag_fast: u8, pick!(crate::settings::PAGER_SPEEDS), Nothing), // DEC-23
     field!([4, 2, 6], pocsag_named: bool, Kind::Flip(&ON_OFF), Nothing), // DEC-24.2
     field!([4, 3, 0], dtmf_rx: bool, Kind::Flip(&ON_OFF), Nothing), // DEC-6
     field!([4, 4, 0], popups: bool, Kind::Flip(&ON_OFF), Nothing),
@@ -564,34 +572,34 @@ static SETTINGS: [Setting; 111 + cfg!(feature = "bench") as usize] = [
     field!([5, 9, 4], special), // APRS-49: TX level
     field!([5, 9, 5], special), // APRS-45
     field!([5, 9, 6], aprs_mute: bool, Kind::Flip(&ON_OFF), AprsMute), // APRS-2
-    field!([5, 9, 7], aprs_share: u8, Kind::Pick(&crate::settings::APRS_SHARE), Nothing), // WATCH-17.3
+    field!([5, 9, 7], aprs_share: u8, pick!(crate::settings::APRS_SHARE), Nothing), // WATCH-17.3
     field!([5, 9, 8], decode_log: bool, Kind::Flip(&ON_OFF), Nothing), // APRS-56
     field!([5, 9, 9], special), // APRS-57: auto reply's page
     // GPS-1: Off, Auto, On in menu order (stored 0, 2, 1: the old on/off byte reads as it was, GPS-1.4)
     Setting {
         path: [6, 1, 0],
-        kind: Kind::Pick(&crate::settings::GPS_MODES),
+        kind: pick!(crate::settings::GPS_MODES),
         get: |s| crate::settings::GPS_ORDER.iter().position(|&m| m == s.gps).unwrap_or(1) as u8,
         set: |s, v| s.gps = crate::settings::GPS_ORDER[v as usize % 3],
         tell: Tell::Nothing,
     },
-    field!([6, 3, 0], coord_fmt: u8, Kind::Pick(&COORD_FORMATS), Nothing),
-    field!([6, 4, 0], units: u8, Kind::Pick(&UNITS), Nothing),
+    field!([6, 3, 0], coord_fmt: u8, pick!(COORD_FORMATS), Nothing),
+    field!([6, 4, 0], units: u8, pick!(UNITS), Nothing),
     field!([6, 5, 0], tz: u8, Kind::Round(TIME_ZONES.len() as u8, zone_text), Nothing),
     field!([6, 6, 0], special),
-    field!([6, 8, 0], gps_rxtx: u8, Kind::Pick(&GPS_RXTX), Nothing),
-    field!([7, 1, 1], theme: u8, Kind::Pick(&THEMES), Nothing),
-    field!([7, 1, 2], theme_color: u8, Kind::Pick(&COLORS), Nothing), // DISP-18.2
-    field!([7, 2, 0], layout: u8, Kind::Pick(&LAYOUTS), Nothing),
+    field!([6, 8, 0], gps_rxtx: u8, pick!(GPS_RXTX), Nothing),
+    field!([7, 1, 1], theme: u8, pick!(THEMES), Nothing),
+    field!([7, 1, 2], theme_color: u8, pick!(COLORS), Nothing), // DISP-18.2
+    field!([7, 2, 0], layout: u8, pick!(LAYOUTS), Nothing),
     field!([7, 3, 1], smeter_dbm: bool, Kind::Flip(&["Bars", "dBm"]), Nothing),
-    field!([7, 3, 2], pon: u8, Kind::Pick(&POWER_ON), Nothing),
+    field!([7, 3, 2], pon: u8, pick!(POWER_ON), Nothing),
     field!([7, 3, 3], boot_card: bool, Kind::Flip(&BOOT_SCREENS), Nothing),
     field!([7, 3, 4], air_freq: bool, Kind::Flip(&AIR_833), Nothing), // VFO-18.3
     field!([7, 4, 1], backlight: u8, Kind::Round(BACKLIGHT_TIMES.len() as u8, backlight_text), Nothing),
     field!([7, 4, 2], special),
     field!([7, 4, 3], tx_light: bool, Kind::Flip(&ON_OFF), Nothing),
-    field!([7, 4, 4], wake_on: u8, Kind::Pick(&WAKE_ON), Nothing),
-    field!([7, 4, 5], keypad_light: u8, Kind::Pick(&KEYPAD_LIGHTS), Nothing),
+    field!([7, 4, 4], wake_on: u8, pick!(WAKE_ON), Nothing),
+    field!([7, 4, 5], keypad_light: u8, pick!(KEYPAD_LIGHTS), Nothing),
     field!([7, 4, 6], dim: bool, Kind::Flip(&ON_OFF), Nothing), // DISP-15.8
     field!([7, 4, 7], dim_off: u8, Kind::Round(DIM_OFF_TIMES.len() as u8, dim_off_text), Nothing), // DISP-15.9
     field!([7, 5, 1], key_beep: bool, Kind::Flip(&ON_OFF), Nothing),
@@ -599,38 +607,38 @@ static SETTINGS: [Setting; 111 + cfg!(feature = "bench") as usize] = [
     field!([7, 5, 3], alert_tones: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([7, 5, 4], arrival_tone: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([7, 5, 5], special), // APRS-6.1
-    field!([7, 5, 6], msg_vol: u8, Kind::Pick(&ferrite_core::tonegen::CHIME_VOLUMES), MsgVol),
+    field!([7, 5, 6], msg_vol: u8, pick!(ferrite_core::tonegen::CHIME_VOLUMES), MsgVol),
     field!([7, 5, 7], permit_on: bool, Kind::Flip(&ON_OFF), Permit), // TONE-21: OK opens its editor
-    field!([7, 6, 0], leds: u8, Kind::Pick(&LED_MODES), Nothing),
+    field!([7, 6, 0], leds: u8, pick!(LED_MODES), Nothing),
     field!([7, 7, 1], special),
     field!([7, 7, 2], special), // PWR-24: it acts (in or out) as it changes
     field!([7, 7, 3], lpm_below: u8, Kind::Level(10, 40, 10, pct_text), Nothing),
     field!([7, 8, 0], auto_off: u8, Kind::Round(AUTO_OFF_TIMES.len() as u8, auto_off_text), Nothing),
-    field!([7, 9, 0], menu_timeout: u8, Kind::Pick(&crate::settings::MENU_TIMEOUT_NAMES), Nothing),
+    field!([7, 9, 0], menu_timeout: u8, pick!(crate::settings::MENU_TIMEOUT_NAMES), Nothing),
     field!([8, 1, 0], tx_timeout: u8, Kind::Level(1, 20, 1, tx_timeout_text), TxTimeout),
     field!([8, 2, 1], vox: bool, Kind::Flip(&ON_OFF), Vox),
     field!([8, 2, 2], vox_level: u8, Kind::Level(1, 9, 1, vox_level_text), Vox),
     field!([8, 2, 3], vox_tail: u8, Kind::Round(VOX_TAILS.len() as u8, vox_tail_text), Vox),
     field!([8, 3, 0], mic_gain: u8, Kind::Level(1, ferrite_core::vox::MIC_MAX, 1, mic_gain_text), MicGain),
-    field!([8, 4, 0], end_tone: u8, Kind::Pick(&END_TONE_NAMES), SlotTones),
+    field!([8, 4, 0], end_tone: u8, pick!(END_TONE_NAMES), SlotTones),
     // 50-200 ms in 10 ms steps (DTMF-3)
     field!([8, 5, 3], dtmf_ms: u8, Kind::Level(50, 200, 10, dtmf_ms_text), TxTones),
     field!([8, 5, 4], dtmf_sidetone: bool, Kind::Flip(&ON_OFF), TxTones),
     // 0-1000 ms in 50 ms steps (DTMF-3)
     field!([8, 5, 5], dtmf_delay: u8, Kind::Level(0, 100, 5, dtmf_delay_text), TxTones),
-    field!([8, 6, 2], cw_id: u8, Kind::Pick(&CW_ID_MODES), TxTones),
+    field!([8, 6, 2], cw_id: u8, pick!(CW_ID_MODES), TxTones),
     field!([8, 7, 0], busy_default: bool, Kind::Flip(&ON_OFF), BusyDefault),
     field!([8, 8, 1], special),
-    field!([8, 8, 2], tail_mode: u8, Kind::Pick(&TAIL_MODES), SlotTones),
-    field!([8, 8, 3], tail_phase: u8, Kind::Pick(&TAIL_PHASES), TxTones),
+    field!([8, 8, 2], tail_mode: u8, pick!(TAIL_MODES), SlotTones),
+    field!([8, 8, 3], tail_phase: u8, pick!(TAIL_PHASES), TxTones),
     field!([8, 8, 6], tx_hpf: bool, Kind::Flip(&ON_OFF), AudioFilters), // SND-15
     field!([8, 8, 7], preemph: bool, Kind::Flip(&ON_OFF), AudioFilters),
     field!([8, 8, 8], rx_hpf: bool, Kind::Flip(&ON_OFF), AudioFilters),
     field!([8, 8, 9], deemph: bool, Kind::Flip(&ON_OFF), AudioFilters),
     field!([9, 1, 1], auto_lock: u8, Kind::Round(AUTO_LOCK_TIMES.len() as u8, auto_lock_text), Nothing), // KEY-20
-    field!([9, 1, 4], ptt_b: u8, Kind::Pick(&PTT_B_MODES), Nothing), // KEY-7.1
+    field!([9, 1, 4], ptt_b: u8, pick!(PTT_B_MODES), Nothing), // KEY-7.1
     field!([9, 2, 1], bt: bool, Kind::Flip(&ON_OFF), Nothing),
-    field!([9, 2, 3], cable_port: u8, Kind::Pick(&CABLE_PORTS), Nothing),
+    field!([9, 2, 3], cable_port: u8, pick!(CABLE_PORTS), Nothing),
     field!([9, 5, 0], sq_soft: bool, Kind::Flip(&["Chip", "Software"]), Nothing), // SQL-18.3, SQL-18.7: Chip first, the default
     field!([9, 9, 3], term_colour: bool, Kind::Flip(&ON_OFF), Nothing),
     field!([9, 9, 4], mcu_fixed: bool, Kind::Flip(&["Dynamic", "Fixed"]), Nothing), // PWR-26.5
@@ -1080,7 +1088,7 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             let v = (r.get)(s);
             match r.kind {
                 Kind::Flip(l) => pick(b, l, v),
-                Kind::Pick(l) => pick(b, l, v),
+                Kind::Pick(l) => pick(b, *l, v),
                 Kind::Round(_, text) | Kind::Level(_, _, _, text) => text(v, b),
                 Kind::Special => return None,
             }
