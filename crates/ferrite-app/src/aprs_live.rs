@@ -620,44 +620,63 @@ impl Default for AprsLive {
 }
 
 impl AprsLive {
-    pub const fn new() -> Self {
-        AprsLive {
-            heard: [const { Cell::new(None) }; HEARD_MAX as usize],
-            det: [const { Cell::new(None) }; DET],
-            out: [const { Cell::new(None) }; OUT],
-            next_id: Cell::new(1),
-            acks: [const { Cell::new(None) }; ACKS],
-            seen: [const { Cell::new((0, 0)) }; SEEN],
-            seen_at: Cell::new(0),
-            query: Cell::new(None),
-            general: Cell::new(None),
-            last_general: Cell::new(None),
-            dupes: [const { Cell::new((0, 0)) }; DUPES],
-            dupe_at: Cell::new(0),
-            digi: Cell::new(None),
-            digi_at: Cell::new(0),
-            last_digi: Cell::new(None),
-            last_auto: Cell::new(None),
-            reply_due: Cell::new(None),
-            replied: [const { Cell::new(None) }; REPLIED],
-            replied_at: Cell::new(0),
-            beacon_last: Cell::new(None),
-            beacon_now: Cell::new(false),
-            beacons: Cell::new(0),
-            after_voice: Cell::new(false),
-            waiting: Cell::new(false),
-            fix_wait: Cell::new(None),
-            on_since: Cell::new(None),
-            now_s: Cell::new(0),
-            echo: Cell::new(false),
-            echo_by: Cell::new(Buf::new()),
-            sent: SentLog::new(),
-            sent_key: Cell::new(0),
-            sending: Cell::new(Sending::Nothing),
-            readings: Cell::new((0, None, 0)),
-            notices: [const { Cell::new(None) }; NOTICES],
-            traffic: Traffic::new(),
-            malformed: Cell::new((0, 0)),
+    pub fn new() -> Self {
+        let mut s = core::mem::MaybeUninit::uninit();
+        // SAFETY: `init_at` writes every field (`init_fields!` checks).
+        unsafe {
+            Self::init_at(s.as_mut_ptr());
+            s.assume_init()
+        }
+    }
+
+    /// [`AprsLive::new`] written in place at `p` (SBAR-23: the store holding it is made in its static, never on the
+    /// stack). The arrays are written element by element; the all-zero parts from a constant (a memset).
+    ///
+    /// # Safety
+    /// `p` must be valid for writes and aligned.
+    #[inline(always)]
+    pub unsafe fn init_at(p: *mut Self) {
+        use ferrite_core::inplace::fill;
+        // SAFETY: the caller's.
+        unsafe {
+            ferrite_core::init_fields!(p, AprsLive {
+                heard => |q| fill(q, || Cell::new(None)),
+                det => |q| fill(q, || Cell::new(None)),
+                out => |q| fill(q, || Cell::new(None)),
+                next_id: Cell::new(1),
+                acks => |q| fill(q, || Cell::new(None)),
+                seen => |q| fill(q, || Cell::new((0, 0))),
+                seen_at: Cell::new(0),
+                query: Cell::new(None),
+                general: Cell::new(None),
+                last_general: Cell::new(None),
+                dupes => |q| fill(q, || Cell::new((0, 0))),
+                dupe_at: Cell::new(0),
+                digi: Cell::new(None),
+                digi_at: Cell::new(0),
+                last_digi: Cell::new(None),
+                last_auto: Cell::new(None),
+                reply_due: Cell::new(None),
+                replied => |q| fill(q, || Cell::new(None)),
+                replied_at: Cell::new(0),
+                beacon_last: Cell::new(None),
+                beacon_now: Cell::new(false),
+                beacons: Cell::new(0),
+                after_voice: Cell::new(false),
+                waiting: Cell::new(false),
+                fix_wait: Cell::new(None),
+                on_since: Cell::new(None),
+                now_s: Cell::new(0),
+                echo: Cell::new(false),
+                echo_by: Cell::new(Buf::new()),
+                sent: (const { SentLog::new() }),
+                sent_key: Cell::new(0),
+                sending: Cell::new(Sending::Nothing),
+                readings: Cell::new((0, None, 0)),
+                notices => |q| fill(q, || Cell::new(None)),
+                traffic: (const { Traffic::new() }),
+                malformed: Cell::new((0, 0)),
+            })
         }
     }
 
@@ -783,10 +802,7 @@ impl AprsLive {
     /// with `corrected` bytes repaired: its station says so (the station screen's Path row).
     pub fn note_fx25(&self, frame: &[u8], corrected: u8) {
         let Some(f) = Frame::parse(frame) else { return };
-        let mut call = Buf::<10>::new();
-        f.src.emit(&mut |c| {
-            call.push(&[c]);
-        });
+        let call = call_of(&f.src);
         if let Some(c) = self.det.iter().find(|c| c.get().is_some_and(|o| o.call == call)) {
             let mut d = c.get().unwrap();
             (d.fx25, d.known) = (corrected.saturating_add(1), d.known | DET_FX25);
@@ -1022,15 +1038,10 @@ impl AprsLive {
             // APRS-36: our own, digipeated back: the first time after a transmission, who repeated it
             let used = || f.digis().iter().rev().filter(|d| d.repeated);
             let station = used().find(|d| !d.call().starts_with(b"WIDE")).or_else(|| used().next());
-            let mut by = Buf::<10>::new();
-            if let Some(d) = station {
-                d.emit(&mut |c| {
-                    by.push(&[c]);
-                });
-            }
+            let by = station.map_or(Buf::new(), call_of);
             // APRS-53.1: a copy of our last beacon (its information field, unchanged by digipeaters): every
             // digipeater heard repeating it is kept with its Sent entry
-            if station.is_some() && f.info.iter().fold(0xFFFF, |h, &b| crc16(h, b)) == self.sent_key.get() {
+            if station.is_some() && crc_of(f.info) == self.sent_key.get() {
                 rx.changed |= self.sent.heard_by(by.as_bytes());
             }
             if station.is_some() && self.echo.get() {
@@ -1048,16 +1059,8 @@ impl AprsLive {
                 }
             }
         }
-        let mut call = Buf::<10>::new();
-        f.src.emit(&mut |c| {
-            call.push(&[c]);
-        });
-        let mut via = Buf::<10>::new();
-        if let Some(d) = f.digis().iter().rev().find(|d| d.repeated) {
-            d.emit(&mut |c| {
-                via.push(&[c]);
-            });
-        }
+        let call = call_of(&f.src);
+        let via = f.digis().iter().rev().find(|d| d.repeated).map_or(Buf::new(), call_of);
         let direct = if via.is_empty() { HEARD_DIRECT } else { 0 };
         let mut h = Heard { call, sym: Sym::Ht, pos: None, at_s: now_s, times: 1, row_at: NO_ROW, row_key: 0, seq: NO_SEQ, flags: HEARD_NOW | direct };
         let mut d = Det { call, known: DET_VIA | DET_FX25, via, course: None, alt_m: None, device: None, mic_e: 0, comment: Buf::new(), fx25: 0 };
@@ -1146,11 +1149,10 @@ impl AprsLive {
     /// replied to in the last [`REPLY_HOLD_S`] (APRS-57.2: two radios replying to each other stop at one each).
     /// One waits at a time: a second station in the delay gets none.
     fn auto_reply(&self, from: &Buf<10>, me: &[u8], now_s: u32, cfg: &AprsCfg) {
-        let base = |c: &[u8]| -> Buf<10> { Buf::from(c.split(|&b| b == b'-').next().unwrap_or(c)) };
         let ok = cfg.reply_on()
             && !cfg.reply_text().is_empty()
             && cfg.reply_matches(from.as_bytes())
-            && !base(from.as_bytes()).as_bytes().eq_ignore_ascii_case(base(me).as_bytes())
+            && !base_call(from.as_bytes()).eq_ignore_ascii_case(base_call(me))
             && crate::screens::contacts::service(from.as_bytes()).is_none()
             && self.reply_due.get().is_none()
             && !self.replied.iter().any(|r| r.get().is_some_and(|(c, at)| c == *from && now_s.wrapping_sub(at) < REPLY_HOLD_S));
@@ -1322,10 +1324,9 @@ impl AprsLive {
     /// an SSID is answered by that station with its own (we sent to VE7GPL, VE7GPL-7 acks), so that counts too
     /// (black and clear, Nov 23, 2026: the sender kept retrying a message the other radio had acked).
     fn acked(&self, from: &Buf<10>, id: &[u8], state: MsgState, rx: &mut Rx) {
-        let base = |c: &[u8]| -> Buf<10> { Buf::from(c.split(|&b| b == b'-').next().unwrap_or(c)) };
         let ours = |peer: &Buf<10>| {
             peer.as_bytes().eq_ignore_ascii_case(from.as_bytes())
-                || (!peer.as_bytes().contains(&b'-') && base(from.as_bytes()).as_bytes().eq_ignore_ascii_case(peer.as_bytes()))
+                || (!peer.as_bytes().contains(&b'-') && base_call(from.as_bytes()).eq_ignore_ascii_case(peer.as_bytes()))
         };
         for c in &self.out {
             if let Some(o) = c.get().filter(|o| ours(&o.peer) && num(o.id).as_bytes() == id) {
@@ -1585,7 +1586,7 @@ impl AprsLive {
         let len = Frame::new(me, dest, &path[..names.len().min(2)], info).and_then(|f| f.write(out)).unwrap_or(0);
         self.echo.set(self.echo.get() || len > 0);
         if what == "Beacon" && len > 0 {
-            self.sent_key.set(info.iter().fold(0xFFFF, |h, &b| crc16(h, b))); // APRS-53.1
+            self.sent_key.set(crc_of(info)); // APRS-53.1
         }
         Tick { len, what, ..t }
     }
@@ -1703,11 +1704,7 @@ fn status_info(info: &mut [u8]) -> Option<usize> {
 /// APRS-33's trace answer (`?APRST`, `?PING?`): the query's path as heard, `FROM>TO,DIGI1,DIGI2*` (the last
 /// digipeater that repeated it marked, as TNC2 text does).
 fn trace(f: &Frame, b: &mut Buf<67>) {
-    let put = |b: &mut Buf<67>, a: &Address| {
-        a.emit(&mut |c| {
-            b.push(&[c]);
-        })
-    };
+    let put = |b: &mut Buf<67>, a: &Address| b.push(call_of(a).as_bytes());
     put(b, &f.src);
     b.push(b">");
     put(b, &f.dest);
@@ -1816,6 +1813,27 @@ fn sym(table: u8, code: u8) -> Sym {
 }
 
 /// CRC-16/CCITT, one byte.
+/// A callsign without its SSID (`VE7GPL-7` -> `VE7GPL`).
+fn base_call(c: &[u8]) -> &[u8] {
+    c.split(|&b| b == b'-').next().unwrap_or(c)
+}
+
+/// A station's `CALL-SSID`, from its address (one copy of `Address::emit` for every caller).
+#[inline(never)]
+fn call_of(a: &Address) -> Buf<10> {
+    let mut b = Buf::new();
+    a.emit(&mut |c| {
+        b.push(&[c]);
+    });
+    b
+}
+
+/// APRS-53.1: a beacon's key, the CRC-16 of its information field.
+#[inline(never)]
+fn crc_of(info: &[u8]) -> u16 {
+    info.iter().fold(0xFFFF, |h, &b| crc16(h, b))
+}
+
 fn crc16(mut crc: u16, b: u8) -> u16 {
     crc ^= (b as u16) << 8;
     for _ in 0..8 {
@@ -1962,7 +1980,7 @@ mod tests {
         a.receive(&f[..n], 0, b"VE3XYZ", &AprsCfg::DEFAULT);
         let s = a.station(0).unwrap();
         assert_eq!((s.comment.as_bytes(), s.device), (&b"146.520"[..], Some(25)));
-        assert_eq!(uaprs::parse::MIC_E_DEVICES[25].1, "APRSdroid");
+        assert_eq!(uaprs::parse::mic_e_name(25), Some("APRSdroid"));
         let (f, n) = frame(b"VE7LSE-9", b"APRS", &[], b">QRT");
         a.receive(&f[..n], 30, b"VE3XYZ", &AprsCfg::DEFAULT);
         assert_eq!(a.station(0).unwrap().device, Some(25));

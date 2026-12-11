@@ -24,7 +24,7 @@ const _: () = assert!(LOCAL != NO_ZONE);
 pub const LOCAL_MAX: usize = 48;
 /// MENU 0 2 5's ranges in km (0 Off) and their names.
 pub const RANGES_KM: [u16; 6] = [0, 10, 20, 30, 50, 80];
-pub const RANGES: [&str; 6] = ["Off", "10 km", "20 km", "30 km", "50 km", "80 km"];
+pub const RANGES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\x0010 km\x0020 km\x0030 km\x0050 km\x0080 km\0");
 /// The default: 50 km (Alex, Oct 30, 2026: "i think it is on by default, and go with 50k by default").
 pub const DEFAULT_RANGE: u8 = 4;
 /// Moved this far in latitude or longitude (1e-7 degree: 0.009°, about 1 km north-south) from where the list was
@@ -193,9 +193,9 @@ fn leave<S: ChannelStore>(app: &mut App, store: &S) {
 /// Local has nothing to go to or scan (CHAN-34): the toast says why, "no position" or none in range.
 pub(crate) fn refuse(app: &mut App) {
     if app.local.state == State::NoPos {
-        app.show_toast(b"Local", b"no position", false);
+        app.toast_t(b"Local", txt!("no position"));
     } else {
-        app.show_toast(b"Local", b"no channels in range", false);
+        app.toast_t(b"Local", txt!("no channels in range"));
     }
 }
 
@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn members_within_the_range_nearest_first() {
         assert_eq!(crate::settings::Settings::DEFAULT.local, DEFAULT_RANGE);
-        assert_eq!((RANGES[DEFAULT_RANGE as usize], RANGES_KM[DEFAULT_RANGE as usize]), ("50 km", 50));
+        assert_eq!((RANGES.at(DEFAULT_RANGE as usize), RANGES_KM[DEFAULT_RANGE as usize]), ("50 km", 50));
         let (mut a, s) = (app(), Sample::new());
         assert_eq!(a.local.state(), State::Off, "nothing until the first tick");
         tick(&mut a, &s);

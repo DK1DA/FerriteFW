@@ -3,10 +3,10 @@
 //! and turn time. ▲▼ pick a row; the knob (and ◀▶, KEY-19) or OK changes it. Picking a preset sets the values;
 //! changing any value makes it Custom (from the preset's values). The speeds show in 0 6 4's units.
 
-use super::shared::ARROWS_UD;
 use super::{Cx, Hints, View};
 use crate::aprs::{SB_ANGLE, SB_FAST_10S, SB_FAST_KMH, SB_N, SB_NAMES, SB_SLOPE_5, SB_SLOW_KMH, SB_SLOW_MIN, SB_TURN_S};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
 use ferrite_core::keys::Key;
@@ -111,6 +111,6 @@ impl View for SmartBeacon {
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[("Knob", "Change"), (ARROWS_UD, "Row"), ("BACK", "Back")])
+        hints!("Knob" "Change", UD "Row", "BACK" "Back")
     }
 }

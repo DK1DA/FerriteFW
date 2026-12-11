@@ -16,6 +16,7 @@ use super::parts;
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{band_name, tone_text};
 use crate::{App, Screen};
@@ -355,9 +356,9 @@ impl View for Crossband {
 
     fn hints(self, app: &App) -> Hints {
         if running(app) {
-            Hints::new(&[("Any key", "Stop"), ("SIDE1", "Listen")])
+            hints!("Any key" "Stop", "SIDE1" "Listen")
         } else {
-            Hints::new(&[("Knob", "Change"), ("#", "Start"), ("BACK", "Back")])
+            hints!("Knob" "Change", "#" "Start", "BACK" "Back")
         }
     }
 }
@@ -578,18 +579,15 @@ fn render_running(app: &mut App, lcd: &mut impl Panel, x: &XbLive) {
         });
     }
     // The last pass, or this pass's timeout (XB-9).
+    let v = cells(&c, x);
     let mut line = Buf::<40>::new();
     if passing {
         mmss(x.pass_s as u32, &mut line);
         line.push(b" / ");
         mmss(c.timeout_10s as u32 * 10, &mut line);
     } else if x.last_dir != 0 {
-        let mut a = Buf::<16>::new();
-        super::scan::ago(x.idle_s as u32 * 1000, &mut a);
-        if a.as_bytes() != b"now" {
-            a.push(b" ago");
-        }
-        let _ = uwrite!(line, ", {}, ", super::activity::txt(a.as_bytes()));
+        // the "Last pass" cell's "12 s ago"
+        let _ = uwrite!(line, ", {}, ", super::activity::txt(v[3].as_bytes()));
         // (the direction is drawn before it)
         mmss(x.pass_s as u32, &mut line);
     } else {
@@ -613,7 +611,6 @@ fn render_running(app: &mut App, lcd: &mut impl Panel, x: &XbLive) {
     }
     strip(app, lcd, 6, x, c.side1, c.side2, passing);
     // Four cells, each always in its place (XB-17): passes, duty, next ID, last pass ("now" while passing).
-    let v = cells(&c, x);
     let cells = CELLS.iter().zip(v.iter().map(|b| b.as_bytes()));
     for (i, (l, val)) in cells.enumerate() {
         let (col, row) = (i as i32 % 2, i as i32 / 2);

@@ -579,7 +579,15 @@ pub fn txt(b: &[u8]) -> &str {
     core::str::from_utf8(b).unwrap_or("")
 }
 
-/// "2:47" (minutes and seconds).
+/// "2:47" (minutes and seconds), added to `b`. A shim over one formatting copy for every buffer size.
+#[inline]
 pub fn mmss<const N: usize>(s: u32, b: &mut ferrite_ui::text::Buf<N>) {
+    b.push(mmss16(s).as_bytes());
+}
+
+#[inline(never)]
+fn mmss16(s: u32) -> ferrite_ui::text::Buf<16> {
+    let mut b = ferrite_ui::text::Buf::new();
     let _ = ufmt::uwrite!(b, "{}:{}{}", s / 60, (s % 60) / 10, s % 10);
+    b
 }

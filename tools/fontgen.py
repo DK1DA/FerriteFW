@@ -93,13 +93,18 @@ class Font:
             recs.append((off, w, h, x, y, adv))
         return first, recs, bytes(bits)
 
-    def rust_source(self, name, section=None, rle=None, spi_at=None):
-        """Rust statics: the sorted code points, a glyph record per code point, the 4-bit pixels.
+    def codes(self):
+        """The font's code points, sorted (its `_CODES` table)."""
+        return sorted(self.glyphs, key=ord)
+
+    def rust_source(self, name, section=None, rle=None, spi_at=None, codes_of=None):
+        """Rust statics: the code points as runs (first, count), a glyph record per code point, the 4-bit pixels.
         `section`: a linker section for the data on the radio (host builds ignore it). `rle`: an encoder
         (mkassets.rle) to store each glyph run-length encoded, its rows decoded in turn (font4.rs). `spi_at`: the
         pixels' place in the name fonts' SPI part (ferrite#463, ferrite-ui names.rs): on the radio they are built in
-        only with the `name-fonts` feature (the reader and restorer images)."""
-        codes = sorted(self.glyphs, key=ord)
+        only with the `name-fonts` feature (the reader and restorer images). `codes_of`: an earlier font with the same
+        code points, whose `_CODES` table this one shares (ferrite#470: one copy)."""
+        codes = self.codes()
         bits, recs = bytearray(), []
         for ch in codes:
             adv, x, y, a, w, h = self.glyphs[ch]
@@ -120,7 +125,14 @@ class Font:
         rows = [", ".join(f"0x{b:02X}" for b in bits[i:i + 16]) + "," for i in range(0, len(bits), 16)]
         g = [f"    Glyph4 {{ off: {o}, w: {w}, h: {h}, x: {x}, y: {y}, adv: {a} }}, // {ch!r}"
              for (o, w, h, x, y, a), ch in zip(recs, codes)]
-        cp = [", ".join(f"0x{ord(c):02X}" for c in codes[i:i + 16]) + "," for i in range(0, len(codes), 16)]
+        runs = []  # the code points as runs: first, count (the font's `_CODES` table, font4.rs Font4::codes)
+        for c in map(ord, codes):
+            if runs and runs[-1][0] + runs[-1][1] == c:
+                runs[-1][1] += 1
+            else:
+                runs.append([c, 1])
+        flat = [v for r in runs for v in r]
+        cp = [", ".join(f"0x{v:02X}" for v in flat[i:i + 16]) + "," for i in range(0, len(flat), 16)]
         bits_attr, spi = attr, "None"
         if spi_at is not None:
             bits_attr = ['#[cfg(any(not(target_os = "none"), feature = "name-fonts"))]', *attr]
@@ -131,9 +143,9 @@ class Font:
                           *bits_attr, f"static {up}_BITS: [u8; {len(bits)}] = [", *("    " + r for r in rows), "];",
                           *(empty if spi != "None" else []),
                           *attr, f"static {up}_GLYPHS: [Glyph4; {len(recs)}] = [", *g, "];",
-                          *attr, f"static {up}_CODES: [u16; {len(codes)}] = [", *("    " + r for r in cp), "];",
+                          *([] if codes_of else [*attr, f"static {up}_CODES: [u16; {len(flat)}] = [", *("    " + r for r in cp), "];"]),
                           f"pub static {up}: Font4 = Font4 {{ line_h: {self.ascent + self.descent}, ascent: {self.ascent}, "
-                          f"rle: {str(bool(rle)).lower()}, codes: &{up}_CODES, glyphs: &{up}_GLYPHS, bits: &{up}_BITS, spi: {spi} }};", ""])
+                          f"rle: {str(bool(rle)).lower()}, codes: &{(codes_of or name).upper()}_CODES, glyphs: &{up}_GLYPHS, bits: &{up}_BITS, spi: {spi} }};", ""])
 
 
 def rgb565(c):

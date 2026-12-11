@@ -110,36 +110,36 @@ pub const CLOCKS: [&str; 2] = ["24 h", "12 h"];
 pub const AGC_MAX: u8 = 10;
 /// 0 1 3's choices: Off, then every 1 to 5 s (the priority check's period, SCAN).
 pub const SCAN_PRIOS: u8 = 6;
-pub const UNITS: [&str; 3] = ["Metric", "Imperial", "Nautical"];
-pub const LAYOUTS: [&str; 3] = ["Watch", "Single + scope", "Watch + activity"];
-pub const THEMES: [&str; 5] = ["Dark", "Daylight", "Night red", "Cyberpunk", "Colour"];
+pub const UNITS: ferrite_core::strtab::List = ferrite_core::strtab::List("Metric\0Imperial\0Nautical\0");
+pub const LAYOUTS: ferrite_core::strtab::List = ferrite_core::strtab::List("Watch\0Single + scope\0Watch + activity\0");
+pub const THEMES: ferrite_core::strtab::List = ferrite_core::strtab::List("Dark\0Daylight\0Night red\0Cyberpunk\0Colour\0");
 const _: () = assert!(THEMES.len() as u8 == ferrite_ui::theme::COLOR + 1);
 /// 0 7 1 2's choices (DISP-18.2): the Colour theme's colours, in [`ferrite_ui::theme::COLORS`]' order.
-pub const COLORS: [&str; 10] = ["Phosphor", "Amber", "Aurora", "Ice", "Plasma", "Neon", "Xenon", "Sodium", "Radium", "Ultraviolet"];
+pub const COLORS: ferrite_core::strtab::List = ferrite_core::strtab::List("Phosphor\0Amber\0Aurora\0Ice\0Plasma\0Neon\0Xenon\0Sodium\0Radium\0Ultraviolet\0");
 const _: () = assert!(COLORS.len() == ferrite_ui::theme::COLORS.len());
 pub const PIN_MODES: [&str; 3] = ["Off", "At power on", "Power on + unlock"];
 pub const ON_OFF: [&str; 2] = ["Off", "On"];
 /// Power-on message (0 7 3 2): what the logo screen shows under the version (BOOT-9).
-pub const POWER_ON: [&str; 3] = ["Off", "Callsign", "Text"];
+pub const POWER_ON: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Callsign\0Text\0");
 /// Boot screen (0 7 3 3).
 pub const BOOT_SCREENS: [&str; 2] = ["Logo", "Owner card"];
 /// 0 7 3 4 (VFO-18.3): how the airband's 8.33 kHz channels show: by ICAO channel name, or by frequency.
 pub const AIR_833: [&str; 2] = ["ICAO name", "Frequency"];
 /// The cable port (0 9 2 3, TERM-2): auto picks from the first bytes; the others force one.
-pub const CABLE_PORTS: [&str; 3] = ["Auto", "Link", "Terminal"]; // KISS on the cable is 0 5 8 alone (decision 386)
+pub const CABLE_PORTS: ferrite_core::strtab::List = ferrite_core::strtab::List("Auto\0Link\0Terminal\0"); // KISS on the cable is 0 5 8 alone (decision 386)
 /// 0 5 8's values (KISS-6): which port is the KISS TNC.
 pub const KISS_PORTS: [&str; 3] = ["Off", "Cable", "Bluetooth"];
 /// 0 5 3's values (APRS-29.2): what slot C does for APRS. Off, Tracker (beacons only), On (APRS mode), KISS (a TNC
 /// for an app, on 0 5 8's port).
 /// 0 4 2 5 (DEC-23): the speeds the chip's modem receives.
-pub const PAGER_SPEEDS: [&str; 3] = ["1200", "2400", "512"];
+pub const PAGER_SPEEDS: ferrite_core::strtab::List = ferrite_core::strtab::List("1200\x002400\x00512\0");
 pub const APRS_MODES: [&str; 5] = ["Off", "Tracker", "On", "KISS", "Pager"];
 /// DEC-20: 0 5 3's values as Pager's toast names what it turned off.
 pub const APRS_WAS: [&str; 5] = ["", "Tracker", "APRS", "KISS", ""];
 /// 0 5 8's values (KISS-6.1): the KISS port, by `kiss_port`'s numbers (1 cable, 2 Bluetooth).
 pub const KISS_VIA: [&str; 2] = ["Cable", "Bluetooth"];
 /// 0 5 9 7 (WATCH-17.3, decision 295): who wins a chip shared with the APRS slot. 0, the default, APRS first.
-pub const APRS_SHARE: [&str; 2] = ["APRS first", "A\u{b7}B first"];
+pub const APRS_SHARE: ferrite_core::strtab::List = ferrite_core::strtab::List("APRS first\0A\u{b7}B first\0");
 
 /// SAT-22 (decision 341): the satellite options' minimum elevation, whole degrees: a pass whose highest point is
 /// lower isn't listed. 10° to start.
@@ -265,8 +265,9 @@ pub struct Settings {
     pub scope_line: u8,
     pub scope_wf: bool,
     pub scope_mode: u8,
-    /// 0 9 9 3: the cable terminal in ANSI colour (TERM-18); off, reverse video and bold only.
-    pub term_colour: bool,
+    /// Unused, kept so the record's length stays: it held 0 9 9 3's Terminal colour (TERM-18) until the VT100
+    /// pages went (Dec 10, 2026). Never read; whatever an older record left there has no effect.
+    pub spare_colour: u8,
     /// 0 5 3: APRS mode, slot C as the APRS slot (APRS-15 – APRS-22; the takeover itself comes in milestone 5).
     pub aprs_mode: bool,
     /// Message text is typed predictively (TEXT-10); hold \* switches, and the choice is kept for the next one.
@@ -297,7 +298,7 @@ pub struct Settings {
     pub show_hidden: bool,
     /// 0 9 3 2: channel-only mode (PIN-5): no V/M, MENU 0 or editing; hold # leaves it.
     pub chan_only: bool,
-    /// Cable log (0 9 9 5, TERM-28): the plain log on the cable in the normal build, until a byte arrives. Its
+    /// Cable log (0 9 9 4, TERM-28): the plain log on the cable in the normal build, until a byte arrives. Its
     /// bit was Follow's (0 1 6 2 then, dropped in decision 81), so the saved flag bits after it keep their places.
     pub cable_log: bool,
     /// 0 5 5 4: APRS beacons send the fixed position even with a GPS fix (APRS-31; the bit was Follow return's,
@@ -351,7 +352,7 @@ pub struct Settings {
     pub scan_return_hit: bool,
     /// 0 7 5 6: the message sound's own volume (`tonegen::CHIME_LEVELS`; APRS-6.2).
     pub msg_vol: u8,
-    /// 0 9 9 4: the MCU clock (PWR-26.5): false Dynamic (24 MHz at rest, the build's speed while something needs
+    /// 0 9 9 3: the MCU clock (PWR-26.5): false Dynamic (24 MHz at rest, the build's speed while something needs
     /// it), true Fixed (always the build's speed, as before the governor).
     pub mcu_fixed: bool,
     /// 0 9 5: who decides the squelch: false the chip's own with stock's debounce (the default since SQL-18.7),
@@ -430,7 +431,7 @@ pub struct Settings {
 }
 
 /// 0 9 1 4 (KEY-7.7): what PTT B does. Only these two for now; a tool or quick setting may join them later.
-pub const PTT_B_MODES: [&str; 2] = ["Slot B", "Off"];
+pub const PTT_B_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Slot B\0Off\0");
 
 /// 0 7 4 7 (DISP-15.9): how long a dimmed screen stays dimmed before it goes dark, minutes (0 never).
 pub const DIM_OFF_TIMES: [u8; 6] = [0, 1, 5, 15, 30, 60];
@@ -440,26 +441,26 @@ pub const OWNER_MAX: [usize; 3] = [20, 20, 40];
 
 /// 0 7 9's choices, seconds (0 never; MENU-28) and names. 30 s by default.
 pub const MENU_TIMEOUTS_S: [u8; 6] = [0, 10, 20, 30, 45, 60];
-pub const MENU_TIMEOUT_NAMES: [&str; 6] = ["Off", "10 s", "20 s", "30 s", "45 s", "60 s"];
+pub const MENU_TIMEOUT_NAMES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\x0010 s\x0020 s\x0030 s\x0045 s\x0060 s\0");
 /// 0 1 6 1's choices, seconds (WATCH-6) and names. 1 min by default.
 pub const PAUSE_TIMES_S: [u16; 3] = [30, 60, 300];
-pub const PAUSE_TIME_NAMES: [&str; 3] = ["30 s", "1 min", "5 min"];
+pub const PAUSE_TIME_NAMES: ferrite_core::strtab::List = ferrite_core::strtab::List("30 s\x001 min\x005 min\0");
 /// 0 2 4's choices (CHAN-33).
-pub const CHANNEL_DISPLAY: [&str; 3] = ["Name", "Number", "Frequency"];
+pub const CHANNEL_DISPLAY: ferrite_core::strtab::List = ferrite_core::strtab::List("Name\0Number\0Frequency\0");
 
 /// 0 6 8's values (GPS-4, GPS-14).
-pub const GPS_RXTX: [&str; 4] = ["Never", "Receive", "Transmit", "Both"];
+pub const GPS_RXTX: ferrite_core::strtab::List = ferrite_core::strtab::List("Never\0Receive\0Transmit\0Both\0");
 /// The arrival alarm's radii in metres (0 6 7, GPS-12): off, then 50 m to 1 km.
 pub const ARRIVAL_M: [u16; 6] = [0, 50, 100, 200, 500, 1000];
 
 /// 0 8 8 2's values: bit 0 receive, bit 1 transmit.
-pub const TAIL_MODES: [&str; 4] = ["Off", "Receive", "Transmit", "Both"];
+pub const TAIL_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Receive\0Transmit\0Both\0");
 /// 0 8 8 3's values (TONE-5).
-pub const TAIL_PHASES: [&str; 4] = ["55 Hz", "120\u{b0}", "180\u{b0}", "240\u{b0}"];
+pub const TAIL_PHASES: ferrite_core::strtab::List = ferrite_core::strtab::List("55 Hz\x00120\u{b0}\x00180\u{b0}\x00240\u{b0}\0");
 /// 0 8 4's values (TONE-10), as `tonegen::END_TONES`.
-pub const END_TONE_NAMES: [&str; 6] = ["Off", "Beep", "Two-tone up", "Two-tone down", "Chirp", "Quindar"];
+pub const END_TONE_NAMES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Beep\0Two-tone up\0Two-tone down\0Chirp\0Quindar\0");
 /// 0 8 6 2's values (VOX-12).
-pub const CW_ID_MODES: [&str; 3] = ["Off", "Every 10 min", "On unkey"];
+pub const CW_ID_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Every 10 min\0On unkey\0");
 
 /// 0 8 8 1's values (TONE-16).
 /// 0 8 2 3's VOX tails, in 100 ms (VOX-5: 2 s by default, as nicFW's VOX Tail).
@@ -471,7 +472,7 @@ pub const TONE_LEVELS: [&str; 3] = ["Low", "Normal", "High"];
 /// 0 7 4 1's values, seconds (0 never).
 pub const BACKLIGHT_TIMES: [u16; 9] = [0, 5, 10, 15, 30, 60, 120, 300, 600];
 /// 0 7 4 4's values (DISP-15).
-pub const WAKE_ON: [&str; 3] = ["Keys", "Keys and RX", "Keys, RX and TX"];
+pub const WAKE_ON: ferrite_core::strtab::List = ferrite_core::strtab::List("Keys\0Keys and RX\0Keys, RX and TX\0");
 /// The daylight theme's index in [`THEMES`] (HOME-17: the quick menu's PTT B steps to it after night red).
 pub const DAYLIGHT: u8 = 1;
 /// The night red theme's index in [`THEMES`] (DISP-23: its own brightness).
@@ -483,16 +484,16 @@ pub const GPS_OFF: u8 = 0;
 pub const GPS_ON: u8 = 1;
 pub const GPS_AUTO: u8 = 2;
 /// 0 6 1's values in menu order (Off, Auto, On), and the stored value of each.
-pub const GPS_MODES: [&str; 3] = ["Off", "Auto", "On"];
+pub const GPS_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Auto\0On\0");
 pub const GPS_ORDER: [u8; 3] = [GPS_OFF, GPS_AUTO, GPS_ON];
 /// 0 7 7 2 (PWR-24): Low Power Mode.
 pub const LPM_MODES: [&str; 3] = ["Off", "On", "Auto"];
 /// 0 7 7 3 (PWR-24.3): the battery % Auto enters below.
 pub const LPM_BELOW: [u8; 4] = [10, 20, 30, 40];
-pub const KEYPAD_LIGHTS: [&str; 4] = ["Off", "With screen", "On key press", "Always"];
+pub const KEYPAD_LIGHTS: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0With screen\0On key press\0Always\0");
 /// 0 7 6's values: the heartbeat is the dark-screen flash in the battery's colour. Short enough for the menu's
 /// value column and the terminal's `set` (24 characters).
-pub const LED_MODES: [&str; 3] = ["Off", "RX and TX", "RX, TX, heartbeat"];
+pub const LED_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0RX and TX\0RX, TX, heartbeat\0");
 /// 0 7 8's values, minutes (0 off).
 pub const AUTO_OFF_TIMES: [u16; 5] = [0, 30, 60, 120, 240];
 /// 0 9 1 1's values, seconds (0 off).
@@ -522,10 +523,12 @@ impl Lock {
 /// 0 3 1 1's values (SCOPE-9).
 pub const SCOPE_BAR_COUNTS: [u8; 4] = [30, 60, 120, 240];
 /// 0 3 1 4's values (SCOPE-10).
-pub const SCOPE_TRIGGERS: [&str; 3] = ["Off", "Monitor", "Log"];
+pub const SCOPE_TRIGGERS: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Monitor\0Log\0");
 
 /// 0 6 3's values.
 pub const COORD_FORMATS: [&str; 4] = ["Decimal", "DDM", "DMS", "Grid square"];
+/// [`COORD_FORMATS`] as the menu and the screens read them (one string).
+pub const COORD_FORMAT_LIST: ferrite_core::strtab::List = ferrite_core::strtab::List("Decimal\0DDM\0DMS\0Grid square\0");
 /// Up to 8 SAME location codes (WX-10).
 pub const SAME_CODES: usize = 8;
 
@@ -634,7 +637,7 @@ impl Settings {
         scope_line: 0,
         scope_wf: true, // SCOPE-6: on for a fresh setup or a reset; a saved Off stays Off (decision 533)
         scope_mode: 0,
-        term_colour: false,
+        spare_colour: 0,
         aprs_mode: false,
         predictive: true,
         lpm: 2, // PWR-24.1: Auto by default (Alex, Oct 21, 2026)
@@ -814,7 +817,7 @@ impl Settings {
 
     /// WATCH-6: the pause as 0 1 6 1 shows it ("30 s", "1 min", "5 min"), for the toast.
     pub fn pause_name(&self) -> &'static str {
-        PAUSE_TIME_NAMES[(self.pause_time as usize).min(PAUSE_TIME_NAMES.len() - 1)]
+        PAUSE_TIME_NAMES.at((self.pause_time as usize).min(PAUSE_TIME_NAMES.len() - 1))
     }
 
     /// APRS-6.2: the message sound's DAC level.
@@ -948,4 +951,10 @@ pub fn tz_text(q: i8, b: &mut Buf<16>) {
             let _ = uwrite!(b, ":{}", (a % 4) * 15);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn coord_format_list_matches() {
+    assert!(COORD_FORMAT_LIST.iter().eq(COORD_FORMATS));
 }

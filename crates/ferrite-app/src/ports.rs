@@ -7,7 +7,7 @@
 //!   writes are serialised (a `WRITE`, `DELETE` or `BEGIN` from one port while the other is mid-write answers
 //!   `busy`), remote PTT has one keyer at a time (the other port's key-up and keepalives are refused; either may
 //!   send `KEY` off), and the firmware's debug requests go one at a time.
-//! - **One terminal**, held by one port at a time (RAM: a second VT100 screen state isn't worth it; the link's `CMD`
+//! - **One terminal**, held by one port at a time (RAM: a second terminal state isn't worth it; the link's `CMD`
 //!   runs the same command lines on either port). The cable always wins: physical access (LINK-7), and the way
 //!   back if a phone left it open. Bluetooth takes it when the cable's terminal is closed; while the cable has
 //!   it, Bluetooth's terminal bytes are dropped. A link session never takes or blocks the terminal.

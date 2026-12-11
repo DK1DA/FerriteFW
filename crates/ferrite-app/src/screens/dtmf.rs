@@ -14,6 +14,7 @@ use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::data::{Dtmf, Op, DTMF_MEMS};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
 use ferrite_core::keys::Key;
@@ -52,7 +53,7 @@ impl DtmfPad {
 /// Sends what the dialer holds on the active slot: the transmit checks first (DTMF-1).
 fn send(app: &mut App, d: &Dtmf) {
     if d.len == 0 {
-        return app.show_toast(b"DTMF", b"type digits first", false);
+        return app.toast_t(b"DTMF", txt!("type digits first"));
     }
     let mut t = Buf::<16>::new();
     d.text(&mut t);
@@ -69,8 +70,8 @@ fn keep(app: &mut App, s: DtmfPad, store: &impl ChannelStore) {
             let _ = uwrite!(b, "memory {}", i + 1);
             app.show_toast(b"DTMF saved", b.as_bytes(), false);
         }
-        Some(_) if s.digits.len == 0 => app.show_toast(b"DTMF", b"type digits first", false),
-        _ => app.show_toast(b"DTMF memories", b"all 16 are used", false),
+        Some(_) if s.digits.len == 0 => app.toast_t(b"DTMF", txt!("type digits first")),
+        _ => app.toast_t(b"DTMF memories", txt!("all 16 are used")),
     }
 }
 
@@ -115,12 +116,12 @@ impl View for DtmfPad {
                 }
                 (Key::Star, Short) if data.dtmf(s.cur).is_some() => {
                     data.request(Op::Dtmf(s.cur, None));
-                    app.show_toast(b"DTMF memory", b"cleared", false);
+                    app.toast_t(b"DTMF memory", txt!("cleared"));
                 }
                 (Key::Hash, Short) if data.dtmf(s.cur).is_some() => {
                     return super::text::open(app, super::text::TextFor::DtmfName(s.cur), store);
                 }
-                (Key::Hash, Short) => return app.show_toast(b"Empty memory", b"type digits first", false),
+                (Key::Hash, Short) => return app.toast_t(b"Empty memory", txt!("type digits first")),
                 (Key::Exit, Short) => return app.back(),
                 _ => return,
             }
@@ -207,9 +208,9 @@ impl View for DtmfPad {
 
     fn hints(self, _: &App) -> Hints {
         if self.list {
-            Hints::new(&[("OK", "Open"), ("#", "Name"), ("*", "Clear")])
+            hints!("OK" "Open", "#" "Name", "*" "Clear")
         } else {
-            Hints::new(&[("0-9 * #", "Type"), ("OK", "Send"), ("BACK", "Delete")])
+            hints!("0-9 * #" "Type", "OK" "Send", "BACK" "Delete")
         }
     }
 }

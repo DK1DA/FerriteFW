@@ -53,7 +53,7 @@ macro_rules! no {
 }
 
 /// A refusal or usage line when the text pack is missing (UPD-22).
-const NO_PACK: &[u8] = b"refused (the text pack is missing: install this version's update file again)";
+pub(crate) const NO_PACK: &[u8] = b"refused (the text pack is missing: install this version's update file again)";
 
 /// A message's argument: a number, text as written, or bytes from the user (non-printing ones shown as `?`).
 #[derive(Clone, Copy)]
@@ -1187,8 +1187,8 @@ fn path(t: &mut Toks) -> Result<([u8; 3], usize), No> {
 /// The item's name ("Theme").
 fn path_name(p: &[u8]) -> &'static str {
     match p {
-        [g, x] => groups::items(*g, 0)[*x as usize - 1].name(),
-        [g, s, x] => groups::items(*g, *s)[*x as usize - 1].name(),
+        [g, x] => groups::items(*g, 0).at(*x as usize - 1).name(),
+        [g, s, x] => groups::items(*g, *s).at(*x as usize - 1).name(),
         _ => "",
     }
 }
@@ -1208,8 +1208,8 @@ fn value(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> bool {
         Some(d) => d,
         None => {
             let e = match p {
-                [g, x] => groups::items(*g, 0)[*x as usize - 1],
-                [g, s, x] => groups::items(*g, *s)[*x as usize - 1],
+                [g, x] => groups::items(*g, 0).at(*x as usize - 1),
+                [g, s, x] => groups::items(*g, *s).at(*x as usize - 1),
                 _ => return false,
             };
             b.set(e.value().as_bytes());

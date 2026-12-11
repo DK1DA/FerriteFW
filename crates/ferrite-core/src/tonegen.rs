@@ -79,13 +79,30 @@ fn morse(c: u8) -> u16 {
     ];
     const DIGITS: [&[u8]; 10] =
         [b"-----", b".----", b"..---", b"...--", b"....-", b".....", b"-....", b"--...", b"---..", b"----."];
-    let pat: &[u8] = match c.to_ascii_uppercase() {
-        b'A'..=b'Z' => LETTERS[(c.to_ascii_uppercase() - b'A') as usize],
-        b'0'..=b'9' => DIGITS[(c - b'0') as usize],
-        b'/' => b"-..-.",
-        _ => return 0,
+    const fn pack(pat: &[u8]) -> u16 {
+        let (mut v, mut i) = (0, pat.len());
+        while i > 0 {
+            i -= 1;
+            v = v << 2 | if pat[i] == b'-' { 3 } else { 1 };
+        }
+        v
+    }
+    /// A-Z then 0-9, packed when built: the patterns' text never reaches the flash.
+    const PACKED: [u16; 36] = {
+        let mut t = [0; 36];
+        let mut i = 0;
+        while i < 36 {
+            t[i] = pack(if i < 26 { LETTERS[i] } else { DIGITS[i - 26] });
+            i += 1;
+        }
+        t
     };
-    pat.iter().rev().fold(0, |acc, &e| acc << 2 | if e == b'-' { 3 } else { 1 })
+    match c.to_ascii_uppercase() {
+        b'A'..=b'Z' => PACKED[(c.to_ascii_uppercase() - b'A') as usize],
+        b'0'..=b'9' => PACKED[26 + (c - b'0') as usize],
+        b'/' => const { pack(b"-..-.") },
+        _ => 0,
+    }
 }
 
 /// The CW keying of `text`: (key down?, ms) steps, gaps included, at `wpm`. Characters CW can't send are
@@ -213,7 +230,7 @@ const fn pad<const N: usize>(n: [(u16, u16); N]) -> [(u16, u16); CHIME_STEPS] {
 /// APRS-6.1: 0 7 5 6's message volumes as DAC levels (+6 dB a step; 11 is the DAC's full swing), and names. Max
 /// by default: the volume knob after the amp's input still sets how loud it is (SND-2).
 pub const CHIME_LEVELS: [u8; 4] = [8, 9, 10, 11];
-pub const CHIME_VOLUMES: [&str; 4] = ["Low", "Mid", "High", "Max"];
+pub const CHIME_VOLUMES: crate::strtab::List = crate::strtab::List("Low\0Mid\0High\0Max\0");
 
 pub const CHIME_NAMES: [&str; 6] = ["Off", "Ding", "Mail", "Packet", "Droid", "Pager"];
 /// Packet: Alex, Oct 22, 2026 ("default to packet"; decision 244, a default to review before the first release).

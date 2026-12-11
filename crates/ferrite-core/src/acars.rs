@@ -254,43 +254,43 @@ const fn l(code: &[u8; 2], tag: &'static str, meaning: &'static str) -> Label {
     Label { code: *code, tag, meaning }
 }
 
-/// The labels Ferrite names, in code order for the binary search. A `const`: read only when a screen draws, so in
-/// the slow flash with the other unnamed constants.
-pub const LABELS: [Label; 33] = [
-    l(b"10", "AIRL", "Airline: free text"),
-    l(b"5U", "WX", "Weather request"),
-    l(b"5Z", "AIRL", "Airline designated"),
-    l(b"80", "OOOI", "OOOI/position"),
-    l(b"A1", "ATC", "Oceanic clearance"),
-    l(b"A3", "ATC", "Departure clearance"),
-    l(b"A9", "ATIS", "ATIS report"),
-    l(b"AA", "ATC", "FANS CPDLC"),
-    l(b"B1", "ATC", "Oceanic clearance request"),
-    l(b"B3", "ATC", "Departure clearance request"),
-    l(b"B6", "ADS", "ADS-C report"),
-    l(b"BA", "ATC", "FANS CPDLC"),
-    l(b"C1", "PRT", "To the cockpit printer"),
-    l(b"H1", "TEXT", "Message to/from crew"),
-    l(b"MA", "MIAM", "MIAM data"),
-    l(b"Q0", "TEST", "Link test"),
-    l(b"Q1", "OOOI", "Departure/arrival report"),
-    l(b"Q2", "ETA", "ETA report"),
-    l(b"Q3", "TIME", "Clock update"),
-    l(b"Q7", "DLAY", "Delay report"),
-    l(b"QA", "OUT", "Out, with fuel"),
-    l(b"QB", "OFF", "Off report"),
-    l(b"QC", "ON", "On report"),
-    l(b"QD", "IN", "In, with fuel"),
-    l(b"QE", "OUT", "Out, with destination"),
-    l(b"QF", "OFF", "Off, with destination"),
-    l(b"QM", "IN", "Arrival information"),
-    l(b"QN", "DIV", "Diversion report"),
-    l(b"RA", "PRT", "To the cockpit printer"),
-    l(b"SA", "LINK", "Media advisory"),
-    l(b"SQ", "SQ", "Ground station squitter"),
-    l(b"_j", "ACK", "No information"),
-    l(b"_\x7f", "ACK", "General response"),
-];
+/// The labels Ferrite names, in code order: "code tag meaning", each NUL-ended (one string, not 20-byte rows of
+/// slices). A `const`: read only when a screen draws, so in the slow flash with the other unnamed constants.
+pub const LABELS: &str = concat!(
+    "10 AIRL Airline: free text\0",
+    "5U WX Weather request\0",
+    "5Z AIRL Airline designated\0",
+    "80 OOOI OOOI/position\0",
+    "A1 ATC Oceanic clearance\0",
+    "A3 ATC Departure clearance\0",
+    "A9 ATIS ATIS report\0",
+    "AA ATC FANS CPDLC\0",
+    "B1 ATC Oceanic clearance request\0",
+    "B3 ATC Departure clearance request\0",
+    "B6 ADS ADS-C report\0",
+    "BA ATC FANS CPDLC\0",
+    "C1 PRT To the cockpit printer\0",
+    "H1 TEXT Message to/from crew\0",
+    "MA MIAM MIAM data\0",
+    "Q0 TEST Link test\0",
+    "Q1 OOOI Departure/arrival report\0",
+    "Q2 ETA ETA report\0",
+    "Q3 TIME Clock update\0",
+    "Q7 DLAY Delay report\0",
+    "QA OUT Out, with fuel\0",
+    "QB OFF Off report\0",
+    "QC ON On report\0",
+    "QD IN In, with fuel\0",
+    "QE OUT Out, with destination\0",
+    "QF OFF Off, with destination\0",
+    "QM IN Arrival information\0",
+    "QN DIV Diversion report\0",
+    "RA PRT To the cockpit printer\0",
+    "SA LINK Media advisory\0",
+    "SQ SQ Ground station squitter\0",
+    "_j ACK No information\0",
+    "_\x7f ACK General response\0",
+);
 
 /// What a data report is (ACARS-4.3): a name, or an H1 sub-label Ferrite doesn't name ("data (#XXX)").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -406,11 +406,16 @@ const UNKNOWN: Label = l(b"??", "MSG", "Unknown label");
 
 /// What label `code` (as received, DEL and all) is.
 pub fn label(code: [u8; 2]) -> Label {
-    match LABELS.binary_search_by(|x| x.code.cmp(&code)) {
-        Ok(i) => LABELS[i],
-        Err(_) if code[0].is_ascii_digit() => AIRLINE,
-        Err(_) => UNKNOWN,
-    }
+    labels().find(|x| x.code == code).unwrap_or(if code[0].is_ascii_digit() { AIRLINE } else { UNKNOWN })
+}
+
+/// [`LABELS`]' rows.
+fn labels() -> impl Iterator<Item = Label> {
+    crate::strtab::items(LABELS).filter_map(|r| {
+        let b = r.as_bytes();
+        let (tag, meaning) = r.get(3..)?.split_once(' ')?;
+        Some(Label { code: [*b.first()?, *b.get(1)?], tag, meaning })
+    })
 }
 
 // ---- messages -----------------------------------------------------------------------------------------------------
@@ -933,11 +938,13 @@ mod tests {
         assert_eq!(f.text().len(), TEXT_MAX);
     }
 
-    /// ACARS-10: the label table, sorted for its search; other numbered labels are airlines'.
+    /// ACARS-10: the label table, sorted; other numbered labels are airlines'.
     #[test]
     fn labels_are_sorted_and_found() {
-        assert!(LABELS.windows(2).all(|w| w[0].code < w[1].code));
-        assert!(LABELS.iter().all(|l| !l.tag.is_empty() && l.tag.len() <= 4 && l.meaning.len() <= 28));
+        let all: std::vec::Vec<Label> = labels().collect();
+        assert_eq!(all.len(), crate::strtab::items(LABELS).count(), "every row reads");
+        assert!(all.windows(2).all(|w| w[0].code < w[1].code));
+        assert!(all.iter().all(|l| !l.tag.is_empty() && l.tag.len() <= 4 && l.meaning.len() <= 28));
         assert_eq!(label(*b"H1").meaning, "Message to/from crew");
         assert_eq!(label(*b"5Z").tag, "AIRL");
         assert_eq!(label(*b"47").meaning, "Airline defined");

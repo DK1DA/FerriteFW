@@ -18,6 +18,7 @@
 
 use crate::bus::{BusyDelay, Flash};
 use core::cell::Cell;
+use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
@@ -237,7 +238,7 @@ pub static STORE: OnceLock<Shared> = OnceLock::new();
 
 /// Starts the flash and makes the store (not mounted yet: the caller awaits `mount_now`); the chip's JEDEC ID
 /// and size, or None when it didn't answer (the self-test's SPI flash check).
-#[inline(never)] // SBAR-23: the store is built on this frame's stack before it moves to its static
+#[inline(never)] // SBAR-23: the store is made in place (in its static), so this frame stays small
 pub fn make() -> (Option<(u32, u32)>, &'static Store) {
     // SAFE-1.5: a restart (a fault, a hang, the updater) doesn't reset the chip: a program or erase started before it
     // may still be running, and a busy chip ignores the ID read. Woken, then waited for (busy-polled, as stock waits)
@@ -265,7 +266,12 @@ pub fn make() -> (Option<(u32, u32)>, &'static Store) {
     };
     let size = id.map_or(0, |i| i.1);
     let sus = id.and_then(|i| sus_of((i.0 >> 16) as u8)); // SAFE-1.3
-    let store: &'static Store = cortex_m::singleton!(: Store = FlashStore::new(Chip { spi, size, active: false, sus }, RadioData::new())).unwrap();
+    // SBAR-23: made in place in its static (`FlashStore::init`), never on the stack: built here and then moved, it
+    // took a 30 KB frame on tx-bench, over the stack's room with the UI task's below it (a restart at every
+    // power-on, Dec 10, 2026). `tools/stackcheck.py` fails a build whose `make` frame grows back.
+    let slot = cortex_m::singleton!(: MaybeUninit<Store> = MaybeUninit::uninit()).unwrap();
+    // SAFETY: `RadioData::init_at` writes the whole RadioData.
+    let store: &'static Store = unsafe { Store::init(slot, Chip { spi, size, active: false, sus }, |d| RadioData::init_at(d)) };
     store.set_deferred(true);
     let _ = STORE.init(Shared(store));
     (id, store)

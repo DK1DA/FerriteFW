@@ -118,13 +118,16 @@ use ferrite_ui::gfx::{Gfx as _, BG};
 use ferrite_ui::panel::Panel;
 use ferrite_ui::text::Buf;
 use ferrite_ui::widgets as w;
-pub use shared::{Cx, Hints};
+pub use shared::{Cx, HintList, Hints};
 
 /// SAFE-14's popup head: home keeps drawing under it (it lasts as long as PTT is held).
 pub(crate) const STUCK_HEAD: &[u8] = b"PTT stuck";
 
 /// Which screen is up, with its state. One variant per screen module.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// No `PartialEq` outside the tests (ferrite#470: the derived one was built twice, about 3 KB, for a handful of
+/// comparisons): compare a variant with `matches!`.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub enum Screen {
     /// Home (chapter 6): stateless, so a plain variant.
     Home,
@@ -415,8 +418,16 @@ impl Screen {
         each!(self, s => s.render(app, lcd, cx))
     }
 
-    pub(crate) fn hints(self, app: &App) -> Hints {
-        each!(self, s => s.hints(app))
+    /// The hint bar's pairs (KEY-9): the screen's packed set, or the list the few screens that build theirs make.
+    pub(crate) fn hints(self, app: &App) -> HintList {
+        match self {
+            Screen::Home => home::Home.hint_list(app),
+            Screen::Entry(s) => s.hint_list(),
+            Screen::Text(s) => s.hint_list(app),
+            Screen::Compose(s) => s.hint_list(app),
+            Screen::Pin(s) => s.hint_list(),
+            _ => each!(self, s => s.hints(app)).list(),
+        }
     }
 }
 

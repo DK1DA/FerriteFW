@@ -9,7 +9,7 @@ use crate::screens::nav::Dest;
 use crate::slot::DEFAULT_CFG;
 use ferrite_core::msg::{Device, GpsState, LiveAll};
 use ferrite_ui::fb::FrameBuffer;
-use std::string::{String, ToString};
+use std::string::String;
 use std::vec::Vec;
 
 /// A panel that keeps the text drawn on it with its box (x0, y0, x1, y1 inclusive), the frame buffer under it.
@@ -265,23 +265,23 @@ fn preview_of_a_zone() {
     let mut t = T::new();
     t.open();
     let ui = t.ui();
-    assert!(ui.contains(&"head \"6 zones \u{b7} 21 ch\"".to_string()), "{ui:?}");
-    assert!(ui.contains(&"preview \"SIMPLEX\" \"2m \u{b7} 70cm\"".to_string()), "{ui:?}");
+    assert!(ui.iter().any(|l| l == "head \"6 zones \u{b7} 21 ch\""), "{ui:?}");
+    assert!(ui.iter().any(|l| l == "preview \"SIMPLEX\" \"2m \u{b7} 70cm\""), "{ui:?}");
     let rows: Vec<&String> = ui.iter().filter(|l| l.starts_with("pvrow")).collect();
     assert_eq!(rows.len(), 4);
     assert_eq!(rows[0], "pvrow \"Calling 2 m\" \"\" \"146.520\"", "no position: no place");
-    assert!(ui.contains(&"pvfoot \"scan off\"".to_string()), "{ui:?}");
+    assert!(ui.iter().any(|l| l == "pvfoot \"scan off\""), "{ui:?}");
     t.tap(Key::Down); // Repeaters: in scan, five channels, priority 1 Club repeater
     let ui = t.ui();
-    assert!(ui.contains(&"preview \"REPEATERS\" \"scan on\"".to_string()), "{ui:?}");
+    assert!(ui.iter().any(|l| l == "preview \"REPEATERS\" \"scan on\""), "{ui:?}");
     let rows: Vec<&String> = ui.iter().filter(|l| l.starts_with("pvrow")).collect();
     assert_eq!(rows.len(), 4);
     assert!(rows.iter().all(|r| !r.contains("\"\" \"")), "each has a place: {rows:?}");
     assert!(rows.iter().all(|r| !r.contains('+') && !r.contains("CH ")), "no shift signs, no numbers: {rows:?}");
     assert!(rows[1].starts_with("pvrow \"Club repeater\" \"SE "), "{}", rows[1]);
-    assert!(ui.contains(&"pvfoot \"+1 more \u{b7} \u{2605} Club repeater\"".to_string()), "{ui:?}");
+    assert!(ui.iter().any(|l| l == "pvfoot \"+1 more \u{b7} \u{2605} Club repeater\""), "{ui:?}");
     t.tap(Key::Down); // Empty
-    assert!(t.ui().contains(&"preview \"EMPTY\" \"empty\"".to_string()), "{:?}", t.ui());
+    assert!(t.ui().iter().any(|l| l == "preview \"EMPTY\" \"empty\""), "{:?}", t.ui());
     assert!(!t.ui().iter().any(|l| l.starts_with("pvrow")));
 }
 
@@ -320,7 +320,7 @@ fn preview_columns_never_overflow() {
     t.tap(Key::Down);
     t.tap(Key::Down); // the third zone: "Empty", now these four
     let ui = t.ui();
-    assert!(ui.contains(&"preview \"EMPTY\" \"HF +2\"".to_string()) || ui.iter().any(|l| l.starts_with("preview \"EMPTY\"")), "{ui:?}");
+    assert!(ui.iter().any(|l| l == "preview \"EMPTY\" \"HF +2\"") || ui.iter().any(|l| l.starts_with("preview \"EMPTY\"")), "{ui:?}");
     let pv: Vec<_> = t.lcd.texts.iter().filter(|x| x.1 >= PV_Y + PV_HEAD_H && x.3 < PV_Y + PV_HEAD_H + PV_ROWS as i32 * PV_ROW_H).cloned().collect();
     assert!(pv.len() >= 10, "names, places and frequencies drawn: {pv:?}");
     for a in &pv {

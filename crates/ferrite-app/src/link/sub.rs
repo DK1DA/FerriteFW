@@ -532,45 +532,41 @@ pub(super) fn msgs_at<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> (Status
     (Status::Ok, Some(i).filter(|&i| i < n && i > from))
 }
 
+/// Two texts, each a length and its bytes, and nothing after them (`MSG_SEND`'s, `MSG_STOP`'s and `MSG_DELETE`'s).
+#[inline(never)]
+fn two_texts(p: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (&n, rest) = p.split_first()?;
+    let a = rest.get(..n as usize)?;
+    let (&m, rest) = rest[n as usize..].split_first()?;
+    let b = rest.get(..m as usize).filter(|_| rest.len() == m as usize)?;
+    Some((a, b))
+}
+
 /// `MSG_SEND` (LINK-45): to and the text, each a length and text; queued as the radio's compose queues it (the
 /// store's `Send`, APRS-13's tries), the radio's own draft kept. Every transmission it makes follows the radio's
 /// rules (APRS-7, chapter 15; Dry TX as set). The answer: 1 if APRS mode is on (it goes at the APRS task's next
 /// turn), 0 if it waits for APRS mode (APRS-22).
 pub(super) fn msg_send<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, p: &[u8], o: &mut Out) -> Status {
-    let mut r = p;
-    let mut field = || -> Option<&[u8]> {
-        let (&n, rest) = r.split_first()?;
-        let t = rest.get(..n as usize)?;
-        r = &rest[n as usize..];
-        Some(t)
-    };
-    let (Some(to), Some(text)) = (field(), field()) else { return Status::BadArg };
-    if !r.is_empty() {
-        return Status::BadArg;
-    }
-    let invalid = |o: &mut Out, why: &str| {
-        o.put(why.as_bytes());
-        Status::Invalid
-    };
+    let Some((to, text)) = two_texts(p) else { return Status::BadArg };
     if !dev.tx_built {
-        return invalid(o, "receive-only build: no transmit");
+        return o.invalid(txt!("receive-only build: no transmit"));
     }
     let d = st.data();
     if d.callsign().is_none() {
-        return invalid(o, "No callsign: MENU 0 8 6 1"); // APRS-8
+        return o.invalid(txt!("No callsign: MENU 0 8 6 1")); // APRS-8
     }
     if !d.callsign().is_some_and(|c| crate::data::ax25_call_ok(c.as_bytes())) {
-        return invalid(o, "Callsign over 6: APRS can't carry it"); // SETUP-13.1
+        return o.invalid(txt!("Callsign over 6: APRS can't carry it")); // SETUP-13.1
     }
     let mut call = Buf::<9>::new();
     for &c in to {
         call.push(&[c.to_ascii_uppercase()]);
     }
     if to.is_empty() || to.len() > 9 || !call.as_bytes().iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'-') {
-        return invalid(o, "to: 1-9 capitals, digits and -");
+        return o.invalid(txt!("to: 1-9 capitals, digits and -"));
     }
     if text.is_empty() || text.len() > 67 || !text.iter().all(|&c| (0x20..0x7F).contains(&c) && !b"|~{".contains(&c)) {
-        return invalid(o, "message: 1-67 printable characters, no | ~ {");
+        return o.invalid(txt!("message: 1-67 printable characters, no | ~ {"));
     }
     let keep = d.draft();
     let sent = d.request(Op::Draft(Draft { to: call, text: Buf::from(text) })) && d.request(Op::Send);
@@ -586,10 +582,7 @@ pub(super) fn msg_send<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, p: 
 /// `MSG_STOP` (LINK-49): to and the text, as `MSG_SEND`'s; the newest of our messages to that station with that text
 /// still being tried stops, as the radio's own Stop sending does (APRS-13.1). `invalid` when none is being tried.
 pub(super) fn msg_stop<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
-    let Some((&n, rest)) = p.split_first() else { return Status::BadArg };
-    let Some(to) = rest.get(..n as usize) else { return Status::BadArg };
-    let Some((&m, rest)) = rest[n as usize..].split_first() else { return Status::BadArg };
-    let Some(text) = rest.get(..m as usize).filter(|_| rest.len() == m as usize) else { return Status::BadArg };
+    let Some((to, text)) = two_texts(p) else { return Status::BadArg };
     let d = st.data();
     let open = (0..d.messages()).find(|&i| {
         d.message(i).is_some_and(|x| {
@@ -600,8 +593,7 @@ pub(super) fn msg_stop<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status
         Some(i) if d.request(Op::StopMessage(i)) => Status::Ok,
         Some(_) => Status::Busy,
         None => {
-            o.put(b"not being sent");
-            Status::Invalid
+            o.say(b"not being sent")
         }
     }
 }
@@ -610,10 +602,7 @@ pub(super) fn msg_stop<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status
 /// way with that station and text goes, as the radio's own Delete message does (APRS-46.1). `invalid` when none.
 pub(super) fn msg_delete<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
     let Some((&flags, p)) = p.split_first() else { return Status::BadArg };
-    let Some((&n, rest)) = p.split_first() else { return Status::BadArg };
-    let Some(peer) = rest.get(..n as usize) else { return Status::BadArg };
-    let Some((&m, rest)) = rest[n as usize..].split_first() else { return Status::BadArg };
-    let Some(text) = rest.get(..m as usize).filter(|_| rest.len() == m as usize) else { return Status::BadArg };
+    let Some((peer, text)) = two_texts(p) else { return Status::BadArg };
     let d = st.data();
     let found = (0..d.messages()).find(|&i| {
         d.message(i).is_some_and(|x| x.inbound == (flags & 1 != 0) && x.peer.as_bytes().eq_ignore_ascii_case(peer) && x.text.as_bytes() == text)
@@ -622,8 +611,7 @@ pub(super) fn msg_delete<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Stat
         Some(i) if d.request(Op::DeleteMessage(i)) => Status::Ok,
         Some(_) => Status::Busy,
         None => {
-            o.put(b"no such message");
-            Status::Invalid
+            o.say(b"no such message")
         }
     }
 }
@@ -684,15 +672,11 @@ pub(super) fn aprs_apply(app: &mut App, rec: &[u8], o: &mut Out) -> Status {
     if rec.len() != APRS_REC && rec.len() != APRS_F_HI_AT && rec.len() != APRS_RETRIES_AT && rec.len() != APRS_TEXT_AT && rec.len() != APRS_REPLY_AT && rec.len() != APRS_V1 && rec.len() != APRS_V1 - 1 {
         return Status::BadArg;
     }
-    let invalid = |o: &mut Out, why: &str| {
-        o.put(why.as_bytes());
-        Status::Invalid
-    };
     let mut custom = [0u8; CUSTOM_LEN];
     custom.copy_from_slice(&rec[8..8 + CUSTOM_LEN]);
     let n = custom.iter().position(|&b| b == 0).unwrap_or(CUSTOM_LEN);
     if custom[n..].iter().any(|&b| b != 0) || n > 0 && !path_ok(&custom[..n]) {
-        return invalid(o, "custom path: one or two entries like WIDE2-2");
+        return o.invalid(txt!("custom path: one or two entries like WIDE2-2"));
     }
     let mut c = AprsCfg { f5k: u16::from_le_bytes([rec[0], rec[1]]) as u32, beacon: rec[2], power: rec[3], path: rec[4], digi: rec[5], after_voice: rec[6] == 1, custom, ssid: rec[7], fx25: rec.get(8 + CUSTOM_LEN).copied().unwrap_or(app.aprs_cfg().fx25), ..*app.aprs_cfg() };
     if rec.len() >= APRS_REPLY_AT {
@@ -705,16 +689,16 @@ pub(super) fn aprs_apply(app: &mut App, rec: &[u8], o: &mut Out) -> Status {
         let n = c.comment.iter().position(|&b| b == 0).unwrap_or(COMMENT_LEN);
         // As the menu and the terminal check them (APRS-6.1, APRS-47 - APRS-52, APRS-54).
         if c.sound as usize >= ferrite_core::tonegen::CHIMES.len() || c.symbol as usize >= crate::aprs::SYMBOLS.len() {
-            return invalid(o, "message sound or symbol out of range");
+            return o.invalid(txt!("message sound or symbol out of range"));
         }
         if !(crate::aprs::TXDELAY_MIN..=crate::aprs::TXDELAY_MAX).contains(&c.txdelay) || c.tx_level > 2 {
-            return invalid(o, "TX delay: 10-100 (in 10 ms); TX level: 0-2");
+            return o.invalid(txt!("TX delay: 10-100 (in 10 ms); TX level: 0-2"));
         }
         if c.comment[n..].iter().any(|&b| b != 0) || !c.comment[..n].iter().all(|&b| (b' '..=b'~').contains(&b)) {
-            return invalid(o, "comment: up to 40 characters");
+            return o.invalid(txt!("comment: up to 40 characters"));
         }
         if c.ambiguity > 4 || c.mic_e as usize >= crate::aprs::MIC_E_NAMES.len() || last[2] > 1 {
-            return invalid(o, "ambiguity, Mic-E or telemetry out of range");
+            return o.invalid(txt!("ambiguity, Mic-E or telemetry out of range"));
         }
     }
     // APRS-15.4, APRS-24.2: the frequency's top byte; the preset and the Custom values as 0 5 6 6's page keeps them
@@ -725,7 +709,7 @@ pub(super) fn aprs_apply(app: &mut App, rec: &[u8], o: &mut Out) -> Status {
         c.f5k |= (rec[APRS_F_HI_AT] as u32) << 16;
         let sb = &rec[APRS_F_HI_AT + 2..];
         if rec[APRS_F_HI_AT + 1] > crate::aprs::SB_CUSTOM || !AprsCfg::sb_ok(sb) {
-            return invalid(o, "smart beaconing: preset 0-3; each value in range, the slow speed under the fast");
+            return o.invalid(txt!("smart beaconing: preset 0-3; each value in range, the slow speed under the fast"));
         }
         c.sb_preset = rec[APRS_F_HI_AT + 1];
         c.sb.copy_from_slice(sb);
@@ -733,13 +717,13 @@ pub(super) fn aprs_apply(app: &mut App, rec: &[u8], o: &mut Out) -> Status {
     // APRS-50.1: the beacon text rate, as 0 5 6 5 steps it
     if rec.len() >= APRS_F_HI_AT {
         if rec[APRS_RETRIES_AT] > crate::aprs::RETRIES_DEFAULT {
-            return invalid(o, "message retries: 0-4");
+            return o.invalid(txt!("message retries: 0-4"));
         }
         c.retries = rec[APRS_RETRIES_AT];
     }
     if rec.len() >= APRS_RETRIES_AT {
         if rec[APRS_TEXT_AT] > 3 {
-            return invalid(o, "text rate: 0-3 (all, every 2nd, 4th or 8th)");
+            return o.invalid(txt!("text rate: 0-3 (all, every 2nd, 4th or 8th)"));
         }
         c.text_every = rec[APRS_TEXT_AT];
     }
@@ -752,13 +736,13 @@ pub(super) fn aprs_apply(app: &mut App, rec: &[u8], o: &mut Out) -> Status {
             t[n..].iter().all(|&b| b == 0) && t[..n].iter().all(|&b| ok(b))
         };
         if r[0] & !0x31 != 0 {
-            return invalid(o, "auto reply: on/off and a delay of 0-3");
+            return o.invalid(txt!("auto reply: on/off and a delay of 0-3"));
         }
         if !field(to, &|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-' || b == b'*') {
-            return invalid(o, "auto reply to: capitals, digits, - and *, up to 9");
+            return o.invalid(txt!("auto reply to: capitals, digits, - and *, up to 9"));
         }
         if !field(text, &|b| (b' '..=b'~').contains(&b)) {
-            return invalid(o, "auto reply: up to 45 printable characters");
+            return o.invalid(txt!("auto reply: up to 45 printable characters"));
         }
         c.reply = r[0];
         c.reply_to.copy_from_slice(to);
@@ -770,29 +754,29 @@ pub(super) fn aprs_apply(app: &mut App, rec: &[u8], o: &mut Out) -> Status {
     if c.f5k != 0 {
         let f = c.f5k * 500;
         if !crate::aprs::freq_ok(f) {
-            return invalid(o, "frequency: APRS takes 64-300 or 430-440 MHz");
+            return o.invalid(txt!("frequency: APRS takes 64-300 or 430-440 MHz"));
         }
         if f == region_freq(app.set.region()) {
             c.f5k = 0; // the region's, kept as such (0 5 4)
         }
     }
     if c.beacon as usize & 0x7F >= BEACON_MODES {
-        return invalid(o, "beacon mode out of range");
+        return o.invalid(txt!("beacon mode out of range"));
     }
     if c.power > 2 || rec[6] > 1 {
-        return invalid(o, "power or beacon after voice out of range");
+        return o.invalid(txt!("power or beacon after voice out of range"));
     }
     if !c.path_ok(c.path) {
-        return invalid(o, "path: none, WIDE1-1, WIDE1-1,WIDE2-1, APRSAT, ARISS, or custom once set");
+        return o.invalid(txt!("path: none, WIDE1-1, WIDE1-1,WIDE2-1, APRSAT, ARISS, or custom once set"));
     }
     if c.digi & !0x73 != 0 || c.digi >> 4 & 7 > crate::aprs::DIGI_WAIT_MAX {
-        return invalid(o, "digipeater out of range");
+        return o.invalid(txt!("digipeater out of range"));
     }
     if c.ssid > 15 {
-        return invalid(o, "SSID: 0-15");
+        return o.invalid(txt!("SSID: 0-15"));
     }
     if !crate::aprs::FX25_CHECKS.contains(&c.fx25) {
-        return invalid(o, "FX.25: 0 (off), 16, 32 or 64 check bytes");
+        return o.invalid(txt!("FX.25: 0 (off), 16, 32 or 64 check bytes"));
     }
     if c != *app.aprs_cfg() {
         app.set_aprs(c);

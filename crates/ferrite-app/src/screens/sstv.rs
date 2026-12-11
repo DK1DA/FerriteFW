@@ -5,6 +5,7 @@
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::sstv::{header, headers, mode_secs, views, SEND_MODES, VIEW_CARD};
 use crate::slot::Item;
@@ -368,11 +369,11 @@ impl View for Sstv {
 
     fn hints(self, app: &App) -> Hints {
         if app.sstv.tx.is_some() || app.sstv.send.is_some() {
-            Hints::new(&[("BACK", "Stop")])
+            hints!("BACK" "Stop")
         } else if self.send.is_some() {
-            Hints::new(&[("Knob", "Mode"), ("OK", "Send"), ("BACK", "Back")])
+            hints!("Knob" "Mode", "OK" "Send", "BACK" "Back")
         } else {
-            Hints::new(&[(ARROWS_LR, "Picture"), ("OK", "Send"), ("#", "Mode")])
+            hints!(LR "Picture", "OK" "Send", "#" "Mode")
         }
     }
 }

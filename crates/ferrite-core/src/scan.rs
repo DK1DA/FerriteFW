@@ -828,30 +828,36 @@ pub fn keep(scan: &Scan, slot: u8, span: &ChanSpan, tx: bool) -> [(u8, u16); 1 +
     k
 }
 
-/// [`ChanList`], or with each channel's transmit frequency after its receive one (SCAN-22).
+/// What a slot's scan walks: [`ChanList`], or with each channel's transmit frequency after its receive one
+/// (SCAN-22), or a band or range ([`Range`]). One type for all, so the Radio task builds each scan step once, not
+/// once per list type (ferrite#470).
 #[derive(Clone, Copy, Debug)]
-pub enum ChanWalk<'a> {
+pub enum Walk<'a> {
     Plain(ChanList<'a>),
     Tx(WithTx<ChanList<'a>>),
+    Range(Range<'a>),
 }
 
-impl List for ChanWalk<'_> {
+impl List for Walk<'_> {
     fn len(&self) -> u16 {
         match self {
-            ChanWalk::Plain(l) => l.len(),
-            ChanWalk::Tx(l) => l.len(),
+            Walk::Plain(l) => l.len(),
+            Walk::Tx(l) => l.len(),
+            Walk::Range(l) => l.len(),
         }
     }
     fn at(&self, i: u16) -> Option<Freq10> {
         match self {
-            ChanWalk::Plain(l) => l.at(i),
-            ChanWalk::Tx(l) => l.at(i),
+            Walk::Plain(l) => l.at(i),
+            Walk::Tx(l) => l.at(i),
+            Walk::Range(l) => l.at(i),
         }
     }
     fn priority(&self, k: u8) -> Option<u16> {
         match self {
-            ChanWalk::Plain(l) => l.priority(k),
-            ChanWalk::Tx(l) => l.priority(k),
+            Walk::Plain(l) => l.priority(k),
+            Walk::Tx(l) => l.priority(k),
+            Walk::Range(l) => l.priority(k),
         }
     }
 }
@@ -895,12 +901,12 @@ impl ChanScans {
         (self.on[slot % 3], self.pending[slot % 3]) = (false, false);
     }
 
-    fn walk(&self, slot: usize) -> ChanWalk<'_> {
+    fn walk(&self, slot: usize) -> Walk<'_> {
         let l = ChanList { slot: (slot % 3) as u8, span: &self.spans[slot % 3], cache: &self.cache };
         if self.tx {
-            ChanWalk::Tx(WithTx(l))
+            Walk::Tx(WithTx(l))
         } else {
-            ChanWalk::Plain(l)
+            Walk::Plain(l)
         }
     }
 

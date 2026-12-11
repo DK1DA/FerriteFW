@@ -169,14 +169,246 @@ impl Persist for SlotCfg {
         self.fold_bw(); // VFO-20: a saved FM + narrow reads as NFM
     }
 }
-persist!(Settings {
-    callsign, owner, boot_card, region, extend_tx, extend_warned, tz, clock, clock_gps, units, layout, theme,
-    pin_mode, pin, pin_len, pin_misses, pin_wait, bt, same, fm_freq, fm_step, fm_agc, fm_monitor, setup_done,
-    home_ch, xb, hf, cable_port, coord_fmt, fixed_on, fixed, fixed_alt, same_codes, scope_bars, scope_step,
-    scope_dwell, scope_trig, scope_line, scope_wf, scope_mode, term_colour,
-    aprs_mode, predictive,
-    lpm, lpm_below, spare_tokens, backlight, keypad_light, leds, auto_off, auto_lock, dtmf_sidetone, arrival_tone,
-} bits { show_hidden, chan_only, cable_log, aprs_fixed, scan_tx, acars_text, pocsag_named } then { pon, pon_text, tone_level, scan_resume, scan_prio, tail_mode, tail_phase, end_tone, dtmf_ms, dtmf_delay, cw_id, gps, gps_rxtx, arrival, kiss_port, pocsag_on, pocsag_freq, pocsag_cap, popups, key_beep, beep_vol, alert_tones, vox, vox_level, vox_tail, fm_sleep, brightness, brightness_night, tx_light, wake_on, spare_temp, mic_gain, tx_timeout, menu_timeout, pause_time, spare_lock, busy_default, smeter_dbm, ch_display, scan_down, scan_return_hit, msg_vol, mcu_fixed, sq_chip_old, aprs_mute, dtmf_rx, aprs_share, local, sat_min_el, decode_log, sq_soft, tracker, kiss_via, mic_v2, pocsag_fast, acars_freq, resume_tool, theme_color, air_freq, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off, tx_hpf, preemph, rx_hpf, deemph });
+
+/// The settings record's fields, in their order: `$m!(Type { ... } bits { ... } then { ... })`. One list for the
+/// table the radio saves and loads by ([`SETTINGS`]) and, in the tests, the field-by-field [`persist!`] it replaced.
+macro_rules! settings_fields {
+    ($m:ident, $t:ty) => {
+        $m! { $t {
+            callsign, owner, boot_card, region, extend_tx, extend_warned, tz, clock, clock_gps, units,
+            layout, theme, pin_mode, pin, pin_len, pin_misses, pin_wait, bt, same, fm_freq, fm_step,
+            fm_agc, fm_monitor, setup_done, home_ch, xb, hf, cable_port, coord_fmt, fixed_on, fixed,
+            fixed_alt, same_codes, scope_bars, scope_step, scope_dwell, scope_trig, scope_line, scope_wf,
+            scope_mode, spare_colour, aprs_mode, predictive, lpm, lpm_below, spare_tokens, backlight,
+            keypad_light, leds, auto_off, auto_lock, dtmf_sidetone, arrival_tone,
+        } bits {
+            show_hidden, chan_only, cable_log, aprs_fixed, scan_tx, acars_text, pocsag_named,
+        } then {
+            pon, pon_text, tone_level, scan_resume, scan_prio, tail_mode, tail_phase, end_tone, dtmf_ms,
+            dtmf_delay, cw_id, gps, gps_rxtx, arrival, kiss_port, pocsag_on, pocsag_freq, pocsag_cap,
+            popups, key_beep, beep_vol, alert_tones, vox, vox_level, vox_tail, fm_sleep, brightness,
+            brightness_night, tx_light, wake_on, spare_temp, mic_gain, tx_timeout, menu_timeout,
+            pause_time, spare_lock, busy_default, smeter_dbm, ch_display, scan_down, scan_return_hit,
+            msg_vol, mcu_fixed, sq_chip_old, aprs_mute, dtmf_rx, aprs_share, local, sat_min_el,
+            decode_log, sq_soft, tracker, kiss_via, mic_v2, pocsag_fast, acars_freq, resume_tool,
+            theme_color, air_freq, email_more, permit_on, permit_hz, permit_ms, ptt_b, dim, dim_off,
+            tx_hpf, preemph, rx_hpf, deemph,
+        } }
+    };
+}
+
+impl Persist for Settings {
+    fn save(&self, s: &mut dyn Sink) {
+        // SAFETY: SETTINGS is Settings' own table (built by `fields!` from its fields, each by `offset_of!`).
+        unsafe { table_save((self as *const Settings).cast(), (&Settings::DEFAULT as *const Settings).cast(), &SETTINGS, s) }
+    }
+    fn load(&mut self, r: &mut dyn Source) {
+        // SAFETY: as in `save`.
+        unsafe { table_load((self as *mut Settings).cast(), (&Settings::DEFAULT as *const Settings).cast(), &SETTINGS, r) }
+    }
+}
+
+// ---- Persisting by a table (ferrite#470: the settings' ~130 fields saved and loaded by one loop, not by code per
+// field: about 3 KB less) ----
+
+/// One field of a table: where it is in its struct and how it is stored. `code` is the kind (top 3 bits) and the
+/// size of one element in bytes, or for [`K_SUB`] the nested struct's index in [`SUBS`] (low 5 bits); `n` is the
+/// number of elements (an array's length, 1 for a plain field), or for [`K_FLAGS`] the bools after it in the table.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Field {
+    off: u16,
+    code: u8,
+    n: u8,
+}
+
+/// Little-endian bytes, as `to_le_bytes`: copied as they are in memory (the radio and the hosts are little-endian).
+const K_BYTES: u8 = 0;
+/// A bool: one byte, 0 or 1; a stored byte loads as `!= 0`.
+const K_BOOL: u8 = 1;
+/// An `Option<u16>`: 2 bytes, 0xFFFF none (as its [`Persist`]).
+const K_OPT16: u8 = 2;
+/// A nested struct, by its own table ([`SUBS`]).
+const K_SUB: u8 = 3;
+/// The flag byte: the `n` bools after it, bit 0 first, each "differs from the type's DEFAULT" (see [`persist!`]).
+const K_FLAGS: u8 = 4;
+const _: () = assert!(cfg!(target_endian = "little"));
+
+/// A type a table can hold, with its [`Field::code`] and element count.
+pub(crate) trait Leaf {
+    const CODE: u8;
+    const N: u8 = 1;
+}
+
+macro_rules! leaf {
+    ($($t:ty),*) => {$(
+        impl Leaf for $t {
+            const CODE: u8 = K_BYTES << 5 | core::mem::size_of::<$t>() as u8;
+        }
+    )*};
+}
+leaf!(u8, i8, u16, i16, u32, i32);
+
+impl Leaf for bool {
+    const CODE: u8 = K_BOOL << 5 | 1;
+}
+
+impl Leaf for Option<u16> {
+    const CODE: u8 = K_OPT16 << 5 | 2;
+}
+
+impl<const N: usize> Leaf for Text<N> {
+    const CODE: u8 = {
+        assert!(N < 32 && core::mem::size_of::<Text<N>>() == N && core::mem::offset_of!(Text<N>, 0) == 0);
+        K_BYTES << 5 | N as u8
+    };
+}
+
+/// An array: its elements one after another, each loaded on its own (a short record loads the ones it has).
+impl<T: Leaf, const N: usize> Leaf for [T; N] {
+    const CODE: u8 = {
+        // plain bytes or bools only: their stride is their size
+        assert!(T::N == 1 && (T::CODE >> 5 == K_BYTES || T::CODE >> 5 == K_BOOL) && N < 256);
+        assert!((T::CODE & 31) as usize == core::mem::size_of::<T>());
+        T::CODE
+    };
+    const N: u8 = N as u8;
+}
+
+/// The nested structs' tables, each by its index ([`K_SUB`]): their [`Leaf`] and their table made together.
+macro_rules! subs {
+    ($($i:literal => $t:ty { $($f:ident),* $(,)? }),* $(,)?) => {
+        $(impl Leaf for $t {
+            const CODE: u8 = K_SUB << 5 | $i;
+        })*
+        /// The nested structs' tables, by their [`K_SUB`] index.
+        #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
+        static SUBS: [&[Field]; [$($i),*].len()] = [$(&[$(field::<$t, _>(|s| &s.$f, core::mem::offset_of!($t, $f))),*]),*];
+        const _: () = { let mut k = 0; $(assert!($i == k); k += 1;)* let _ = k; };
+    };
+}
+subs! {
+    0 => crate::data::Pos { lat, lon },
+    1 => XbCfg { side1, side2, power, timeout_10s, hang_ds, flags },
+    2 => HfMem { freq, mode, step, bw, agc, lna, bfo, recent, bands, band_bfo },
+}
+
+/// A field of `S` at `off`: its type `T` (from the accessor) gives its kind. Type-checked: the accessor names the
+/// same field as the offset (`fields!`).
+const fn field<S, T: Leaf>(_: fn(&S) -> &T, off: usize) -> Field {
+    assert!(off <= u16::MAX as usize);
+    Field { off: off as u16, code: T::CODE, n: T::N }
+}
+
+/// A bool of the flag byte.
+const fn flag<S>(_: fn(&S) -> &bool, off: usize) -> Field {
+    assert!(off <= u16::MAX as usize);
+    Field { off: off as u16, code: K_BOOL << 5 | 1, n: 1 }
+}
+
+/// The table of `persist!`'s three-part form: the fields, the flag byte and its bools, the fields after it.
+macro_rules! fields {
+    ($t:ty { $($f:ident),* $(,)? } bits { $($b:ident),* $(,)? } then { $($g:ident),* $(,)? }) => {
+        [
+            $(field::<$t, _>(|s| &s.$f, core::mem::offset_of!($t, $f)),)*
+            Field { off: 0, code: K_FLAGS << 5, n: { let n = [$(stringify!($b)),*].len(); assert!(n <= 8); n as u8 } },
+            $(flag::<$t>(|s| &s.$b, core::mem::offset_of!($t, $b)),)*
+            $(field::<$t, _>(|s| &s.$g, core::mem::offset_of!($t, $g)),)*
+        ]
+    };
+}
+
+/// The number of entries `fields!` makes.
+macro_rules! fields_len {
+    ($t:ty { $($f:ident),* $(,)? } bits { $($b:ident),* $(,)? } then { $($g:ident),* $(,)? }) => {
+        [$(stringify!($f),)* "flags", $(stringify!($b),)* $(stringify!($g),)*].len()
+    };
+}
+
+/// The settings record's table. Read only when the settings are saved or loaded: slow flash.
+#[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
+static SETTINGS: [Field; settings_fields!(fields_len, Settings)] = settings_fields!(fields, Settings);
+
+/// What `persist!` saves, by `t`: the struct at `base`, its type's DEFAULT at `dflt` (for the flag byte).
+///
+/// # Safety
+/// `t` is the table of the struct `base` and `dflt` point to.
+#[inline(never)]
+unsafe fn table_save(base: *const u8, dflt: *const u8, t: &[Field], s: &mut dyn Sink) {
+    let mut i = 0;
+    while i < t.len() {
+        let f = t[i];
+        let (off, size, n) = (f.off as usize, (f.code & 31) as usize, f.n as usize);
+        // SAFETY: the table's offsets and kinds are its struct's fields' (`field`, `offset_of!`)
+        unsafe {
+            match f.code >> 5 {
+                K_SUB => table_save(base.add(off), dflt.add(off), SUBS[size], s),
+                K_OPT16 => base.add(off).cast::<Option<u16>>().read().save(s),
+                K_FLAGS => {
+                    let mut v = 0u8;
+                    for (j, e) in t[i + 1..i + 1 + n].iter().enumerate() {
+                        v |= ((*base.add(e.off as usize) != *dflt.add(e.off as usize)) as u8) << j;
+                    }
+                    s.put(&[v]);
+                    i += n;
+                }
+                // bytes, and a bool's 0 or 1
+                _ => (0..n).for_each(|k| s.put(core::slice::from_raw_parts(base.add(off + k * size), size))),
+            }
+        }
+        i += 1;
+    }
+}
+
+/// What `persist!` loads, by `t`: each field (each array element) from the bytes it takes; one past the record's
+/// end keeps its current value.
+///
+/// # Safety
+/// `t` is the table of the struct `base` and `dflt` point to.
+#[inline(never)]
+unsafe fn table_load(base: *mut u8, dflt: *const u8, t: &[Field], r: &mut dyn Source) {
+    let mut i = 0;
+    while i < t.len() {
+        let f = t[i];
+        let (off, size, n) = (f.off as usize, (f.code & 31) as usize, f.n as usize);
+        // SAFETY: the table's offsets and kinds are its struct's fields' (`field`, `offset_of!`); a bool is written
+        // 0 or 1 only
+        unsafe {
+            match f.code >> 5 {
+                K_SUB => table_load(base.add(off), dflt.add(off), SUBS[size], r),
+                K_OPT16 => {
+                    let p = base.add(off).cast::<Option<u16>>();
+                    let mut v = p.read();
+                    v.load(r);
+                    p.write(v);
+                }
+                K_FLAGS => {
+                    let bits = &t[i + 1..i + 1 + n];
+                    let mut v = 0u8;
+                    for (j, e) in bits.iter().enumerate() {
+                        v |= ((*base.add(e.off as usize) != *dflt.add(e.off as usize)) as u8) << j;
+                    }
+                    v.load(r);
+                    for (j, e) in bits.iter().enumerate() {
+                        *base.add(e.off as usize) = *dflt.add(e.off as usize) ^ (v >> j & 1);
+                    }
+                    i += n;
+                }
+                kind => {
+                    let mut b = [0u8; 31];
+                    for k in 0..n {
+                        if r.take(&mut b[..size]) {
+                            if kind == K_BOOL {
+                                b[0] = (b[0] != 0) as u8;
+                            }
+                            core::ptr::copy_nonoverlapping(b.as_ptr(), base.add(off + k * size), size);
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+}
 
 /// TONE-21: the talk permit's bytes at the settings record's end (0 7 5 7's on/off, then each step's pitch and
 /// length): a test that cuts a record to an older one's length cuts these too.
@@ -315,6 +547,75 @@ mod tests {
         }
     }
 
+    /// The field-by-field `persist!` the settings' table replaced (ferrite#470), kept as the reference.
+    mod old {
+        use super::super::*;
+
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub struct Old(pub Settings);
+        impl core::ops::Deref for Old {
+            type Target = Settings;
+            fn deref(&self) -> &Settings {
+                &self.0
+            }
+        }
+        impl core::ops::DerefMut for Old {
+            fn deref_mut(&mut self) -> &mut Settings {
+                &mut self.0
+            }
+        }
+        impl Old {
+            pub const DEFAULT: Old = Old(Settings::DEFAULT);
+        }
+        settings_fields!(persist, Old);
+    }
+
+    fn saved(p: &dyn Persist) -> std::vec::Vec<u8> {
+        let mut v = Vec2(std::vec::Vec::new());
+        p.save(&mut v);
+        v.0
+    }
+
+    /// ferrite#470: the settings saved and loaded by their table ([`SETTINGS`]) as by the field-by-field code it
+    /// replaced: the same bytes saved, and the same settings loaded from every prefix of a record (an older,
+    /// shorter one: what it lacks keeps its value), over the defaults and over settings that differ from them
+    /// everywhere, from records of the defaults, of changed settings and of arbitrary bytes (bools as `!= 0`).
+    #[test]
+    fn the_table_saves_and_loads_as_the_fields_did() {
+        let base = saved(&Settings::DEFAULT);
+        // every byte changed, then whatever loading that makes of it: settings that differ from the defaults
+        let bump: std::vec::Vec<u8> = base.iter().enumerate().map(|(i, b)| b.wrapping_add(1 + (i % 7) as u8)).collect();
+        let mut changed = old::Old::DEFAULT;
+        changed.load(&mut SliceSource(&bump));
+        // arbitrary records: each flag of the flag byte set and clear among them
+        let mut seed = 0x2545_F491u32;
+        let mut noise = || -> std::vec::Vec<u8> {
+            (0..base.len() + 8)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 24) as u8
+                })
+                .collect()
+        };
+        let noise: std::vec::Vec<std::vec::Vec<u8>> = (0..8).map(|_| noise()).collect();
+        let mut sample = crate::sample::settings();
+        sample.set_callsign(b"ve3abc");
+        for s in [Settings::DEFAULT, changed.0, sample] {
+            assert_eq!(saved(&s), saved(&old::Old(s)), "save");
+        }
+        assert_ne!(changed.0, Settings::DEFAULT);
+        for rec in [base.clone(), saved(&changed.0), bump].into_iter().chain(noise) {
+            for start in [Settings::DEFAULT, changed.0] {
+                for n in 0..=rec.len() {
+                    let (mut a, mut b) = (start, old::Old(start));
+                    a.load(&mut SliceSource(&rec[..n]));
+                    b.load(&mut SliceSource(&rec[..n]));
+                    assert!(a == b.0, "a record cut to {n} bytes loads differently");
+                }
+            }
+        }
+    }
+
     #[test]
     fn settings_round_trip_and_short_records_keep_defaults() {
         let mut a = crate::sample::settings();
@@ -331,6 +632,25 @@ mod tests {
         c.load(&mut SliceSource(&v.0[..10]));
         assert_eq!(c.callsign, a.callsign);
         assert_eq!(c.hf, Settings::DEFAULT.hf);
+    }
+
+    /// The byte that held 0 9 9 3's Terminal colour (TERM-18, gone with the VT100 pages) stays where it was: an
+    /// older record with it on loads into the spare, changes nothing else, and saves back as read, the same length.
+    #[test]
+    fn old_terminal_colour_is_ignored() {
+        let mut v = Vec2(std::vec::Vec::new());
+        Settings::DEFAULT.save(&mut v);
+        let mut on = Vec2(std::vec::Vec::new());
+        Settings { spare_colour: 1, ..Settings::DEFAULT }.save(&mut on);
+        assert_eq!(on.0.len(), v.0.len());
+        let at: std::vec::Vec<usize> = (0..v.0.len()).filter(|&i| v.0[i] != on.0[i]).collect();
+        assert_eq!(at.len(), 1, "one byte, where Terminal colour was");
+        let mut b = Settings::DEFAULT;
+        b.load(&mut SliceSource(&on.0));
+        assert_eq!(Settings { spare_colour: 0, ..b }, Settings::DEFAULT);
+        let mut x = Vec2(std::vec::Vec::new());
+        b.save(&mut x);
+        assert_eq!(x.0, on.0, "saved back as read");
     }
 
     /// KEY-14.5: the byte that held 0 9 1 2's Lock covers (decision 302) stays where it was, so the record keeps
@@ -368,7 +688,7 @@ mod tests {
     }
 
     /// The bytes saved after the spare: 0 8 3's mic gain, 0 8 1's timeout, then the eight settings wired in
-    /// decision 243 (menu timeout to scan return), 0 7 5 6's message volume, 0 9 9 4's MCU clock (PWR-26.5), 0 9
+    /// decision 243 (menu timeout to scan return), 0 7 5 6's message volume, 0 9 9 3's MCU clock (PWR-26.5), 0 9
     /// 5's squelch (SQL-18.3), 0 5 9 6's APRS mute, 0 4 3's DTMF decode, 0 5 9 7's shared VHF (WATCH-17.3), 0 2
     /// 5's Local zone (CHAN-34), the satellite list's minimum elevation (SAT-22) and 0 5 9 8's decode log
     /// (APRS-56), a byte each; then 0 9 5's squelch again at the end (SQL-18.3, SQL-18.7: the old byte is ignored);

@@ -17,6 +17,7 @@ use super::table::{Table, Val};
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::data::{Data, Draft, Op, SentBeacon, Station};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
 use ferrite_core::keys::Key;
@@ -76,6 +77,16 @@ impl Aprs {
     /// Station `i` of the heard list, `call`, on its page (C4).
     pub fn station_at(i: u16, call: &[u8]) -> Aprs {
         Aprs { cur: Cursor { sel: i, top: i }, station: true, call: call_key(call) }
+    }
+
+    /// [`Self::follow`], kept on screen too while this is the screen up. Out of line: one copy (ferrite#470).
+    #[inline(never)]
+    fn followed(self, app: &mut App, d: &dyn Data) -> Aprs {
+        let me = self.follow(d);
+        if me != self && matches!(&app.screen, Screen::Aprs(s) if *s == self) {
+            app.screen = Screen::Aprs(me);
+        }
+        me
     }
 
     /// APRS-3.1: the selection follows its station when a station heard moves to the top of the list: the
@@ -155,18 +166,15 @@ impl View for Aprs {
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let data = cx.store.data();
         // APRS-3.1: the station picked stays picked when the list reorders under it
-        let me = self.follow(data);
-        if me != self && app.screen == Screen::Aprs(self) {
-            app.screen = Screen::Aprs(me);
-        }
+        let me = self.followed(app, data);
         me.draw(app, lcd, cx);
     }
 
     fn hints(self, _: &App) -> Hints {
         if self.station {
-            Hints::new(&[("OK", "Msg"), ("#", "Wpt"), ("Hold MENU", "Contact")]) // APRS-41: hold MENU: Save contact
+            hints!("OK" "Msg", "#" "Wpt", "Hold MENU" "Contact") // APRS-41: hold MENU: Save contact
         } else {
-            Hints::new(&[(ARROWS_UD, "Move"), ("OK", "Open"), ("Hold MENU", "More")])
+            hints!(UD "Move", "OK" "Open", "Hold MENU" "More")
         }
     }
 }
@@ -331,7 +339,7 @@ impl View for Sent {
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[(ARROWS_UD, "Move"), ("BACK", "Back")])
+        hints!(UD "Move", "BACK" "Back")
     }
 }
 
@@ -346,6 +354,16 @@ pub struct Traffic {
 crate::screens::shared::mix_fields!(Traffic { cur, at });
 
 impl Traffic {
+    /// [`Self::follow`], kept on screen too while this is the screen up. Out of line: one copy (ferrite#470).
+    #[inline(never)]
+    fn followed(self, app: &mut App, d: &dyn Data) -> Traffic {
+        let me = self.follow(d);
+        if me != self && matches!(&app.screen, Screen::AprsTraffic(s) if *s == self) {
+            app.screen = Screen::AprsTraffic(me);
+        }
+        me
+    }
+
     /// APRS-59.9: the selection stays on its packet as new ones come in above it (and the page with it), so the
     /// row picked is the one OK opens; one that has dropped off the end leaves the oldest picked.
     #[inline(never)]
@@ -469,15 +487,12 @@ impl View for Traffic {
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
         let data = cx.store.data();
         // APRS-59.9: the selection stays on its packet as new ones come in
-        let me = self.follow(data);
-        if me != self && app.screen == Screen::AprsTraffic(self) {
-            app.screen = Screen::AprsTraffic(me);
-        }
+        let me = self.followed(app, data);
         me.draw(app, lcd, cx);
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[(ARROWS_UD, "Move"), ("OK", "Open"), ("BACK", "Back")])
+        hints!(UD "Move", "OK" "Open", "BACK" "Back")
     }
 }
 
@@ -607,7 +622,7 @@ const ROWS: [(&str, Val<Station>); 8] = [
         let t = crate::aprs::wx(t).map_or(t, |w| t[w.rest..].trim_ascii());
         b.set(t);
         // APRS-5.2: the radio its Mic-E codes named, after the comment
-        if let Some((_, model)) = c.x.device.and_then(|d| uaprs::parse::MIC_E_DEVICES.get(d as usize)) {
+        if let Some(model) = c.x.device.and_then(uaprs::parse::mic_e_name) {
             if !b.is_empty() {
                 b.push(" \u{b7} ".as_bytes());
             }

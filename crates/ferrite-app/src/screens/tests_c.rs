@@ -562,6 +562,19 @@ fn every_hint_bar_fits() {
     assert!(bad.is_empty(), "hint bars that overflow:\n{}", bad.into_iter().collect::<Vec<_>>().join("\n"));
 }
 
+/// KEY-9 (ferrite#470): a packed hint set gives back its pairs as written, the common pairs (one byte each) and the
+/// arrow keys among them.
+#[test]
+fn packed_hints_read_back_as_written() {
+    let h = crate::hints!("BACK" "Back", LR "Freq", "OK" "Save").list();
+    assert_eq!(h.as_slice(), [("BACK", "Back"), ("\x1b\x1a", "Freq"), ("OK", "Save")]);
+    let h = crate::hints!(UD "Move", "Hold MENU" "More").list();
+    assert_eq!(h.as_slice(), [("\x18\x19", "Move"), ("Hold MENU", "More")]);
+    let h = crate::hints!("0-9 * #" "Type", ARROWS "Pick", "PTT" "Talk").list();
+    assert_eq!(h.as_slice(), [("0-9 * #", "Type"), ("\x1b\x18\x19\x1a", "Pick"), ("PTT", "Talk")]);
+    assert!(crate::screens::Hints::NONE.list().as_slice().is_empty());
+}
+
 #[test]
 fn hints_fit() {
     let mut t = T::new();
@@ -1259,6 +1272,45 @@ fn fixed_position_from_the_gps_fix() {
     assert_eq!(crate::screens::nav::menu0(&[5, 5, 5]), Some(Dest::PositionEntry));
 }
 
+/// GPS-21, GPS-35: the grid and From GPS rows type nothing: digits and * change nothing there, # clears the
+/// fixed position on the grid row only, ▲▼ go round the five rows, BACK leaves.
+#[test]
+fn position_entry_grid_and_gps_rows() {
+    let mut t = T::new();
+    t.open(Dest::PositionEntry);
+    let row = |t: &T| match t.app.screen() {
+        Screen::PosEntry(p) => Some(p.row),
+        _ => None,
+    };
+    t.tap(Key::Up);
+    assert_eq!(row(&t), Some(4), "up from latitude: From GPS");
+    t.app.set.fixed_on = true;
+    let (pos, alt) = (t.app.set.fixed, t.app.set.fixed_alt);
+    let before = t.app.screen();
+    for k in [Key::Digit(5), Key::Star, Key::Hash] {
+        t.tap(k);
+    }
+    assert_eq!(t.app.screen(), before, "From GPS: nothing typed");
+    assert!(t.app.set.fixed_on && t.app.set.fixed == pos && t.app.set.fixed_alt == alt, "and nothing changed");
+    t.tap(Key::Down);
+    assert_eq!(row(&t), Some(0), "down from From GPS: latitude");
+    t.tap(Key::Up);
+    t.tap(Key::Up);
+    assert_eq!(row(&t), Some(3));
+    let before = t.app.screen();
+    t.tap(Key::Digit(5));
+    t.tap(Key::Star);
+    assert_eq!(t.app.screen(), before, "grid: nothing typed");
+    assert!(t.app.set.fixed_on && t.app.set.fixed == pos && t.app.set.fixed_alt == alt, "and nothing changed");
+    t.tap(Key::Hash);
+    assert!(!t.app.set.fixed_on, "# on the grid row clears the fixed position");
+    t.tap(Key::Up);
+    assert_eq!(row(&t), Some(2));
+    t.tap(Key::Down);
+    t.tap(Key::Exit);
+    assert_eq!(row(&t), None, "BACK leaves");
+}
+
 /// APRS-38, APRS-39: an empty recipient lists saved, recent and heard callsigns and the services; ◀▶ go by
 /// group (wrapping), OK takes one; a service's message shows its format and stays in multi-tap.
 #[test]
@@ -1433,11 +1485,11 @@ fn stub_rows_are_out_of_the_menu() {
     for e in all {
         assert!(!["Background job", "Scan target", "Nearby", "Presets"].contains(&e.name()), "{} is still a row", e.name());
     }
-    assert_eq!(items(1, 0)[1].name(), "Resume");
-    assert_eq!(items(1, 0)[5].name(), "Advanced");
-    assert_eq!(items(1, 6)[0].name(), "Pause time");
-    assert_eq!(items(2, 0)[3].name(), "Channel shows");
-    assert_eq!(items(2, 6)[0].name(), "Step");
+    assert_eq!(items(1, 0).at(1).name(), "Resume");
+    assert_eq!(items(1, 0).at(5).name(), "Advanced");
+    assert_eq!(items(1, 6).at(0).name(), "Pause time");
+    assert_eq!(items(2, 0).at(3).name(), "Channel shows");
+    assert_eq!(items(2, 6).at(0).name(), "Step");
     assert_eq!(crate::screens::nav::menu0(&[1, 4]), Some(Dest::RangePresets));
     assert_eq!(crate::screens::nav::menu0(&[1, 5]), Some(Dest::SkipList));
 }
@@ -1659,7 +1711,7 @@ fn pause_toast_and_refusal_fixes_say_the_truth() {
     let mut t = T::new();
     for (i, name) in crate::settings::PAUSE_TIME_NAMES.iter().enumerate() {
         t.app.set.pause_time = i as u8;
-        assert_eq!(t.app.set.pause_name(), *name);
+        assert_eq!(t.app.set.pause_name(), name);
         assert_eq!(t.app.set.pause_s(), crate::settings::PAUSE_TIMES_S[i]);
     }
     assert_eq!(fix(&t.app, Refusal::Battery).map(|f| (f.0, f.1)), Some(("MENU 0 0", "Status page")));

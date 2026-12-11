@@ -276,62 +276,87 @@ pub struct FlashStore<N: Nor, D: Data> {
 impl<N: Nor, D: Data> FlashStore<N, D> {
     /// The store on `nor`, not mounted yet ([`FlashStore::mount_now`]).
     pub fn new(nor: N, extra: D) -> Self {
-        FlashStore {
-            f: Flash::new(nor),
-            extra,
-            zones: Cell::new(0),
-            lists: RefCell::new([Members::empty(FREE), Members::empty(FREE), Members::empty(FREE)]),
-            slot_zones: Cell::new([FREE; 3]),
-            count: Cell::new(0),
-            loose: Cell::new(0),
-            zcache: Cell::new([(FREE, 0); ZCACHE]),
-            zcache_next: Cell::new(0),
-            dirty: Cell::new([0; DIRTY_WORDS]),
-            orphans: Cell::new(true), // until the mount's pass says
-            counts_at: Cell::new(None),
-            counts_queued: Cell::new(false),
-            at_all: Cell::new(At::NONE),
-            at_zone: Cell::new(At::NONE),
-            cver: Cell::new(0),
-            recent: ferrite_app::chan::RecentList::new(),
-            ver: Cell::new(0),
-            znames: Cell::new([(0, ZoneId::MAX, Name::new()); 3]),
-            hashes: RefCell::new([HASH0; LIST_SECTORS]),
-            mounted: Cell::new(Mounted::Failed),
-            cal_accepted: Cell::new(None),
-            saved: Cell::new(0),
-            seen: Cell::new(0),
-            changed_at: Cell::new(0),
-            checked_at: Cell::new(None),
-            deferred: Cell::new(false),
-            write_err: Cell::new(false),
-            raw: Cell::new(false),
-            begun: Cell::new(false),
-            ssb: Cell::new(None),
-            jobs: RefCell::new([None; QUEUE]),
-            pic_rows: RefCell::new([[0xFF; ferrite_core::sstv::ROW_LEN]; PIC_RING]),
-            pic_next: Cell::new(0),
-            head: Cell::new(0),
-            queued: Cell::new(0),
-            running: Cell::new(false),
-            running_write: Cell::new(false),
-            save_buf: RefCell::new([0; MAX_PAYLOAD]),
-            saving: Cell::new(false),
-            events: Ring::new(EVENT_LOG.start, EVENT_LOG.end, logs::EVENT_END),
-            msgs: Ring::new(MESSAGES.start, MESSAGES.end, logs::MSG_END),
-            msgs_gone: Cell::new([0; MSGS_GONE_WORDS]),
-            last_out: Cell::new(None),
-            heard: Ring::new(HEARD.start, HEARD.end, logs::HEARD_END),
-            wps: Waypoints::new(WAYPOINTS.start),
-            contacts: Contacts::new(CONTACTS.start),
-            aprs: Cell::new(AprsCfg::DEFAULT),
-            aprs_changed: Cell::new(None),
-            draft: Cell::new(Draft::default()),
-            time0: Cell::new(TIME0),
-            now_ms: Cell::new(0),
-            utc: Cell::new(false),
-            boot0: Cell::new(TIME0),
-            sats: crate::sats::SatState::new(),
+        let mut s = core::mem::MaybeUninit::uninit();
+        // SAFETY: the closure writes `extra` whole.
+        unsafe { Self::init(&mut s, nor, |d| d.write(extra)) };
+        // SAFETY: `init` wrote every field.
+        unsafe { s.assume_init() }
+    }
+
+    /// [`FlashStore::new`] made in place in `slot` (SBAR-23, SAFE-8.1): the radio's store is about 18 KB, and a
+    /// value made and then moved to its static is made on the stack first (30 KB of it on tx-bench, Dec 10, 2026,
+    /// which overran the stack at power-on). Every field is written where it lives; `extra` makes the records
+    /// the store doesn't hold, in place too.
+    ///
+    /// # Safety
+    /// `extra` must write the whole `D` at the pointer it is given.
+    #[inline(always)]
+    pub unsafe fn init(slot: &mut core::mem::MaybeUninit<Self>, nor: N, extra: impl FnOnce(*mut D)) -> &mut Self {
+        let p = slot.as_mut_ptr();
+        // SAFETY: `p` is the slot's, valid for writes and aligned; every field is written (`init_fields!` checks).
+        unsafe {
+            ferrite_core::init_fields!(p, FlashStore {
+                f => |q| Flash::init(q, nor),
+                extra => extra,
+                zones: Cell::new(0),
+                lists: RefCell::new([Members::empty(FREE), Members::empty(FREE), Members::empty(FREE)]),
+                slot_zones: Cell::new([FREE; 3]),
+                count: Cell::new(0),
+                loose: Cell::new(0),
+                zcache: Cell::new([(FREE, 0); ZCACHE]),
+                zcache_next: Cell::new(0),
+                dirty: Cell::new([0; DIRTY_WORDS]),
+                orphans: Cell::new(true), // until the mount's pass says
+                counts_at: Cell::new(None),
+                counts_queued: Cell::new(false),
+                at_all: Cell::new(At::NONE),
+                at_zone: Cell::new(At::NONE),
+                cver: Cell::new(0),
+                recent: ferrite_app::chan::RecentList::new(),
+                ver: Cell::new(0),
+                znames: Cell::new([(0, ZoneId::MAX, Name::new()); 3]),
+                hashes: RefCell::new([HASH0; LIST_SECTORS]),
+                mounted: Cell::new(Mounted::Failed),
+                cal_accepted: Cell::new(None),
+                saved: Cell::new(0),
+                seen: Cell::new(0),
+                changed_at: Cell::new(0),
+                checked_at: Cell::new(None),
+                deferred: Cell::new(false),
+                write_err: Cell::new(false),
+                raw: Cell::new(false),
+                begun: Cell::new(false),
+                ssb: Cell::new(None),
+                jobs: RefCell::new([None; QUEUE]),
+                // Zeroed (a memset), then erased: a constant of 0xFF behind the RefCell's flag would be kept in flash.
+                pic_rows => |q: *mut RefCell<[[u8; ferrite_core::sstv::ROW_LEN]; PIC_RING]>| {
+                    q.write(const { RefCell::new([[0; ferrite_core::sstv::ROW_LEN]; PIC_RING]) });
+                    (*q).get_mut().as_flattened_mut().fill(0xFF);
+                },
+                pic_next: Cell::new(0),
+                head: Cell::new(0),
+                queued: Cell::new(0),
+                running: Cell::new(false),
+                running_write: Cell::new(false),
+                save_buf: RefCell::new([0; MAX_PAYLOAD]),
+                saving: Cell::new(false),
+                events: Ring::new(EVENT_LOG.start, EVENT_LOG.end, logs::EVENT_END),
+                msgs: Ring::new(MESSAGES.start, MESSAGES.end, logs::MSG_END),
+                msgs_gone: Cell::new([0; MSGS_GONE_WORDS]),
+                last_out: Cell::new(None),
+                heard: Ring::new(HEARD.start, HEARD.end, logs::HEARD_END),
+                wps: Waypoints::new(WAYPOINTS.start),
+                contacts: Contacts::new(CONTACTS.start),
+                aprs: Cell::new(AprsCfg::DEFAULT),
+                aprs_changed: Cell::new(None),
+                draft: Cell::new(Draft::default()),
+                time0: Cell::new(TIME0),
+                now_ms: Cell::new(0),
+                utc: Cell::new(false),
+                boot0: Cell::new(TIME0),
+                sats: crate::sats::SatState::new(),
+            });
+            slot.assume_init_mut()
         }
     }
 

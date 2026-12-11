@@ -9,6 +9,7 @@ use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::acars::SLOT;
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
 use ferrite_core::acars::{data_kind, label, label_text, DataKind, Msg, CUT, GAP, NAK};
@@ -552,12 +553,15 @@ impl View for Acars {
 
     fn hints(self, app: &App) -> Hints {
         if self.detail {
-            Hints::new(&[(ARROWS_LR, "Prev/next"), (ARROWS_UD, "Scroll"), ("BACK", "List")])
+            hints!(LR "Prev/next", UD "Scroll", "BACK" "List")
         } else {
             // three at most (KEY-9): *'s hint (text only, ACARS-4.2) gives way to the scan's (ACARS-12); the header
             // still says which messages are shown
-            let scan = if app.radio.acars_scan.is_some() { "Stop" } else { "Scan" };
-            Hints::new(&[("OK", "Open"), (ARROWS_LR, "Freq"), ("SIDE2", scan)])
+            if app.radio.acars_scan.is_some() {
+                hints!("OK" "Open", LR "Freq", "SIDE2" "Stop")
+            } else {
+                hints!("OK" "Open", LR "Freq", "SIDE2" "Scan")
+            }
         }
     }
 }

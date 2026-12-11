@@ -153,6 +153,8 @@ SECTIONS
     /* Helpers only the UI task uses: the SSB patch check's SHA-256, `str` search (entry::commit) and UTF-8
      * checks, the frequency formatter. */
     *(.text.*12ferrite_core6sha256*);
+    /* String tables read by item number (strtab::nth): screens and the terminal. */
+    *(.text.*12ferrite_core6strtab*);
     /* The SPI parts (decision 335): checked once at power-on, read when a screen or the terminal draws; and the SSB
      * patch streamed by the Radio task, once per switch to a sideband (HF-19). */
     *(.text.*12ferrite_core4part*);
@@ -172,6 +174,9 @@ SECTIONS
     /* ACARS (chapter 27b): a few frames a minute parsed and joined, the airline table searched when a screen draws. */
     *(.text.*12ferrite_core5acars*);
     *(.text.*12ferrite_core8airlines*);
+    /* SAME (DEC-19): a header parsed once per finished burst (the Radio task's), event and office names when a screen
+     * draws. */
+    *(.text.*12ferrite_core4same*);
     /* Live View's compact form and deltas (LINK-47): the link sessions', in the UI task. */
     *(.text.*12ferrite_core8liveview*);
     *(.text.*4chip10heard_tone*);

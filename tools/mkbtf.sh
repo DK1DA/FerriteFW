@@ -10,8 +10,7 @@
 #   tools/mkbtf.sh tx-bench   # target/ferrite-txbench.btf: the full-power transmit build with the bench commands
 #                             #   (txtest, bk, si, mem, gpio, rx, mic, bt, gps query/nmea/standby), starting every
 #                             #   power-on with Dry TX on (TX-48.1; decision 193 replaced the tx-dry build). To fit
-#                             #   in 948 KB (ferrite#523) it has no VT100 pages (decision 342: the command line
-#                             #   stays) and no bench-extra tests (TERM-38.1: fsk, synthfsk)
+#                             #   in 948 KB (ferrite#523) it has no bench-extra tests (TERM-38.1: fsk, synthfsk)
 #   tools/mkbtf.sh tx-bench bench-extra   # target/ferrite-txbench-extra.btf: tx-bench with fsk and synthfsk
 #   tools/mkbtf.sh reader     # target/ferrite-reader.btf: the read-only reader image Ferrite Console backs a radio
 #                             #   up with (reader/, decision 264; replaced fw/apps/hwtest's). All of it runs from the
@@ -23,8 +22,8 @@
 # features turn it on (firmware/Cargo.toml). The receive and tx images leave them out; their terminal says "not in
 # this build: a bench build has it".
 #
-# Each Ferrite build also packs target/NAME.ffw (decision 335): the .btf and its SPI parts (text pack, logo, terminal
-# templates), unsigned. Flash with: python3 tools/flash.py PORT target/ferrite-tx.ffw --backup flash.bin --dev-unsigned
+# Each Ferrite build also packs target/NAME.ffw (decision 335): the .btf and its SPI parts (text pack, logo, words,
+# name fonts, airline table), unsigned. Flash with: python3 tools/flash.py PORT target/ferrite-tx.ffw --backup flash.bin --dev-unsigned
 set -e
 cd "$(dirname "$0")/.."
 tools/target-trim.sh # the host build cache, capped (it grew to 211 GB)
@@ -35,25 +34,16 @@ case "$1" in
     "") ;;
     bringup) name=ferrite-bringup build="fw-bringup" ;;
     tx) name=ferrite-tx build="fw --features tx" ;;
-    # tx + bench, Dry TX on at power-on; without the VT100 pages (decision 569, ferrite#523: 948 KB)
-    tx-bench) name=ferrite-txbench build="fw --no-default-features --features tx-bench,sat-predict" ;;
+    tx-bench) name=ferrite-txbench build="fw --features tx-bench" ;; # tx + bench, Dry TX on at power-on
     reader) name=ferrite-reader build="fw-reader" elf=ferrite-reader ;;
     restorer) name=ferrite-restorer build="fw-restorer" elf=ferrite-restorer ;; # Back to stock without Ferrite (BACKUP-13)
-    *) echo "usage: $0 [bringup | tx | tx-bench | reader | restorer] [clock-24 | clock-48 | clock-96 | clock-144 | clock-192 | clock-240 | no-vt100 | bench-extra]" >&2; exit 2 ;;
+    *) echo "usage: $0 [bringup | tx | tx-bench | reader | restorer] [clock-24 | clock-48 | clock-96 | clock-144 | clock-192 | clock-240 | bench-extra]" >&2; exit 2 ;;
 esac
 case "$2" in
     "") ;;
     clock-24|clock-48|clock-96|clock-144|clock-192|clock-240)
         name="$name-${2#clock-}"
         case "$build" in *--features*) build="$build,$2" ;; *) build="$build --features $2" ;; esac ;;
-    no-vt100)
-        # decision 342: without the terminal's full-screen pages (the command line stays), to compare sizes
-        name="$name-novt100"
-        case "$build" in
-            *--no-default-features*) ;; # tx-bench: already without
-            *--features*) build="$build,sat-predict --no-default-features" ;;
-            *) build="$build --features sat-predict --no-default-features" ;;
-        esac ;;
     bench-extra)
         # TERM-38.1: a bench build with the tests no tool calls (fsk, synthfsk); may not fit in 948 KB
         name="$name-extra"
@@ -80,6 +70,10 @@ if [ "$elf" != ferrite ]; then
     echo "$elf RAM: $used static, $left stack"
 fi
 "$bin/llvm-objcopy" -O binary "target/thumbv7em-none-eabihf/release/$elf" "target/$name.bin"
+# flash.py and Console tell a Ferrite image by "Ferrite terminal" in it (btf.FERRITE_MARK; ferrite_app::term::GONE).
+if [ "$elf" = ferrite ] && ! grep -q "Ferrite terminal" "target/$name.bin"; then
+    echo "target/$name.bin: no \"Ferrite terminal\" mark: flash.py and Console would not take it as Ferrite" >&2; exit 1
+fi
 python3 tools/btf.py pack "target/$name.bin" "target/$name.btf"
 python3 tools/flash.py --dry-run - "target/$name.btf"
 shasum -a 256 "target/$name.btf"

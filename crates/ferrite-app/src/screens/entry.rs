@@ -10,7 +10,7 @@
 
 use super::forms::para;
 use super::shared::*;
-use super::{Cx, Hints, View};
+use super::{Cx, HintList, Hints, View};
 use crate::chan::{ChannelStore, MAX_CHANNELS};
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{band_name, band_of, band_near, chan_label, STEPS};
@@ -162,40 +162,40 @@ pub struct Entry {
     pub sign: i8,
 }
 
-/// VFO-21: the hint after \* \* on 100-130: what the fourth MHz digit makes.
-const WIDE: [&str; 31] = [
-    "1000-1009 MHz",
-    "1010-1019 MHz",
-    "1020-1029 MHz",
-    "1030-1039 MHz",
-    "1040-1049 MHz",
-    "1050-1059 MHz",
-    "1060-1069 MHz",
-    "1070-1079 MHz",
-    "1080-1089 MHz",
-    "1090-1099 MHz",
-    "1100-1109 MHz",
-    "1110-1119 MHz",
-    "1120-1129 MHz",
-    "1130-1139 MHz",
-    "1140-1149 MHz",
-    "1150-1159 MHz",
-    "1160-1169 MHz",
-    "1170-1179 MHz",
-    "1180-1189 MHz",
-    "1190-1199 MHz",
-    "1200-1209 MHz",
-    "1210-1219 MHz",
-    "1220-1229 MHz",
-    "1230-1239 MHz",
-    "1240-1249 MHz",
-    "1250-1259 MHz",
-    "1260-1269 MHz",
-    "1270-1279 MHz",
-    "1280-1289 MHz",
-    "1290-1299 MHz",
-    "1300 MHz",
-];
+/// VFO-21: the hint after \* \* on 100-130: what the fourth MHz digit makes ("1000-1009 MHz" to "1290-1299 MHz",
+/// then "1300 MHz"): 13 characters each, written when built into one string (not 31 slices).
+const WIDE: &str = {
+    const B: [u8; 30 * 13] = {
+        let mut b = [0u8; 30 * 13];
+        let mut i = 0;
+        while i < 30 {
+            let t = 100 + i; // the first three MHz digits
+            let r = [b'0' + (t / 100) as u8, b'0' + (t / 10 % 10) as u8, b'0' + (t % 10) as u8];
+            let row = [r[0], r[1], r[2], b'0', b'-', r[0], r[1], r[2], b'9', b' ', b'M', b'H', b'z'];
+            let mut k = 0;
+            while k < 13 {
+                b[i * 13 + k] = row[k];
+                k += 1;
+            }
+            i += 1;
+        }
+        b
+    };
+    match core::str::from_utf8(&B) {
+        Ok(s) => s,
+        Err(_) => panic!("ASCII"),
+    }
+};
+
+fn wide(three: u32) -> &'static str {
+    let i = three.saturating_sub(100) as usize * 13;
+    WIDE.get(i..i + 13).unwrap_or("1300 MHz")
+}
+
+#[test]
+fn wide_ranges() {
+    assert_eq!([wide(100), wide(101), wide(129), wide(130), wide(99)], ["1000-1009 MHz", "1010-1019 MHz", "1290-1299 MHz", "1300 MHz", "1000-1009 MHz"]);
+}
 
 /// VFO-26: the offset amounts hold 8 takes, 10 kHz to 100 MHz (10 Hz units).
 const OFFSET_MIN: Freq10 = 1_000;
@@ -510,23 +510,30 @@ impl View for Entry {
     }
 
     fn hints(self, _: &App) -> Hints {
+        Hints::NONE // built by hint_list (Screen::hints)
+    }
+}
+
+impl Entry {
+    /// The hint bar (KEY-9): built at run time, so not a packed set ([`super::Screen::hints`]).
+    pub(crate) fn hint_list(self) -> HintList {
         let back = if self.n == 0 { ("BACK", "Back") } else { ("BACK", "Delete") };
         if self.accepts_star() {
-            Hints::new(&[("*/OK", "Go"), back]) // VFO-24
+            HintList::new(&[("*/OK", "Go"), back]) // VFO-24
         } else if self.wide_next() {
-            Hints::new(&[("*", "again: 4-digit MHz"), back]) // VFO-21: "129." on 100-130
+            HintList::new(&[("*", "again: 4-digit MHz"), back]) // VFO-21: "129." on 100-130
         } else if self.freq_mode() && self.wide && self.n == 3 {
             // VFO-21: "129" after \* \*: the fourth MHz digit's range (130 has only 1300 in reach)
-            let range = WIDE[(self.three() as usize).saturating_sub(100).min(WIDE.len() - 1)];
-            Hints::new(&[(if self.three() == 130 { "0" } else { "0-9" }, range), back])
+            let range = wide(self.three());
+            HintList::new(&[(if self.three() == 130 { "0" } else { "0-9" }, range), back])
         } else if self.to == EntryFor::OffsetAmount && !self.accepts_star() {
-            Hints::new(&[("^v", "+/-"), ("OK", "Go"), back]) // VFO-26.5
+            HintList::new(&[("^v", "+/-"), ("OK", "Go"), back]) // VFO-26.5
         } else if self.n == 0 && self.to == EntryFor::Setting(FreqSet::Aprs) {
-            Hints::new(&[("#", "Region default"), ("OK", "Go"), back]) // APRS-15.1
+            HintList::new(&[("#", "Region default"), ("OK", "Go"), back]) // APRS-15.1
         } else if self.freq_mode() {
-            Hints::new(&[("*", "Point"), ("OK", "Go"), back])
+            HintList::new(&[("*", "Point"), ("OK", "Go"), back])
         } else {
-            Hints::new(&[("0-9", "Number"), ("OK", "Go"), back])
+            HintList::new(&[("0-9", "Number"), ("OK", "Go"), back])
         }
     }
 }
@@ -588,7 +595,7 @@ fn commit(e: Entry, app: &mut App, store: &impl ChannelStore) {
     if e.to == EntryFor::OffsetAmount {
         // VFO-26: an amount, not a frequency; a refusal (range, TX-37's relay, a channel's rules) leaves the digits
         if !(OFFSET_MIN..=OFFSET_MAX).contains(&f) {
-            return app.show_toast(b"Offset", b"10 kHz to 100 MHz", false);
+            return app.toast_t(b"Offset", txt!("10 kHz to 100 MHz"));
         }
         if app.set_shift(amount_sign(&e, app) * f as i32) {
             app.back();
