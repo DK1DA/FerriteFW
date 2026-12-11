@@ -93,13 +93,18 @@ class Font:
             recs.append((off, w, h, x, y, adv))
         return first, recs, bytes(bits)
 
-    def rust_source(self, name, section=None, rle=None, spi_at=None):
+    def codes(self):
+        """The font's code points, sorted (its `_CODES` table)."""
+        return sorted(self.glyphs, key=ord)
+
+    def rust_source(self, name, section=None, rle=None, spi_at=None, codes_of=None):
         """Rust statics: the sorted code points, a glyph record per code point, the 4-bit pixels.
         `section`: a linker section for the data on the radio (host builds ignore it). `rle`: an encoder
         (mkassets.rle) to store each glyph run-length encoded, its rows decoded in turn (font4.rs). `spi_at`: the
         pixels' place in the name fonts' SPI part (ferrite#463, ferrite-ui names.rs): on the radio they are built in
-        only with the `name-fonts` feature (the reader and restorer images)."""
-        codes = sorted(self.glyphs, key=ord)
+        only with the `name-fonts` feature (the reader and restorer images). `codes_of`: an earlier font with the same
+        code points, whose `_CODES` table this one shares (ferrite#470: one copy)."""
+        codes = self.codes()
         bits, recs = bytearray(), []
         for ch in codes:
             adv, x, y, a, w, h = self.glyphs[ch]
@@ -131,9 +136,9 @@ class Font:
                           *bits_attr, f"static {up}_BITS: [u8; {len(bits)}] = [", *("    " + r for r in rows), "];",
                           *(empty if spi != "None" else []),
                           *attr, f"static {up}_GLYPHS: [Glyph4; {len(recs)}] = [", *g, "];",
-                          *attr, f"static {up}_CODES: [u16; {len(codes)}] = [", *("    " + r for r in cp), "];",
+                          *([] if codes_of else [*attr, f"static {up}_CODES: [u16; {len(codes)}] = [", *("    " + r for r in cp), "];"]),
                           f"pub static {up}: Font4 = Font4 {{ line_h: {self.ascent + self.descent}, ascent: {self.ascent}, "
-                          f"rle: {str(bool(rle)).lower()}, codes: &{up}_CODES, glyphs: &{up}_GLYPHS, bits: &{up}_BITS, spi: {spi} }};", ""])
+                          f"rle: {str(bool(rle)).lower()}, codes: &{(codes_of or name).upper()}_CODES, glyphs: &{up}_GLYPHS, bits: &{up}_BITS, spi: {spi} }};", ""])
 
 
 def rgb565(c):
