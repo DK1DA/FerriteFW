@@ -137,7 +137,10 @@ pub enum Job {
     Ssb(SsbWrite),
 }
 
-/// SSTV-4: received rows waiting to be written (a row comes every 75 ms at the most, Robot 36's pairs).
+/// SSTV-4: received rows waiting to be written. Robot 36, the fastest mode, gives its rows in pairs every 300 ms,
+/// and the UI task hands over every row the DSP task holds (its `SSTV_ROWS`, four) in one turn. Four rows keep
+/// every row through a settings save that erases at the datasheet's slowest (300 ms Zbit, 400 ms Winbond); two or
+/// three lose one there (ferrite#521, `tests/sstv_rows.rs`).
 const PIC_RING: usize = 4;
 
 /// The APRS record: the settings (4), the quick messages (each a length, 0xFF for the factory text, and 67
