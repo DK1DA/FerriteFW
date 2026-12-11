@@ -152,6 +152,15 @@ def hf_no_ssb_from_18_mhz(t):
         vfo.restore()
 
 
+# HF-12: the filters widest first, per receiver (BW_NAMES in screens/hf.rs): the SI4732's AM, its SSB, chip 1.
+HF_FILTERS = (("6 kHz", "4 kHz", "3 kHz", "2 kHz"), ("3 kHz", "2.2 kHz", "1.2 kHz", "0.5 kHz"), ("Wide", "Narrow"))
+
+
+def hf_rx(h):
+    """Which receiver's steps and filters HF mode uses (`Hf::rx`): 0 the SI4732 in AM, 1 in SSB or CW, 2 chip 1."""
+    return 2 if h["rx"] == "CHIP 1" else 1 if h["mode"] in ("USB", "LSB", "CW") else 0
+
+
 def step_hz(step):
     """An HF step's name ("12.5 kHz", "100 Hz") in Hz."""
     n, unit = step.split()
@@ -192,11 +201,11 @@ def hf_keys(t):
         t.check(hf_line(u).get("band", "") not in ("", b0), "SIDE1: the next band", (b0, hf_line(u)))
         # HF-12: ◀ a bigger step, ▶ a smaller, stopping at either end. The band may remember its largest step
         # (25 m in CW at 1 kHz on black): there ◀ stays put, ▶ goes down and ◀ comes back up.
-        s0, m = hf_line(u)["step"], hf_line(u)["mode"]
-        top = {"AM": 10000, "USB": 1000, "LSB": 1000, "CW": 1000, "FM": 25000}[m]  # STEPS_* in screens/hf.rs
+        s0, rx = hf_line(u)["step"], hf_rx(hf_line(u))
+        top = (10000, 1000, 25000)[rx]  # the largest of STEPS_AM, STEPS_SSB, STEPS_FM in screens/hf.rs
         if step_hz(s0) >= top:
             u = key("LEFT")
-            t.eq(hf_line(u)["step"], s0, f"◀ at the largest step ({s0}, {m}): stays put")
+            t.eq(hf_line(u)["step"], s0, f"◀ at the largest step ({s0}): stays put")
             u = key("RIGHT")
             t.check(step_hz(hf_line(u)["step"]) < step_hz(s0), "▶: a smaller step", (s0, hf_line(u)))
             u = key("LEFT")
@@ -204,9 +213,20 @@ def hf_keys(t):
         else:
             u = key("LEFT")
             t.check(step_hz(hf_line(u)["step"]) > step_hz(s0), "◀: a bigger step", (s0, hf_line(u)))
+        # HF-12: * a narrower filter, # a wider one, stopping at either end (the band may remember its narrowest:
+        # 25 m in CW at 0.5 kHz on black)
         bw0 = hf_line(u)["bw"]
-        u = key("STAR")
-        t.check(hf_line(u)["bw"] != bw0, "*: a narrower filter", (bw0, hf_line(u)))
+        bws = HF_FILTERS[hf_rx(hf_line(u))]
+        if bw0 == bws[-1]:
+            u = key("STAR")
+            t.eq(hf_line(u)["bw"], bw0, f"* at the narrowest filter ({bw0}): stays put")
+            u = key("HASH")
+            t.eq(hf_line(u)["bw"], bws[-2], "#: a wider filter")
+            u = key("STAR")
+            t.eq(hf_line(u)["bw"], bw0, "*: the narrower filter again")
+        else:
+            u = key("STAR")
+            t.eq(hf_line(u)["bw"], bws[bws.index(bw0) + 1], "*: a narrower filter")
         m0 = hf_line(u)["mode"]
         u = key("SIDE2")
         t.check(hf_line(u)["mode"] != m0, "SIDE2: the next mode", (m0, hf_line(u)))
