@@ -198,7 +198,7 @@ pub(crate) fn render(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelSt
     // is for talking; OK still opens the quick menu), a hint-bar toast covering it while it shows.
     let home = app.screen.hints(app);
     let hints = match home.as_slice() {
-        [first, _, last] => Hints::new(&[*first, ("PTT", "Talk"), *last]),
+        [first, _, last] => HintList::new(&[*first, ("PTT", "Talk"), *last]),
         _ => home,
     };
     let toast = app.toast_shown();

@@ -20,6 +20,7 @@ use super::nav::Dest;
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
 use ferrite_core::freq::{mhz, Freq10};
@@ -527,7 +528,7 @@ const SEEK_MS: u32 = 17_000;
 fn seek(app: &mut App, up: bool) {
     let h = app.set.hf;
     if h.mode != AM || h.freq >= CHIP1_FROM {
-        return app.show_toast(b"Seek", b"AM below 18 MHz only", false);
+        return app.toast_t(b"Seek", txt!("AM below 18 MHz only"));
     }
     app.radio.hf_seeking = true;
     app.radio.hf_tuned_at = app.now;
@@ -828,7 +829,7 @@ impl View for Hf {
                 (Key::Menu, Short) | (Key::Star, Short) if e.key == Key::Menu || self.point > 1 => {
                     match self.typed(app.radio.hf_entry) {
                         Some(f) => tune_to(app, f, None),
-                        None => app.show_toast(b"HF mode", b"0.15 to 64 MHz", false),
+                        None => app.toast_t(b"HF mode", txt!("0.15 to 64 MHz")),
                     }
                     Hf { n: 0, point: 0, ..self }.put(app);
                 }
@@ -1093,15 +1094,15 @@ impl View for Hf {
 
     fn hints(self, _: &App) -> Hints {
         if !self.loaded {
-            Hints::new(&[("BACK", "Cancel")])
+            hints!("BACK" "Cancel")
         } else if self.menu {
-            Hints::new(&[("Knob", "Change"), ("0", "Full menu"), ("BACK", "Back")])
+            hints!("Knob" "Change", "0" "Full menu", "BACK" "Back")
         } else if self.n > 0 && self.point > 1 {
-            Hints::new(&[("*/OK", "Go"), ("BACK", "Cancel")]) // VFO-24
+            hints!("*/OK" "Go", "BACK" "Cancel") // VFO-24
         } else if self.n > 0 {
-            Hints::new(&[("*", "Point"), ("OK", "Go"), ("BACK", "Cancel")])
+            hints!("*" "Point", "OK" "Go", "BACK" "Cancel")
         } else {
-            Hints::new(&[("Knob", "Tune"), (ARROWS_LR, "Step"), ("Hold MENU", "More")])
+            hints!("Knob" "Tune", LR "Step", "Hold MENU" "More")
         }
     }
 }

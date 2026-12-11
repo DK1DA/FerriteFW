@@ -14,6 +14,7 @@ use super::setup::ExtendTx;
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::settings::*;
 use crate::slot::Item;
@@ -525,14 +526,51 @@ enum Kind {
 pub(crate) struct Setting {
     path: [u8; 3],
     kind: Kind,
-    get: fn(&Settings) -> u8,
-    set: fn(&mut Settings, u8),
+    at: At,
     tell: Tell,
+}
+
+/// Where a [`Setting`]'s number lives in `Settings` (ferrite#470: an offset, not two closures a row).
+#[derive(Clone, Copy)]
+enum At {
+    /// A `u8` field, at this offset ([`core::mem::offset_of!`]; `field!` checks its type).
+    Byte(u16),
+    /// A `bool` field, at this offset: read as 0 or 1, written as `v != 0`.
+    Bool(u16),
+    /// GPS-1: Off, Auto, On in menu order (stored 0, 2, 1: the old on/off byte reads as it was, GPS-1.4).
+    Gps,
+    /// A `Kind::Special` row: nothing here.
+    None,
 }
 
 impl Setting {
     fn path(&self) -> &[u8] {
         &self.path[..if self.path[2] == 0 { 2 } else { 3 }]
+    }
+
+    /// The setting's number in `s` (a bool is 0 or 1).
+    #[inline(never)]
+    fn get(&self, s: &Settings) -> u8 {
+        match self.at {
+            // SAFETY: `field!` made the offset with `offset_of!` from a `u8` or `bool` field of `Settings`, so it
+            // is in bounds and the byte there is initialized; a bool's byte is 0 or 1.
+            At::Byte(o) | At::Bool(o) => unsafe { *(s as *const Settings as *const u8).add(o as usize) },
+            At::Gps => crate::settings::GPS_ORDER.iter().position(|&m| m == s.gps).unwrap_or(1) as u8,
+            At::None => 0,
+        }
+    }
+
+    /// Sets the number (a bool: `v != 0`).
+    #[inline(never)]
+    fn set(&self, s: &mut Settings, v: u8) {
+        let p = s as *mut Settings as *mut u8;
+        match self.at {
+            // SAFETY: as in `get`; a `u8` field takes any byte, a `bool` field only 0 or 1, as written here.
+            At::Byte(o) => unsafe { *p.add(o as usize) = v },
+            At::Bool(o) => unsafe { *p.add(o as usize) = (v != 0) as u8 },
+            At::Gps => s.gps = crate::settings::GPS_ORDER[v as usize % 3],
+            At::None => {}
+        }
     }
 }
 
@@ -544,16 +582,27 @@ macro_rules! pick {
 }
 
 /// A `Setting` for a field: `field!(scan_tx: bool, ...)` or `field!(theme: u8, ...)`.
+/// The field's type is checked (a `bool` or a `u8`, as written), so the offset is one byte of that type.
 macro_rules! field {
     ($path:expr, $f:ident: bool, $kind:expr, $tell:ident) => {
-        Setting { path: $path, kind: $kind, get: |s| s.$f as u8, set: |s, v| s.$f = v != 0, tell: Tell::$tell }
+        Setting { path: $path, kind: $kind, at: At::Bool(offset!($f: bool)), tell: Tell::$tell }
     };
     ($path:expr, $f:ident: u8, $kind:expr, $tell:ident) => {
-        Setting { path: $path, kind: $kind, get: |s| s.$f, set: |s, v| s.$f = v, tell: Tell::$tell }
+        Setting { path: $path, kind: $kind, at: At::Byte(offset!($f: u8)), tell: Tell::$tell }
     };
     ($path:expr, special) => {
-        Setting { path: $path, kind: Kind::Special, get: |_| 0, set: |_, _| {}, tell: Tell::Nothing }
+        Setting { path: $path, kind: Kind::Special, at: At::None, tell: Tell::Nothing }
     };
+}
+
+/// A `Settings` field's offset, once its type is checked as `$t`.
+macro_rules! offset {
+    ($f:ident: $t:ty) => {{
+        const fn _is(s: &Settings) -> &$t {
+            &s.$f
+        }
+        core::mem::offset_of!(Settings, $f) as u16
+    }};
 }
 
 /// Every value each setting can show, with its menu path (tests: the menus' widths).
@@ -634,13 +683,7 @@ static SETTINGS: [Setting; 111 + cfg!(feature = "bench") as usize] = [
     field!([5, 9, 8], decode_log: bool, Kind::Flip(&ON_OFF), Nothing), // APRS-56
     field!([5, 9, 9], special), // APRS-57: auto reply's page
     // GPS-1: Off, Auto, On in menu order (stored 0, 2, 1: the old on/off byte reads as it was, GPS-1.4)
-    Setting {
-        path: [6, 1, 0],
-        kind: pick!(crate::settings::GPS_MODES),
-        get: |s| crate::settings::GPS_ORDER.iter().position(|&m| m == s.gps).unwrap_or(1) as u8,
-        set: |s, v| s.gps = crate::settings::GPS_ORDER[v as usize % 3],
-        tell: Tell::Nothing,
-    },
+    Setting { path: [6, 1, 0], kind: pick!(crate::settings::GPS_MODES), at: At::Gps, tell: Tell::Nothing },
     field!([6, 3, 0], coord_fmt: u8, pick!(COORD_FORMAT_LIST), Nothing),
     field!([6, 4, 0], units: u8, pick!(UNITS), Nothing),
     field!([6, 5, 0], tz: u8, Kind::Round(TIME_ZONES.len() as u8, zone_text), Nothing),
@@ -1143,14 +1186,14 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
         }
         _ => {
             let r = row(p)?;
-            let v = (r.get)(s);
+            let v = r.get(s);
             match r.kind {
                 Kind::Flip(l) => pick(b, l, v),
                 Kind::Pick(l) => b.set(l.at(v as usize % l.len()).as_bytes()),
                 Kind::Round(_, text) | Kind::Level(_, _, _, text) => text(v, b),
                 Kind::Special => return None,
             }
-            v != (r.get)(&Settings::DEFAULT)
+            v != r.get(&Settings::DEFAULT)
         }
     };
     Some(d)
@@ -1278,7 +1321,7 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
         }
         _ => {
             let Some(r) = row(p) else { return false };
-            let v = (r.get)(s);
+            let v = r.get(s);
             let v = match r.kind {
                 Kind::Flip(_) => (v == 0) as u8,
                 Kind::Pick(l) => cycle(v, d, l.len()),
@@ -1286,7 +1329,7 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
                 Kind::Level(lo, hi, step, _) => (v.clamp(lo, hi) as i32 + d * step as i32).clamp(lo as i32, hi as i32) as u8,
                 Kind::Special => return false,
             };
-            (r.set)(s, v);
+            r.set(s, v);
             tell(app, r.tell);
         }
     }
@@ -1362,7 +1405,7 @@ pub(crate) fn reset(app: &mut App, p: &[u8]) {
         [7, 1] => reset(app, &[7, 1, 1]), // DISP-18.2
         _ => {
             if let Some(r) = row(p).filter(|r| !matches!(r.kind, Kind::Special)) {
-                (r.set)(s, (r.get)(&d));
+                r.set(s, r.get(&d));
                 tell(app, r.tell);
             }
         }
@@ -1501,7 +1544,7 @@ impl View for Group {
                 let g = Group { row: d - 1, ..self };
                 g.open(app, false);
             }
-            (Key::Digit(_), Short) => app.show_toast(b"No item", b"with that number", false),
+            (Key::Digit(_), Short) => app.toast_t(b"No item", txt!("with that number")),
             (Key::Menu, Short) => self.open(app, true),
             (Key::Hash, Short) => reset(app, &p[..pl]),
             (Key::Star, Short) => app.do_undo(),
@@ -1520,9 +1563,9 @@ impl View for Group {
 
     fn hints(self, app: &App) -> Hints {
         if app.set_undo.is_some() || app.undo.is_some() {
-            Hints::new(&[("Knob", "Change"), ("*", "Undo"), ("BACK", "Back")]) // MENU-22
+            hints!("Knob" "Change", "*" "Undo", "BACK" "Back") // MENU-22
         } else {
-            Hints::new(&[("Knob", "Change"), ("OK", "Open"), ("BACK", "Back")])
+            hints!("Knob" "Change", "OK" "Open", "BACK" "Back")
         }
     }
 }
@@ -1703,6 +1746,35 @@ pub(crate) fn open_path(app: &mut App, p: &[u8], name: &str, ok: bool) {
 #[cfg(test)]
 mod shape_tests {
     use super::*;
+
+    /// MENU-16, MENU-18 (ferrite#470): a row's offset reads and writes its own field: the menu's value is the
+    /// field's, a change changes that field alone, and a bool reads back as 0 or 1.
+    #[test]
+    fn setting_rows_read_and_write_their_own_field() {
+        let d = Settings::DEFAULT;
+        assert_eq!(row(&[7, 1, 1]).unwrap().get(&d), d.theme);
+        assert_eq!(row(&[1, 6, 3]).unwrap().get(&d), d.scan_tx as u8);
+        for r in SETTINGS.iter().filter(|r| !matches!(r.kind, Kind::Special)) {
+            for v in [1u8, 0, 2] {
+                let mut s = Settings::DEFAULT;
+                r.set(&mut s, v);
+                let want = match r.at {
+                    At::Bool(_) => (v != 0) as u8,
+                    _ => v,
+                };
+                assert_eq!(r.get(&s), want, "{:?} set to {v}", r.path());
+                r.set(&mut s, r.get(&d));
+                assert!(s == d, "{:?}: only its own field changed", r.path());
+            }
+        }
+        let mut s = Settings::DEFAULT;
+        row(&[1, 6, 3]).unwrap().set(&mut s, 7);
+        assert!(s.scan_tx);
+        row(&[7, 1, 1]).unwrap().set(&mut s, 2);
+        assert_eq!(s.theme, 2);
+        row(&[6, 1]).unwrap().set(&mut s, 0);
+        assert_eq!(s.gps, crate::settings::GPS_ORDER[0]);
+    }
 
     /// MENU-32: a group's Advanced row is its last, and opens a list (no deeper levels below it).
     #[test]

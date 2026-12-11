@@ -14,6 +14,7 @@ use super::parts;
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::settings::{SCOPE_BAR_COUNTS, SCOPE_TRIGGERS};
 use crate::slot::{band_name, MODES, STEPS};
@@ -293,7 +294,7 @@ impl View for Scope {
             app.send_slot(app.active); // the transmit's way home stops the scope (MODE-1)
             super::nav::transmit(app);
         } else {
-            app.show_toast(b"Listen first", b"SIDE1 at the marker", false);
+            app.toast_t(b"Listen first", txt!("SIDE1 at the marker"));
         }
     }
 
@@ -494,10 +495,10 @@ impl View for Scope {
 
     fn hints(self, _: &App) -> Hints {
         match self.listen {
-            0 => Hints::new(&[(ARROWS_LR, "Marker"), ("SIDE1", "Listen"), ("OK", "Go")]),
-            1 => Hints::new(&[("PTT", "Talk"), ("SIDE1", "Stop"), ("OK", "Go")]),
-            2 => Hints::new(&[("PTT", "Talk"), ("SIDE2", "Stop"), ("OK", "Go")]),
-            _ => Hints::new(&[("PTT", "Talk"), ("BACK", "Stop"), ("OK", "Go")]),
+            0 => hints!(LR "Marker", "SIDE1" "Listen", "OK" "Go"),
+            1 => hints!("PTT" "Talk", "SIDE1" "Stop", "OK" "Go"),
+            2 => hints!("PTT" "Talk", "SIDE2" "Stop", "OK" "Go"),
+            _ => hints!("PTT" "Talk", "BACK" "Stop", "OK" "Go"),
         }
     }
 }

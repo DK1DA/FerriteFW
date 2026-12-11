@@ -8,9 +8,9 @@
 //! From GPS: OK keeps the receiver's current fix as the fixed position (GPS-35), refused without one.
 
 use super::lists::grid;
-use super::shared::ARROWS_UD;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::settings::COORD_FORMAT_LIST;
 use crate::data::Fix;
@@ -231,7 +231,7 @@ impl View for PosEntry {
                         (set.fixed, set.fixed_alt, set.fixed_on) = (f.pos, f.alt_m.clamp(i16::MIN as i32, i16::MAX as i32) as i16, true);
                         app.show_toast(b"Fixed position", &grid(f.pos), false);
                     }
-                    None => app.show_toast(b"No GPS fix", b"wait for a lock", false),
+                    None => app.toast_t(b"No GPS fix", txt!("wait for a lock")),
                 },
                 (Key::Up | Key::Down, Short | Repeat) => {
                     s.row = if e.key == Key::Up { 3 } else { 0 };
@@ -252,7 +252,7 @@ impl View for PosEntry {
                 }
                 (Key::Hash, Short) => {
                     app.set.fixed_on = false;
-                    app.show_toast(b"Fixed position", b"none", false);
+                    app.toast_t(b"Fixed position", txt!("none"));
                 }
                 (Key::Exit, Short) => app.back(),
                 _ => {}
@@ -291,7 +291,7 @@ impl View for PosEntry {
             (Key::Hash, Short) => {
                 app.set.fixed_on = false;
                 s.n = 0;
-                app.show_toast(b"Fixed position", b"none", false);
+                app.toast_t(b"Fixed position", txt!("none"));
             }
             (Key::Exit, Short) if s.n > 0 => s.n -= 1,
             (Key::Exit, Short) => return app.back(),
@@ -335,17 +335,16 @@ impl View for PosEntry {
 
     fn hints(self, _: &App) -> Hints {
         if self.row == 3 {
-            return Hints::new(&[(ARROWS_UD, "Row"), ("OK", "Type it"), ("#", "Clear")]);
+            return hints!(UD "Row", "OK" "Type it", "#" "Clear");
         }
         if self.row == 4 {
-            return Hints::new(&[(ARROWS_UD, "Row"), ("OK", "Use fix")]);
+            return hints!(UD "Row", "OK" "Use fix");
         }
-        let star = match self.row {
-            0 => "N/S",
-            1 => "E/W",
-            _ => "+/-",
-        };
-        Hints::new(&[("0-9", "Type"), ("*", star), ("OK", "Save")])
+        match self.row {
+            0 => hints!("0-9" "Type", "*" "N/S", "OK" "Save"),
+            1 => hints!("0-9" "Type", "*" "E/W", "OK" "Save"),
+            _ => hints!("0-9" "Type", "*" "+/-", "OK" "Save"),
+        }
     }
 }
 

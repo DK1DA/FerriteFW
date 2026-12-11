@@ -9,6 +9,7 @@ use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use crate::data::{Data, Fix, Op, WpSrc};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
 use ferrite_core::keys::Key;
@@ -90,9 +91,9 @@ impl View for Gps {
             (Key::Hash, Short, _) => {
                 // GPS-10: a waypoint at this fix
                 if d.request(Op::MarkHere) {
-                    app.show_toast(b"Waypoint marked", b"here", false);
+                    app.toast_t(b"Waypoint marked", txt!("here"));
                 } else {
-                    app.show_toast(b"No GPS fix", b"can't mark here", false);
+                    app.toast_t(b"No GPS fix", txt!("can't mark here"));
                 }
             }
             (Key::Exit, Short, Page::Go) => app.screen = to(Page::Waypoints),
@@ -126,10 +127,10 @@ impl View for Gps {
 
     fn hints(self, _: &App) -> Hints {
         match self.page {
-            Page::Position => Hints::new(&[(ARROWS_LR, "Sats"), ("#", "Mark"), ("Hold MENU", "More")]),
-            Page::Satellites => Hints::new(&[(ARROWS_LR, "Position"), ("#", "Mark"), ("BACK", "Back")]),
-            Page::Waypoints => Hints::new(&[("OK", "Go to"), ("#", "Mark"), ("Hold MENU", "More")]),
-            Page::Go => Hints::new(&[(ARROWS_UD, "Next"), ("BACK", "List")]),
+            Page::Position => hints!(LR "Sats", "#" "Mark", "Hold MENU" "More"),
+            Page::Satellites => hints!(LR "Position", "#" "Mark", "BACK" "Back"),
+            Page::Waypoints => hints!("OK" "Go to", "#" "Mark", "Hold MENU" "More"),
+            Page::Go => hints!(UD "Next", "BACK" "List"),
         }
     }
 }

@@ -4,8 +4,9 @@
 
 use super::nav::Dest;
 use super::shared::*;
-use super::{Cx, Hints, View};
+use super::{Cx, HintList, Hints, View};
 use crate::chan::{ChannelStore, ZoneId};
+use crate::hints;
 use crate::local::LOCAL;
 use crate::data::Data;
 use crate::keys::{KeyEvent, Press};
@@ -673,9 +674,9 @@ impl View for Home {
                     // receiver; # again sweeps (this view's # is the pause, not the quick help)
                     app.strip_paused = !app.strip_paused;
                     if app.strip_paused {
-                        app.show_toast(b"Scope paused", b"APRS, watch on", false);
+                        app.toast_t(b"Scope paused", txt!("APRS, watch on"));
                     } else {
-                        app.show_toast(b"Scope on", b"# pauses it", false);
+                        app.toast_t(b"Scope on", txt!("# pauses it"));
                     }
                 } else if app.watched_rx() {
                     // HOME-10, WATCH-6
@@ -733,9 +734,16 @@ impl View for Home {
         render(app, &mut canvas::direct(lcd), cx);
     }
 
-    fn hints(self, app: &App) -> Hints {
+    fn hints(self, _: &App) -> Hints {
+        Hints::NONE // built by hint_list (Screen::hints)
+    }
+}
+
+impl Home {
+    /// The hint bar (KEY-9): built at run time, so not a packed set ([`super::Screen::hints`]).
+    pub(crate) fn hint_list(self, app: &App) -> HintList {
         if app.locked() {
-            return Hints::new(&[("#", "Hold: unlock")]);
+            return hints!("#" "Hold: unlock").list();
         }
         let group = if app.slots[app.active as usize].on_channel() { "Zone" } else { "Band" };
         // MODE-5.1: in single + scope # is the strip's pause and says which way it goes
@@ -761,13 +769,13 @@ impl View for Home {
             } else {
                 ("Hold MENU", "APRS")
             };
-            return Hints::new(&[("ABC", "Next"), ok, third]); // the key as it is marked
+            return HintList::new(&[("ABC", "Next"), ok, third]); // the key as it is marked
         }
         let a = app.active;
         let group = if app.bcast_slot() == Some(a) && !app.slots[a as usize].on_channel() { "Seek" } else { group }; // BCR-25
         // HOME-10.1: hold ABC (the SLOT key, as marked), the slot's settings (EDIT-1, EDIT-2), where a tap's A·B·C
         // told nothing new
-        Hints::new(&[("Hold ABC", "Edit"), mid, (ARROWS_LR, group)])
+        HintList::new(&[("Hold ABC", "Edit"), mid, (ARROWS_LR, group)])
     }
 }
 
@@ -1407,7 +1415,7 @@ pub(crate) fn copy_to_vfo(app: &mut App) {
     }
     (s.vfo, s.cfg, s.vfo_mode) = (c.rx, cfg, true);
     app.send_slot(a as u8);
-    app.show_toast(b"Copied to VFO", b"V/M: channel", false);
+    app.toast_t(b"Copied to VFO", txt!("V/M: channel"));
 }
 
 /// HOME-15.3: the word muted while receiving shows beside the RX tag.

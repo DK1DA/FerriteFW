@@ -43,16 +43,24 @@ pub struct Cx<'a, S: ChannelStore> {
 /// The hint bar's key + label pairs (KEY-9): at most three ([`w::HINT_MAX`]; four overflow 240 px at 12 px).
 /// One rule: a screen lists its three most important, in the order they show; what it leaves out first is the
 /// universal (BACK Back, which every screen has), then the least used of its own keys.
+///
+/// A hint set is fixed text: [`hints!`] packs it into one `&'static str` ("OK|Open|BACK|Back|"), so a screen's `hints`
+/// hands back one pointer and length, not six (ferrite#470). The few sets put together at run time (home's, the
+/// entry pads') are a [`HintList`] made by the screen's own `hint_list` ([`super::Screen::hints`]).
 #[derive(Clone, Copy, Debug)]
-pub struct Hints {
+pub struct Hints(&'static str);
+
+/// A hint set as its pairs.
+#[derive(Clone, Copy, Debug)]
+pub struct HintList {
     items: [(&'static str, &'static str); w::HINT_MAX],
     n: u8,
 }
 
-impl Hints {
+impl HintList {
     pub const fn new(items: &[(&'static str, &'static str)]) -> Self {
         assert!(items.len() <= w::HINT_MAX, "at most three hints (KEY-9)");
-        let mut h = Hints { items: [("", ""); w::HINT_MAX], n: 0 };
+        let mut h = HintList { items: [("", ""); w::HINT_MAX], n: 0 };
         while (h.n as usize) < items.len() && (h.n as usize) < w::HINT_MAX {
             h.items[h.n as usize] = items[h.n as usize];
             h.n += 1;
@@ -65,9 +73,158 @@ impl Hints {
     }
 }
 
+/// A packed hint set's separator: never in a key or a label.
+pub(crate) const HINT_SEP: u8 = b'|';
+
+/// The key as [`hints!`] takes it: `LR`, `UD` and `ARROWS` for the arrow glyphs, else the literal.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! hint_key {
+    (LR) => {
+        "\x1b\x1a"
+    };
+    (UD) => {
+        "\x18\x19"
+    };
+    (ARROWS) => {
+        "\x1b\x18\x19\x1a"
+    };
+    ($k:literal) => {
+        $k
+    };
+}
+
+/// One pair of a packed set: the commonest as one byte ([`HINT_COMMON`]'s index + 1), else "KEY|label|".
+#[macro_export]
+#[doc(hidden)]
+macro_rules! hint_pair {
+    ("BACK" "Back") => {
+        '\x01'
+    };
+    ("BACK" "Cancel") => {
+        '\x02'
+    };
+    ("Knob" "Change") => {
+        '\x03'
+    };
+    (UD "Move") => {
+        '\x04'
+    };
+    ("OK" "Open") => {
+        '\x05'
+    };
+    (UD "Row") => {
+        '\x06'
+    };
+    ("OK" "Keep") => {
+        '\x07'
+    };
+    ("Hold MENU" "More") => {
+        '\x08'
+    };
+    ("SIDE2" "Stop") => {
+        '\x09'
+    };
+    ("BACK" "List") => {
+        '\x0a'
+    };
+    ("BACK" "Done") => {
+        '\x0b'
+    };
+    ("PTT" "Talk") => {
+        '\x0c'
+    };
+    ("OK" "Save") => {
+        '\x0d'
+    };
+    ($k:tt $l:literal) => {
+        concat!($crate::hint_key!($k), "|", $l, "|")
+    };
+}
+
+/// The pairs most hint sets share, each packed as one byte (1 to 13): [`hint_pair!`]'s first rules, in order.
+#[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
+static HINT_COMMON: [(&str, &str); 13] = [
+    ("BACK", "Back"),
+    ("BACK", "Cancel"),
+    ("Knob", "Change"),
+    ("\x18\x19", "Move"),
+    ("OK", "Open"),
+    ("\x18\x19", "Row"),
+    ("OK", "Keep"),
+    ("Hold MENU", "More"),
+    ("SIDE2", "Stop"),
+    ("BACK", "List"),
+    ("BACK", "Done"),
+    ("PTT", "Talk"),
+    ("OK", "Save"),
+];
+
+/// A fixed hint set as one packed string: `hints!("OK" "Open", LR "Freq", "BACK" "Back")` (KEY-9; at most three).
+#[macro_export]
+macro_rules! hints {
+    ($($k:tt $l:tt),+ $(,)?) => {
+        $crate::screens::Hints::packed(const { $crate::screens::Hints::check(concat!($($crate::hint_pair!($k $l)),+)) })
+    };
+}
+
+impl Hints {
+    /// No hints (the power-off pages; a screen whose set is a [`HintList`]).
+    pub const NONE: Hints = Hints("");
+
+    #[inline(always)]
+    pub const fn packed(s: &'static str) -> Self {
+        Hints(s)
+    }
+
+    /// A [`hints!`] set, checked when the build makes it: whole pairs, at most three (KEY-9).
+    pub const fn check(s: &'static str) -> &'static str {
+        let b = s.as_bytes();
+        let (mut seps, mut pairs) = (0, 0);
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == HINT_SEP {
+                seps += 1;
+                if seps % 2 == 0 {
+                    pairs += 1;
+                }
+            } else if seps % 2 == 0 && (b[i] as usize) >= 1 && (b[i] as usize) <= HINT_COMMON.len() {
+                pairs += 1; // a common pair, only where a key starts
+            }
+            i += 1;
+        }
+        assert!(seps % 2 == 0 && pairs <= w::HINT_MAX, "at most three hints (KEY-9)");
+        s
+    }
+
+    /// The pairs, in the order they show.
+    #[inline(never)]
+    pub fn list(self) -> HintList {
+        let mut l = HintList { items: [("", ""); w::HINT_MAX], n: 0 };
+        let mut rest = self.0;
+        while let Some(&c) = rest.as_bytes().first() {
+            let pair = if let Some(&p) = HINT_COMMON.get((c as usize).wrapping_sub(1)) {
+                rest = &rest[1..];
+                p
+            } else {
+                let mut part = || {
+                    let i = rest.bytes().position(|c| c == HINT_SEP).unwrap_or(rest.len());
+                    let p = &rest[..i];
+                    rest = rest.get(i + 1..).unwrap_or("");
+                    p
+                };
+                (part(), part())
+            };
+            if let Some(slot) = l.items.get_mut(l.n as usize) {
+                *slot = pair;
+                l.n += 1;
+            }
+        }
+        l
+    }
+}
+
 pub(crate) const ARROWS_LR: &str = "\x1b\x1a";
-pub(crate) const ARROWS_UD: &str = "\x18\x19";
-pub(crate) const ARROWS_4: &str = "\x1b\x18\x19\x1a";
 
 /// A region's hash mixed value by value (FNV-1a), one small path: `Mix::new().n(f).b(name).get()`. The generic
 /// `Hash` of a tuple is made again at each call site for its field types; a direct mix is two instructions and a

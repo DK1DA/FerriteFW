@@ -11,6 +11,7 @@
 use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::sat::{LEADS, SAT_SLOT};
 use crate::{App, Screen};
@@ -453,24 +454,36 @@ impl View for SatScr {
     fn hints(self, app: &App) -> Hints {
         let keyed = self.page & TX != 0;
         if self.opt != 0 {
-            Hints::new(&[("OK", if self.opt == OPT_TRIM { "Reset" } else { "Change" }), ("0", "Full menu"), ("BACK", "Back")])
+            if self.opt == OPT_TRIM {
+                hints!("OK" "Reset", "0" "Full menu", "BACK" "Back")
+            } else {
+                hints!("OK" "Change", "0" "Full menu", "BACK" "Back")
+            }
         } else if self.picker != 0 {
-            Hints::new(&[("OK", "Set"), (ARROWS_UD, "Choose"), ("BACK", "Cancel")])
+            hints!("OK" "Set", UD "Choose", "BACK" "Cancel")
         } else if self.page() == LIST {
             if self.filter != ALL {
-                Hints::new(&[("OK", "Open"), (ARROWS_LR, "Satellite"), ("BACK", "All")])
+                hints!("OK" "Open", LR "Satellite", "BACK" "All")
             } else {
-                Hints::new(&[("OK", "Open"), ("#", "Alarm"), (ARROWS_LR, "Satellite")])
+                hints!("OK" "Open", "#" "Alarm", LR "Satellite")
             }
         } else if keyed {
-            Hints::new(&[("PTT", "Release"), ("*", if app.sat_data().prefs(self.sat).hd { "HD" } else { "FD" }), (ARROWS_LR, "Trim")])
+            if app.sat_data().prefs(self.sat).hd {
+                hints!("PTT" "Release", "*" "HD", LR "Trim")
+            } else {
+                hints!("PTT" "Release", "*" "FD", LR "Trim")
+            }
         } else if self.page() == POINT {
-            Hints::new(&[("PTT", "Talk"), ("0", "Plot"), ("BACK", "Back")])
+            hints!("PTT" "Talk", "0" "Plot", "BACK" "Back")
         } else if app.sat.cur.zip(app.sat_now()).is_some_and(|(p, n)| p.up(n)) {
-            Hints::new(&[("PTT", "Talk"), (ARROWS_LR, "Trim"), ("1-5", "Mode")])
+            hints!("PTT" "Talk", LR "Trim", "1-5" "Mode")
         } else {
             let on = app.sat_data().alarm().zip(app.sat.cur).is_some_and(|(a, p)| a.sat == p.sat && a.aos.abs_diff(p.aos) < 120);
-            Hints::new(&[("1-5", "Mode"), ("#", if on { "Alarm on" } else { "Alarm" }), ("BACK", "Back")])
+            if on {
+                hints!("1-5" "Mode", "#" "Alarm on", "BACK" "Back")
+            } else {
+                hints!("1-5" "Mode", "#" "Alarm", "BACK" "Back")
+            }
         }
     }
 }

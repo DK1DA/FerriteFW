@@ -6,6 +6,7 @@ use super::shared::*;
 use super::{Cx, Hints, View};
 use crate::chan::ChannelStore;
 use super::table::{self, Act, Ctx, Go, Table, Val};
+use crate::hints;
 use crate::keys::KeyEvent;
 use crate::slot::{band_name, Item};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
@@ -282,7 +283,7 @@ impl View for Status {
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[(ARROWS_UD, "Move"), ("OK", "Open"), ("BACK", "Back")])
+        hints!(UD "Move", "OK" "Open", "BACK" "Back")
     }
 }
 

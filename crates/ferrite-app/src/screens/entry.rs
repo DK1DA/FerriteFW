@@ -10,7 +10,7 @@
 
 use super::forms::para;
 use super::shared::*;
-use super::{Cx, Hints, View};
+use super::{Cx, HintList, Hints, View};
 use crate::chan::{ChannelStore, MAX_CHANNELS};
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{band_name, band_of, band_near, chan_label, STEPS};
@@ -512,23 +512,30 @@ impl View for Entry {
     }
 
     fn hints(self, _: &App) -> Hints {
+        Hints::NONE // built by hint_list (Screen::hints)
+    }
+}
+
+impl Entry {
+    /// The hint bar (KEY-9): built at run time, so not a packed set ([`super::Screen::hints`]).
+    pub(crate) fn hint_list(self) -> HintList {
         let back = if self.n == 0 { ("BACK", "Back") } else { ("BACK", "Delete") };
         if self.accepts_star() {
-            Hints::new(&[("*/OK", "Go"), back]) // VFO-24
+            HintList::new(&[("*/OK", "Go"), back]) // VFO-24
         } else if self.wide_next() {
-            Hints::new(&[("*", "again: 4-digit MHz"), back]) // VFO-21: "129." on 100-130
+            HintList::new(&[("*", "again: 4-digit MHz"), back]) // VFO-21: "129." on 100-130
         } else if self.freq_mode() && self.wide && self.n == 3 {
             // VFO-21: "129" after \* \*: the fourth MHz digit's range (130 has only 1300 in reach)
             let range = wide(self.three());
-            Hints::new(&[(if self.three() == 130 { "0" } else { "0-9" }, range), back])
+            HintList::new(&[(if self.three() == 130 { "0" } else { "0-9" }, range), back])
         } else if self.to == EntryFor::OffsetAmount && !self.accepts_star() {
-            Hints::new(&[("^v", "+/-"), ("OK", "Go"), back]) // VFO-26.5
+            HintList::new(&[("^v", "+/-"), ("OK", "Go"), back]) // VFO-26.5
         } else if self.n == 0 && self.to == EntryFor::Setting(FreqSet::Aprs) {
-            Hints::new(&[("#", "Region default"), ("OK", "Go"), back]) // APRS-15.1
+            HintList::new(&[("#", "Region default"), ("OK", "Go"), back]) // APRS-15.1
         } else if self.freq_mode() {
-            Hints::new(&[("*", "Point"), ("OK", "Go"), back])
+            HintList::new(&[("*", "Point"), ("OK", "Go"), back])
         } else {
-            Hints::new(&[("0-9", "Number"), ("OK", "Go"), back])
+            HintList::new(&[("0-9", "Number"), ("OK", "Go"), back])
         }
     }
 }
@@ -590,7 +597,7 @@ fn commit(e: Entry, app: &mut App, store: &impl ChannelStore) {
     if e.to == EntryFor::OffsetAmount {
         // VFO-26: an amount, not a frequency; a refusal (range, TX-37's relay, a channel's rules) leaves the digits
         if !(OFFSET_MIN..=OFFSET_MAX).contains(&f) {
-            return app.show_toast(b"Offset", b"10 kHz to 100 MHz", false);
+            return app.toast_t(b"Offset", txt!("10 kHz to 100 MHz"));
         }
         if app.set_shift(amount_sign(&e, app) * f as i32) {
             app.back();

@@ -9,9 +9,10 @@ use super::log::wrap;
 use super::nav::Dest;
 use super::opts::Of;
 use super::shared::*;
-use super::{Cx, Hints, View};
+use super::{Cx, HintList, Hints, View};
 use crate::chan::ChannelStore;
 use crate::data::{Draft, Message, MsgState, Op};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::{App, Screen};
 use ferrite_core::keys::Key;
@@ -239,17 +240,17 @@ pub(crate) fn stop_or_resend(app: &mut App, store: &impl ChannelStore, stop: boo
         return app.show_toast(b"Not sent", why.as_bytes(), false);
     }
     if !data.callsign().is_some_and(|c| crate::data::ax25_call_ok(c.as_bytes())) {
-        return app.show_toast(b"Not sent", b"MENU 0 8 6 1", false); // APRS-8, SETUP-13.1
+        return app.toast_t(b"Not sent", txt!("MENU 0 8 6 1")); // APRS-8, SETUP-13.1
     }
     if !data.send_room() {
-        return app.show_toast(b"Not sent", b"4 messages sending", false);
+        return app.toast_t(b"Not sent", txt!("4 messages sending"));
     }
     if data.request(Op::ResendMessage(k)) {
         // the new one is the newest: the list's first row
         app.screen = Screen::Msgs(Msgs { cur: Cursor::default(), ..s });
         app.show_toast(b"Message queued", m.peer.as_bytes(), false);
     } else {
-        app.show_toast(b"Not sent", b"try again", false);
+        app.toast_t(b"Not sent", txt!("try again"));
     }
 }
 
@@ -260,7 +261,7 @@ pub(crate) fn delete(app: &mut App, store: &impl ChannelStore) {
     let Some(k) = msg_index(app, s.cur.sel, data) else { return };
     let Some(m) = data.message(k) else { return };
     if !data.request(Op::DeleteMessage(k)) {
-        return app.show_toast(b"Not deleted", b"try again", false);
+        return app.toast_t(b"Not deleted", txt!("try again"));
     }
     if m.inbound && m.state == MsgState::Unread {
         app.inbox = app.inbox.saturating_sub(1); // INBOX-3.1: one unread fewer
@@ -482,9 +483,9 @@ impl View for Msgs {
 
     fn hints(self, _: &App) -> Hints {
         if self.open {
-            Hints::new(&[("OK", "Reply"), (ARROWS_UD, "Next"), ("BACK", "List")])
+            hints!("OK" "Reply", UD "Next", "BACK" "List")
         } else {
-            Hints::new(&[("OK", "Open"), ("#", "New"), ("Hold MENU", "More")])
+            hints!("OK" "Open", "#" "New", "Hold MENU" "More")
         }
     }
 }
@@ -755,11 +756,11 @@ fn next_case(t: &[u8], pcase: u8) -> u8 {
 fn refuse_full(app: &mut App, s: Compose) {
     app.beep_refused();
     if s.comment_on() {
-        app.show_toast("40 characters".as_bytes(), "the comment limit".as_bytes(), false);
+        app.toast_t(b"40 characters", txt!("the comment limit"));
     } else if s.reply_on() {
-        app.show_toast("45 characters".as_bytes(), "the reply limit".as_bytes(), false);
+        app.toast_t(b"45 characters", txt!("the reply limit"));
     } else {
-        app.show_toast("67 characters".as_bytes(), "the APRS limit".as_bytes(), false);
+        app.toast_t(b"67 characters", txt!("the APRS limit"));
     }
 }
 
@@ -776,7 +777,7 @@ fn accept(app: &mut App, s: &mut Compose, t: &mut Buf<67>) -> bool {
     let keys = app.text;
     let (w, ok, drop) = pending(keys.as_bytes(), t.as_bytes(), *s);
     if !ok {
-        app.show_toast(b"No word", "# to spell it".as_bytes(), false); // TEXT-3
+        app.toast_t(b"No word", txt!("# to spell it")); // TEXT-3
         return false;
     }
     if t.len() - drop + w.len() > room(*s) {
@@ -944,24 +945,24 @@ pub(crate) fn send(app: &mut App, store: &impl ChannelStore) {
     let d = data.draft();
     // APRS-8: nothing sends without a callsign.
     if data.callsign().is_none() {
-        return app.show_toast("No callsign".as_bytes(), "MENU 0 8 6 1".as_bytes(), false);
+        return app.toast_t(b"No callsign", txt!("MENU 0 8 6 1"));
     }
     if !data.callsign().is_some_and(|c| crate::data::ax25_call_ok(c.as_bytes())) {
-        return app.show_toast("Callsign over 6".as_bytes(), "no APRS".as_bytes(), false); // SETUP-13.1
+        return app.toast_t(b"Callsign over 6", txt!("no APRS")); // SETUP-13.1
     }
     let text = full_of(app, store, s);
     if d.to.is_empty() || text.is_empty() {
-        return app.show_toast("Nothing to send".as_bytes(), if d.to.is_empty() { "add a recipient".as_bytes() } else { "write a message".as_bytes() }, false);
+        return app.toast_t(b"Nothing to send", if d.to.is_empty() { txt!("add a recipient") } else { txt!("write a message") });
     }
     if !data.send_room() {
         // APRS-13.3: four being tried already; the draft stays for later
-        return app.show_toast(b"Not sent", b"4 messages sending", false);
+        return app.toast_t(b"Not sent", txt!("4 messages sending"));
     }
     if data.request(Op::Send) {
         app.back();
         app.show_toast("Message queued".as_bytes(), d.to.as_bytes(), false);
     } else {
-        app.show_toast("Not sent".as_bytes(), "try again".as_bytes(), false);
+        app.toast_t(b"Not sent", txt!("try again"));
     }
 }
 
@@ -1117,13 +1118,13 @@ impl View for Compose {
             (Key::Menu, Short) if s.comment_on() => {
                 app.back();
                 let gone = app.aprs_cfg().comment_text().is_empty();
-                return app.show_toast("Comment".as_bytes(), if gone { b"cleared" } else { b"kept" }, false);
+                return app.toast_t("Comment".as_bytes(), if gone { txt!("cleared") } else { txt!("kept") });
             }
             // APRS-57: the reply as typed; an empty one sends none
             (Key::Menu, Short) if s.reply_on() => {
                 app.back();
                 let gone = app.aprs_cfg().reply_text().is_empty();
-                return app.show_toast("Auto reply".as_bytes(), if gone { b"cleared" } else { b"kept" }, false);
+                return app.toast_t("Auto reply".as_bytes(), if gone { txt!("cleared") } else { txt!("kept") });
             }
             (Key::Menu, Short) if s.quick_edit_on() => {
                 app.back();
@@ -1316,16 +1317,23 @@ impl View for Compose {
         }
     }
 
-    fn hints(self, app: &App) -> Hints {
+    fn hints(self, _: &App) -> Hints {
+        Hints::NONE // built by hint_list (Screen::hints)
+    }
+}
+
+impl Compose {
+    /// The hint bar (KEY-9): built at run time, so not a packed set ([`super::Screen::hints`]).
+    pub(crate) fn hint_list(self, app: &App) -> HintList {
         let pred = self.pred(app) && self.field == 1;
         if self.field == 0 && self.list & LISTED != 0 {
-            Hints::new(&[("Knob", "Pick"), ("OK", "Use"), (ARROWS_LR, "Group")]) // APRS-38
+            hints!("Knob" "Pick", "OK" "Use", LR "Group").list() // APRS-38
         } else if self.field == 0 {
-            Hints::new(&[("OK", "Next"), ("#", "Case"), ("BACK", "Delete")])
+            hints!("OK" "Next", "#" "Case", "BACK" "Delete").list()
         } else if pred && !app.text.is_empty() {
-            Hints::new(&[("Knob", "Word"), ("*", "Space"), ("#", "abc")]) // TEXT-11
+            hints!("Knob" "Word", "*" "Space", "#" "abc").list() // TEXT-11
         } else if pred && self.list & LISTED != 0 {
-            Hints::new(&[("Knob", "Pick"), ("OK", "Insert"), ("*", "Write")]) // TEXT-6.1
+            hints!("Knob" "Pick", "OK" "Insert", "*" "Write").list() // TEXT-6.1
         } else {
             // TEXT-10: # names the mode it goes to: abc, ABC, 123, T9 (a service's message: back to abc)
             let next = match (pred, self.case) {
@@ -1336,7 +1344,7 @@ impl View for Compose {
                 (false, _) => "T9",
             };
             let ok = if self.quick_edit_on() { ("OK", "Keep") } else { ("OK", "Send") };
-            if pred { Hints::new(&[ok, ("1", "Mark"), ("#", next)]) } else { Hints::new(&[ok, ("#", next), ("BACK", "Delete")]) }
+            if pred { HintList::new(&[ok, ("1", "Mark"), ("#", next)]) } else { HintList::new(&[ok, ("#", next), ("BACK", "Delete")]) }
         }
     }
 }
@@ -1620,6 +1628,6 @@ impl View for QuickMsgs {
     }
 
     fn hints(self, _: &App) -> Hints {
-        Hints::new(&[("OK", "Edit"), ("#", "Factory"), ("BACK", "Back")])
+        hints!("OK" "Edit", "#" "Factory", "BACK" "Back")
     }
 }
