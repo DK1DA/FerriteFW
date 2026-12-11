@@ -532,22 +532,22 @@ pub(super) fn msgs_at<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> (Status
     (Status::Ok, Some(i).filter(|&i| i < n && i > from))
 }
 
+/// Two texts, each a length and its bytes, and nothing after them (`MSG_SEND`'s, `MSG_STOP`'s and `MSG_DELETE`'s).
+#[inline(never)]
+fn two_texts(p: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (&n, rest) = p.split_first()?;
+    let a = rest.get(..n as usize)?;
+    let (&m, rest) = rest[n as usize..].split_first()?;
+    let b = rest.get(..m as usize).filter(|_| rest.len() == m as usize)?;
+    Some((a, b))
+}
+
 /// `MSG_SEND` (LINK-45): to and the text, each a length and text; queued as the radio's compose queues it (the
 /// store's `Send`, APRS-13's tries), the radio's own draft kept. Every transmission it makes follows the radio's
 /// rules (APRS-7, chapter 15; Dry TX as set). The answer: 1 if APRS mode is on (it goes at the APRS task's next
 /// turn), 0 if it waits for APRS mode (APRS-22).
 pub(super) fn msg_send<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, p: &[u8], o: &mut Out) -> Status {
-    let mut r = p;
-    let mut field = || -> Option<&[u8]> {
-        let (&n, rest) = r.split_first()?;
-        let t = rest.get(..n as usize)?;
-        r = &rest[n as usize..];
-        Some(t)
-    };
-    let (Some(to), Some(text)) = (field(), field()) else { return Status::BadArg };
-    if !r.is_empty() {
-        return Status::BadArg;
-    }
+    let Some((to, text)) = two_texts(p) else { return Status::BadArg };
     if !dev.tx_built {
         return o.invalid(txt!("receive-only build: no transmit"));
     }
@@ -582,10 +582,7 @@ pub(super) fn msg_send<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, p: 
 /// `MSG_STOP` (LINK-49): to and the text, as `MSG_SEND`'s; the newest of our messages to that station with that text
 /// still being tried stops, as the radio's own Stop sending does (APRS-13.1). `invalid` when none is being tried.
 pub(super) fn msg_stop<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
-    let Some((&n, rest)) = p.split_first() else { return Status::BadArg };
-    let Some(to) = rest.get(..n as usize) else { return Status::BadArg };
-    let Some((&m, rest)) = rest[n as usize..].split_first() else { return Status::BadArg };
-    let Some(text) = rest.get(..m as usize).filter(|_| rest.len() == m as usize) else { return Status::BadArg };
+    let Some((to, text)) = two_texts(p) else { return Status::BadArg };
     let d = st.data();
     let open = (0..d.messages()).find(|&i| {
         d.message(i).is_some_and(|x| {
@@ -596,8 +593,7 @@ pub(super) fn msg_stop<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status
         Some(i) if d.request(Op::StopMessage(i)) => Status::Ok,
         Some(_) => Status::Busy,
         None => {
-            o.put(b"not being sent");
-            Status::Invalid
+            o.say(b"not being sent")
         }
     }
 }
@@ -606,10 +602,7 @@ pub(super) fn msg_stop<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status
 /// way with that station and text goes, as the radio's own Delete message does (APRS-46.1). `invalid` when none.
 pub(super) fn msg_delete<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Status {
     let Some((&flags, p)) = p.split_first() else { return Status::BadArg };
-    let Some((&n, rest)) = p.split_first() else { return Status::BadArg };
-    let Some(peer) = rest.get(..n as usize) else { return Status::BadArg };
-    let Some((&m, rest)) = rest[n as usize..].split_first() else { return Status::BadArg };
-    let Some(text) = rest.get(..m as usize).filter(|_| rest.len() == m as usize) else { return Status::BadArg };
+    let Some((peer, text)) = two_texts(p) else { return Status::BadArg };
     let d = st.data();
     let found = (0..d.messages()).find(|&i| {
         d.message(i).is_some_and(|x| x.inbound == (flags & 1 != 0) && x.peer.as_bytes().eq_ignore_ascii_case(peer) && x.text.as_bytes() == text)
@@ -618,8 +611,7 @@ pub(super) fn msg_delete<S: ChannelStore>(st: &S, p: &[u8], o: &mut Out) -> Stat
         Some(i) if d.request(Op::DeleteMessage(i)) => Status::Ok,
         Some(_) => Status::Busy,
         None => {
-            o.put(b"no such message");
-            Status::Invalid
+            o.say(b"no such message")
         }
     }
 }

@@ -498,3 +498,79 @@ fn value_editor_says_why_greyed() {
     let v = find(&ui(&t), "value ").to_owned();
     assert!(v.ends_with(" grey=\"VFO only\""), "{v}");
 }
+
+/// LINK-19, LINK-19.6: the readback's lines with every counter set are pinned byte for byte (Console's Live View and
+/// the UI tests parse them; written by shared helpers, so a change there must not move a byte).
+#[test]
+fn readback_lines_pinned() {
+    let t = T::new();
+    let mut dev = Device { battery_mv: 7900, battery_pct: 81, battery_low: true, stack_free: 1234, ram_statics: 5678, mcu_temp: Some(-3), sats: 7, bt: true, spkmic: true, tx_built: true, ..Device::default() };
+    dev.audio = [1, 2, 3, 4, 5, 6];
+    dev.decode = core::array::from_fn(|i| i as u32 * 3 + 1);
+    dev.restart = [0x0800_1235, 2];
+    dev.mcu = ferrite_core::msg::McuClock { mhz: 120, switches: 9, held_us: 33, why: 5, stuck: 0 };
+    dev.selftest.idcode = 0x700;
+    dev.selftest.cal_at = [1, 2, 3];
+    dev.selftest.battery_trim = -4;
+    dev.selftest.chips = 3;
+    dev.selftest.si_rev = *b"A1\x00zz";
+    let mut all = ui_dev(&t, &dev);
+    let s = store();
+    let mut l = Line::new();
+    let mut i = 0;
+    while uistate::radio_line(&t.app, &s, &dev, i, &mut l) {
+        all.push(String::from_utf8_lossy(l.as_bytes()).into_owned());
+        i += 1;
+    }
+    // the flash's counters are shared by every test running: their keys only
+    let last = all.pop().unwrap();
+    all.push(last.split(' ').map(|w| w.split_once('=').map_or(w.to_owned(), |(k, _)| std::format!("{k}=N"))).collect::<Vec<_>>().join(" "));
+    let all = all.join("\n").replace(ferrite_core::build(), "BUILD").replace(ferrite_core::VERSION, "VER");
+    assert_eq!(all, PINNED);
+}
+
+const PINNED: &str = r#"screen Home "Home" title=""
+state frame=0 ago=0 dark=0 locked=0 active=A keyed=- remote=0 mode=off fm=0 leave=0 theme=0
+audio made=1 dropped=2 waits=3 clips=4 peak=5 gain=6
+decode frames=1 missed=4 noise=7 fx25_failed=10 dropped=13 capture_ms=16 capture_max=19 captures=22 heard=25 late=28 wake_max_us=31 work_max_us=34 radio_max_us=37 input_max_us=40 long_runs=43 sq_lag_ms=46 tick_ms=49 first_data_ms=52
+restart after=fault pc=0x8001235 in_a_row=2
+bar lock=0 scan=0 watch=2 inbox=0 alert=0 gps=off bt_on=0 bt=1 battery=81 low=1 cutoff=0 dry=0 lpm=0 vox=0 spk=1 mcu=120 switches=9 held_us=33 why=5 clock=- utc=0 call=""
+card A active=1 head="VFO · VHF" state="idle" freq=146.52000 name="" mode="FM" tone="" shift="" power="No TX" s="+60" meter=20 rx=0 scan=0 kind=slot
+card B active=0 head="VFO · UHF" state="idle" freq=443.47500 name="" mode="FM" tone="" shift="" power="No TX" s="+60" meter=20 rx=0 scan=0 kind=slot
+card C active=0 head="VFO · Airband" state="off" freq=118.95000 name="" mode="AM" tone="" shift="" power="No TX" s="+60" meter=20 rx=0 scan=0 kind=slot
+hints "Hold ABC" "Edit" "OK" "Quick" "<>" "Band"
+firmware version=VER build=BUILD official=0 tx=1 bench=0 dry=0 region=0
+mcu idcode=0x700 ok=0 uid="00000000000000000000" mhz=120 temp=-3 stack_free=1234 ram_statics=5678
+flash id=0x0 mb=0 store=unknown layout=3 found=3
+cal state=unknown fault=none at=1,2,3 battery_trim=-4
+chips bk4829=0x3 si4732=0 si_rev="A1.zz" ssb_patch=0
+data channels=4 zones=3 presets=0 lists_gen=3795608245
+power mv=7900 pct=81 low=1 cutoff=0 spkmic=1
+gps state=off sats=7 clock=0 bt_on=0 bt=1
+restart after=fault pc=0x8001235 in_a_row=2
+flashwork reads=N read_kb=N programs=N erases=N suspends=N wait_ms=N passes=N local_finds=N spins=N"#;
+
+/// LINK-19, LINK-19.6: the last of each enum's words, as written from one string of names.
+#[test]
+fn readback_enum_words() {
+    use ferrite_core::msg::{CalFault, CalState};
+    let mut t = T::new();
+    let mut dev = Device { gps: GpsState::Fix, ..Device::default() };
+    dev.selftest.cal = CalState::CrcMismatch;
+    dev.selftest.cal_fault = CalFault::Unchecked;
+    let s = store();
+    let mut l = Line::new();
+    let mut radio = String::new();
+    let mut i = 0;
+    while uistate::radio_line(&t.app, &s, &dev, i, &mut l) {
+        radio.push_str(&String::from_utf8_lossy(l.as_bytes()));
+        radio.push('\n');
+        i += 1;
+    }
+    assert!(radio.contains("cal state=crc_mismatch fault=unchecked at="), "{radio}");
+    assert!(radio.contains("gps state=fix sats="), "{radio}");
+    assert!(find(&ui_dev(&t, &dev), "bar").contains(" gps=fix "));
+    t.app.radio.mode = crate::screens::activity::Mode::Acars;
+    status_line(&t.app, &t.live, &mut l);
+    assert!(String::from_utf8_lossy(l.as_bytes()).contains(" mode=acars "), "{:?}", l.as_bytes());
+}

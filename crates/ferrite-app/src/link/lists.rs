@@ -6,7 +6,7 @@
 
 use super::{name_of, request, Out, Window};
 use crate::chan::ChannelStore;
-use crate::data::{Dtmf, Op, Pos, Waypoint, WpSrc, DTMF_MEMS, SKIP_CHUNK};
+use crate::data::{Dtmf, Op, Waypoint, WpSrc, DTMF_MEMS, SKIP_CHUNK};
 use crate::persist::Sink as PSink;
 use crate::words::QUICK;
 use ferrite_core::link::{what, Status, ADD, PRESET_SKIPS_MAX, QUICK_OWN, SATS_MAX, SAT_INFO_LEN, SAT_LEN, WAYPOINT_LEN};
@@ -126,10 +126,6 @@ fn aprs_text(t: &[u8]) -> bool {
 /// the radio has it.
 #[inline(never)] // one copy (flash)
 pub(super) fn apply<S: ChannelStore>(st: &S, w: u8, idx: u16, rec: &[u8], o: &mut Out) -> Status {
-    let invalid = |o: &mut Out, why: &str| {
-        o.put(why.as_bytes());
-        Status::Invalid
-    };
     let d = st.data();
     match w {
         // LINK-54: flag clear, the factory text back (the text is ignored); set, the owner's (TEXT-7: empty stays
@@ -158,13 +154,9 @@ pub(super) fn apply<S: ChannelStore>(st: &S, w: u8, idx: u16, rec: &[u8], o: &mu
                 return Status::BadArg;
             }
             let Some(nm) = name_of::<16>(&rec[..16]).filter(|n| !n.is_empty()) else { return o.invalid(txt!("name: 1 to 16 printable characters")) };
-            let at = |k: usize| i32::from_le_bytes([rec[k], rec[k + 1], rec[k + 2], rec[k + 3]]);
-            let (lat, lon, src) = (at(16), at(20), rec[24]);
-            if lat.unsigned_abs() > 900_000_000 || lon.unsigned_abs() > 1_800_000_000 {
-                return o.invalid(txt!("position: latitude -90 to 90, longitude -180 to 180"));
-            }
-            let Some(&src) = SOURCES.get(src as usize) else { return o.invalid(txt!("source: 0 marked, 1 APRS, 2 link, 3 grid")) };
-            let wp = Waypoint { name: nm, pos: Pos { lat, lon }, src };
+            let Some(pos) = super::pos_of(&rec[16..]) else { return o.invalid(txt!("position: latitude -90 to 90, longitude -180 to 180")) };
+            let Some(&src) = SOURCES.get(rec[24] as usize) else { return o.invalid(txt!("source: 0 marked, 1 APRS, 2 link, 3 grid")) };
+            let wp = Waypoint { name: nm, pos, src };
             if idx == ADD && d.waypoints() >= WAYPOINTS_MAX {
                 return o.invalid(txt!("2032 waypoints"));
             }
@@ -205,7 +197,7 @@ pub(super) fn apply<S: ChannelStore>(st: &S, w: u8, idx: u16, rec: &[u8], o: &mu
             let nm = &rec[4..16];
             let n = match crate::pager::PagerName::check(cap, &nm[..nm.iter().position(|&c| c == 0).unwrap_or(nm.len())]) {
                 Ok(n) => n,
-                Err(why) => return invalid(o, why),
+                Err(why) => return o.say(why.as_bytes()),
             };
             if (0..crate::pager::NAMES).any(|j| j != i && d.pager_name(j).is_some_and(|m| m.capcode == cap)) {
                 return o.invalid(txt!("capcode: named already"));
@@ -264,7 +256,7 @@ pub(super) fn apply<S: ChannelStore>(st: &S, w: u8, idx: u16, rec: &[u8], o: &mu
             }
             let s = match wire::decode(rec) {
                 Ok(s) => s,
-                Err(why) => return invalid(o, why),
+                Err(why) => return o.say(why.as_bytes()),
             };
             if d.sat_rec(k) == Some(s) {
                 return Status::Ok;
@@ -280,7 +272,7 @@ pub(super) fn apply<S: ChannelStore>(st: &S, w: u8, idx: u16, rec: &[u8], o: &mu
                 0 => None,
                 SAT_INFO_LEN => match wire::Info::decode(rec) {
                     Ok(i) => Some(i),
-                    Err(why) => return invalid(o, why),
+                    Err(why) => return o.say(why.as_bytes()),
                 },
                 _ => return Status::BadArg,
             };
