@@ -64,8 +64,9 @@ impl Radio {
     /// speaker off with the sequence's end, then [`ferrite_core::permit::GUARD_MS`] of silence before the caller
     /// opens the microphone. `released` is asked every few ms and true stops it at once (TONE-21.2): the return is
     /// false then. Not keyed (TONE-21.4, the preview): as a chime, the chips' and the SI4732's audio muted under it,
-    /// and nothing while keyed (SSTV-5.6: a data key-up may hold DAC1).
-    pub(super) async fn permit_play(&mut self, keyed: bool, released: impl Fn() -> bool) -> bool {
+    /// and nothing while keyed (SSTV-5.6: a data key-up may hold DAC1). `released` is a plain `fn`, not a generic:
+    /// one copy of this state machine for both callers (-848 B of fast flash).
+    pub(super) async fn permit_play(&mut self, keyed: bool, released: fn() -> bool) -> bool {
         use ferrite_core::permit;
         let raw = self.permit;
         // The preview never while keyed (SSTV-5.6); the key-up's only on the voice key-up just made (the caller's).
@@ -88,7 +89,7 @@ impl Radio {
             }
         }
         // Waits `ms` in steps of 5, false as soon as `released` says so.
-        async fn hold(ms: u16, released: &impl Fn() -> bool) -> bool {
+        async fn hold(ms: u16, released: fn() -> bool) -> bool {
             let mut left = ms;
             while left > 0 {
                 if released() {
@@ -105,7 +106,7 @@ impl Radio {
         let mut held = true;
         for (hz, ms) in permit::steps(&raw) {
             tone(hz, level); // 0 Hz: DAC1 off, a silence
-            if !hold(ms, &released).await {
+            if !hold(ms, released).await {
                 held = false;
                 break;
             }
@@ -117,7 +118,7 @@ impl Radio {
             // (with the speaker off after the guard, the mic opened on its tail: a pop on air).
             speaker(false);
         }
-        held = held && hold(permit::GUARD_MS, &released).await;
+        held = held && hold(permit::GUARD_MS, released).await;
         if !keyed && !playing {
             speaker(false);
         }
