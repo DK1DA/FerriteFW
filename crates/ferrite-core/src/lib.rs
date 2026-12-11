@@ -26,6 +26,7 @@ pub mod cmdq;
 pub mod screenpwm;
 pub mod sha256;
 pub mod ssb;
+pub mod strtab;
 pub mod stuck;
 pub mod dcs;
 pub mod decoders;

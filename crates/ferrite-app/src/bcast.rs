@@ -199,22 +199,20 @@ impl App {
 /// The programme types (BCR-26.8): RBDS's North American list (NRSC-4) in the US and Canada, RDS's (EN 50067)
 /// elsewhere; empty for 0 (none) and RBDS's unassigned 24-28. At most 15 characters: the card's header holds
 /// "123 · " and the name beside "muted". Consts, so in slow flash (read twice a second at most).
-const PTY_RBDS: [&str; 32] = [
-    "", "News", "Information", "Sports", "Talk", "Rock", "Classic rock", "Adult hits", "Soft rock", "Top 40",
-    "Country", "Oldies", "Soft", "Nostalgia", "Jazz", "Classical", "Rhythm & blues", "Soft R&B", "Language",
-    "Religious music", "Religious talk", "Personality", "Public", "College", "", "", "", "", "", "Weather",
-    "Emergency test", "Emergency",
-];
-const PTY_RDS: [&str; 32] = [
-    "", "News", "Current affairs", "Information", "Sport", "Education", "Drama", "Culture", "Science", "Varied",
-    "Pop music", "Rock music", "Easy listening", "Light classical", "Classical", "Other music", "Weather",
-    "Finance", "Children's", "Social affairs", "Religion", "Phone-in", "Travel", "Leisure", "Jazz", "Country",
-    "National music", "Oldies", "Folk music", "Documentary", "Alarm test", "Alarm",
-];
+/// The programme types by number, NUL-separated (`strtab::nth`).
+const PTY_RBDS: &str = "\
+    \0News\0Information\0Sports\0Talk\0Rock\0Classic rock\0Adult hits\0Soft rock\0Top 40\0Country\0\
+    Oldies\0Soft\0Nostalgia\0Jazz\0Classical\0Rhythm & blues\0Soft R&B\0Language\0Religious music\0\
+    Religious talk\0Personality\0Public\0College\0\0\0\0\0\0Weather\0Emergency test\0Emergency";
+const PTY_RDS: &str = "\
+    \0News\0Current affairs\0Information\0Sport\0Education\0Drama\0Culture\0Science\0Varied\0Pop music\0\
+    Rock music\0Easy listening\0Light classical\0Classical\0Other music\0Weather\0Finance\0Children's\0\
+    Social affairs\0Religion\0Phone-in\0Travel\0Leisure\0Jazz\0Country\0National music\0Oldies\0\
+    Folk music\0Documentary\0Alarm test\0Alarm";
 
 pub fn pty_name(pty: u8, region: Option<Region>) -> &'static str {
     let rbds = matches!(region, Some(Region::Us | Region::Canada));
-    (if rbds { &PTY_RBDS } else { &PTY_RDS })[pty as usize & 31]
+    ferrite_core::strtab::nth(if rbds { PTY_RBDS } else { PTY_RDS }, pty as usize & 31)
 }
 
 impl App {
