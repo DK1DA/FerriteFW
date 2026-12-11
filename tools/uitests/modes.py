@@ -152,6 +152,12 @@ def hf_no_ssb_from_18_mhz(t):
         vfo.restore()
 
 
+def step_hz(step):
+    """An HF step's name ("12.5 kHz", "100 Hz") in Hz."""
+    n, unit = step.split()
+    return float(n) * (1000 if unit == "kHz" else 1)
+
+
 @test("HF-12", pages=("More", "Hf", "Home", "Recall"))
 def hf_keys(t):
     """HF mode's keys (decision 349): knob and ▲▼ tune by the step, SIDE2 + knob by 1 MHz, ◀▶ the step, SIDE1 the
@@ -184,9 +190,20 @@ def hf_keys(t):
         b0 = hf_line(u).get("band", "")  # none between the broadcast bands (10.6 MHz here)
         u = key("SIDE1")
         t.check(hf_line(u).get("band", "") not in ("", b0), "SIDE1: the next band", (b0, hf_line(u)))
-        s0 = hf_line(u)["step"]
-        u = key("LEFT")
-        t.check(hf_line(u)["step"] != s0, "◀: a bigger step", (s0, hf_line(u)))
+        # HF-12: ◀ a bigger step, ▶ a smaller, stopping at either end. The band may remember its largest step
+        # (25 m in CW at 1 kHz on black): there ◀ stays put, ▶ goes down and ◀ comes back up.
+        s0, m = hf_line(u)["step"], hf_line(u)["mode"]
+        top = {"AM": 10000, "USB": 1000, "LSB": 1000, "CW": 1000, "FM": 25000}[m]  # STEPS_* in screens/hf.rs
+        if step_hz(s0) >= top:
+            u = key("LEFT")
+            t.eq(hf_line(u)["step"], s0, f"◀ at the largest step ({s0}, {m}): stays put")
+            u = key("RIGHT")
+            t.check(step_hz(hf_line(u)["step"]) < step_hz(s0), "▶: a smaller step", (s0, hf_line(u)))
+            u = key("LEFT")
+            t.eq(hf_line(u)["step"], s0, "◀: the bigger step again")
+        else:
+            u = key("LEFT")
+            t.check(step_hz(hf_line(u)["step"]) > step_hz(s0), "◀: a bigger step", (s0, hf_line(u)))
         bw0 = hf_line(u)["bw"]
         u = key("STAR")
         t.check(hf_line(u)["bw"] != bw0, "*: a narrower filter", (bw0, hf_line(u)))
