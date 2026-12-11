@@ -379,9 +379,8 @@ impl View for Msgs {
                 app.empty(lcd, b"No such message", b"");
             }
             if let Some(m) = k.and_then(|k| data.message(k)) {
-                let (mut time, mut st, mut age) = (Buf::<12>::new(), Buf::<16>::new(), Buf::<12>::new());
+                let (mut time, mut st) = (Buf::<12>::new(), Buf::<16>::new());
                 let c = row(&m, &mut time, &mut st);
-                age_text(m.ago_s, &mut age);
                 // APRS-6.5: a message to us says which of our addresses it was sent to (with or without the SSID)
                 let mut to = Buf::<16>::new();
                 if m.inbound && !m.to.is_empty() {
@@ -391,19 +390,9 @@ impl View for Msgs {
                     to.push(if m.inbound { b"Received" } else { b"Sent" });
                 }
                 let top = Row2 { tag: if m.inbound { b"From" } else { b"To" }, title: m.peer.as_bytes(), big: true, right: time.as_bytes(), sub: to.as_bytes(), ..Row2::default() };
-                if app.dirty(R_TOP, Mix::new().h(&top).get()) {
-                    row2(lcd, 22, &top, w::Cue::default());
-                }
-                let mut b = Buf::<40>::new();
                 // The clock time is in the header: here how long ago, and for a sent message its state.
-                let y = app.kv(lcd, 0, 58, 0, &w::KV_DETAIL, b"Age", if m.ago_s == crate::data::AGO_UNKNOWN { &b"Before restart"[..] } else { ferrite_ui::v!(b, "{} ago", Txt(age.as_bytes())) }, TEXT, false);
                 let (l, v): (&[u8], &[u8]) = if m.inbound { (b"", b"") } else { (b"State", st.as_bytes()) };
-                app.kv(lcd, 1, y, 0, &w::KV_DETAIL, l, v, c, false);
-                if app.dirty(R_NOTE, Mix::new().h(&m.text).get()) {
-                    ferrite_ui::canvas::banded(lcd, 0, 100, 240, 196, BG, |b| {
-                        wrap(b, 8, 104, 224, 296, m.text.as_bytes(), TEXT);
-                    });
-                }
+                opened(app, lcd, &top, m.ago_s, (l, v, c), &m.text);
             }
             return;
         }
@@ -492,22 +481,28 @@ impl View for Msgs {
 
 /// APRS-6.4: a message to everyone, opened: as a message to us, its addressee (CQ, QST or ALL) under the sender.
 fn notice_page(app: &mut App, lcd: &mut impl Panel, clock_min: Option<u16>, n: &crate::data::Notice) {
-    let (mut time, mut age) = (Buf::<12>::new(), Buf::<12>::new());
+    let mut time = Buf::<12>::new();
     clock_text(clock_min, n.ago_s, &mut time);
-    age_text(n.ago_s, &mut age);
     let mut sub = Buf::<16>::new();
     sub.push(b"To ");
     sub.push(n.to.as_bytes());
     let top = Row2 { tag: b"From", title: n.from.as_bytes(), big: true, right: time.as_bytes(), sub: sub.as_bytes(), ..Row2::default() };
-    if app.dirty(R_TOP, Mix::new().h(&top).get()) {
-        row2(lcd, 22, &top, w::Cue::default());
+    opened(app, lcd, &top, n.ago_s, (b"", b"", TEXT), &n.text);
+}
+
+/// An opened message or notice's page (APRS-6.4, APRS-6.5): the header row, how long ago, a second detail (a sent
+/// message's state: label, value, colour), the text.
+fn opened(app: &mut App, lcd: &mut impl Panel, top: &Row2, ago_s: u32, (l, v, c): (&[u8], &[u8], u16), text: &Buf<67>) {
+    if app.dirty(R_TOP, Mix::new().h(top).get()) {
+        row2(lcd, 22, top, w::Cue::default());
     }
-    let mut b = Buf::<40>::new();
-    let y = app.kv(lcd, 0, 58, 0, &w::KV_DETAIL, b"Age", ferrite_ui::v!(b, "{} ago", Txt(age.as_bytes())), TEXT, false);
-    app.kv(lcd, 1, y, 0, &w::KV_DETAIL, b"", b"", TEXT, false);
-    if app.dirty(R_NOTE, Mix::new().h(&n.text).get()) {
+    let (mut age, mut b) = (Buf::<12>::new(), Buf::<40>::new());
+    age_text(ago_s, &mut age);
+    let y = app.kv(lcd, 0, 58, 0, &w::KV_DETAIL, b"Age", if ago_s == crate::data::AGO_UNKNOWN { &b"Before restart"[..] } else { ferrite_ui::v!(b, "{} ago", Txt(age.as_bytes())) }, TEXT, false);
+    app.kv(lcd, 1, y, 0, &w::KV_DETAIL, l, v, c, false);
+    if app.dirty(R_NOTE, Mix::new().h(text).get()) {
         ferrite_ui::canvas::banded(lcd, 0, 100, 240, 196, BG, |b| {
-            wrap(b, 8, 104, 224, 296, n.text.as_bytes(), TEXT);
+            wrap(b, 8, 104, 224, 296, text.as_bytes(), TEXT);
         });
     }
 }
