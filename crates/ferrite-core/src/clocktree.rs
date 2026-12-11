@@ -260,8 +260,11 @@ pub mod why {
     pub const AUDIO: u16 = 1 << 7;
     /// PWR-26.1, SAT-6: satellite passes being predicted.
     pub const PREDICT: u16 = 1 << 8;
+    /// SAFE-8.4 (#559): a redraw at 24 MHz took over [`super::SLOW_DRAW_MS`] (a whole screen there is about 0.9 s,
+    /// all of it without a turn for the watchdog), held [`super::SLOW_HOLD_MS`] ([`super::slow_holds`]).
+    pub const SLOW: u16 = 1 << 9;
     /// Their names, bit 0 first (the cable log and the readback's `why`).
-    pub const NAMES: [&str; 9] = ["input", "decode", "scan", "mode", "tx", "alert", "link", "audio", "predict"];
+    pub const NAMES: [&str; 10] = ["input", "decode", "scan", "mode", "tx", "alert", "link", "audio", "predict", "slow"];
 }
 
 /// PWR-26.1: a key or the knob keeps the build's speed this long (as Low Power Mode's boost, PWR-24.10).
@@ -297,6 +300,23 @@ pub fn clock_target(fixed: bool, lpm_wait: Option<u32>, reasons: u16, last_high_
 /// (PWR-26.4). Only where [`clock_target`] gives the build's speed.
 pub fn top_wanted(fixed: bool, lpm_wait: Option<u32>, reasons: u16, audio_busy: bool) -> bool {
     !fixed && lpm_wait.is_none() && !audio_busy && reasons & why::PREDICT != 0
+}
+
+/// SAFE-8.4 (#559): a redraw at 24 MHz longer than this raises the clock ([`why::SLOW`]).
+pub const SLOW_DRAW_MS: u32 = 500;
+/// SAFE-8.4 (#559): the slow reason's hold after a slow redraw (then PWR-26.3's second), so a screen that is slow
+/// to draw doesn't flap between the speeds every other pass.
+pub const SLOW_HOLD_MS: u32 = 5000;
+
+/// SAFE-8.4 (#559): a redraw that took `draw_ms` with the core at 24 MHz (`low`) was slow: the governor raises the
+/// clock for the next ones ([`why::SLOW`]).
+pub fn slow_draw(low: bool, draw_ms: u32) -> bool {
+    low && draw_ms > SLOW_DRAW_MS
+}
+
+/// SAFE-8.4 (#559): the slow reason still holds `since` ms after the last slow redraw.
+pub fn slow_holds(since: u32) -> bool {
+    since < SLOW_HOLD_MS
 }
 
 /// PWR-26.1: the input reason: a key or the knob `since_input` ms ago, the screen lit.
@@ -363,8 +383,8 @@ mod tests {
         assert!(input_holds(0, false) && input_holds(2_999, false));
         assert!(!input_holds(3_000, false), "3 s on");
         assert!(!input_holds(100, true), "dark screen");
-        assert_eq!(why::NAMES.len(), 9);
-        assert_eq!(why::PREDICT, 1 << (why::NAMES.len() - 1));
+        assert_eq!(why::NAMES.len(), 10);
+        assert_eq!(why::SLOW, 1 << (why::NAMES.len() - 1));
     }
 
     /// PWR-26.4: audio running never switches, whatever else wants; PWR-26.5: Fixed is the build's speed always;
@@ -569,5 +589,25 @@ mod tests {
         assert_eq!(flush_cycles(120_000_000, 0, 0), flush_cycles(120_000_000, 1200, 0), "never started: 1200");
         assert_eq!(flush_cycles(120_000_000, 9600, u32::MAX), 120_000 * FLUSH_MAX_MS, "capped");
         assert!(flush_cycles(240_000_000, 1200, 1000) as u64 <= 240_000_000 / 4);
+    }
+
+    /// SAFE-8.4 (#559): a redraw at 24 MHz over half a second raises the clock (the slow reason), held 5 s, then the
+    /// governor's usual second; a slow one at the build's speed, or a quick one at 24 MHz, doesn't.
+    #[test]
+    fn governor_raises_after_slow_draw() {
+        assert!(slow_draw(true, 501) && slow_draw(true, 900), "slow at 24 MHz");
+        assert!(!slow_draw(true, 500) && !slow_draw(true, 30), "quick enough");
+        assert!(!slow_draw(false, 2000), "already at the build's speed");
+        // the UI task: a slow draw at `t`, then each pass's reasons
+        let t = 100_000u32;
+        let why_at = |now: u32| if slow_holds(now.wrapping_sub(t)) { why::SLOW } else { 0 };
+        assert_eq!(clock_target(false, None, why_at(t + 10), t + 10, t + 10, false), Some(false), "raised at once");
+        assert_eq!(clock_target(false, None, why_at(t + 4_999), t + 4_999, t + 4_999, false), Some(false), "held");
+        assert_eq!(why_at(t + 5_000), 0, "the hold over");
+        assert_eq!(clock_target(false, None, why_at(t + 5_500), t + 4_999, t + 5_500, false), Some(false), "PWR-26.3's second");
+        assert_eq!(clock_target(false, None, why_at(t + 6_000), t + 4_999, t + 6_000, false), Some(true), "then 24 MHz");
+        assert_eq!(clock_target(false, None, why::SLOW, 0, 5_000, true), None, "audio running: never (PWR-26.4)");
+        assert_eq!(clock_target(false, Some(100), why::SLOW, 0, 5_000, false), Some(false), "Low Power Mode decides by its own timing");
+        assert_eq!(clock_target(false, Some(0), why::SLOW, 5_000, 5_000, false), Some(true));
     }
 }

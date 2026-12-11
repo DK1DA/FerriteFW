@@ -668,7 +668,9 @@ pub async fn task() {
     // PWR-26.3: when the governor last had a reason for the build's speed.
     let mut clock_high_at = 0u32;
     let mut house_at = 0u32; // PWR-26.15
-    // SAFE-8.5 (#559): the switches put off by a port still sending, last seen.
+    // SAFE-8.4 (#559): when a redraw at 24 MHz was last slow (the governor's slow reason), and the switches put off
+    // by a port still sending, last seen.
+    let mut slow_at: Option<u32> = None;
     let mut flush_timeouts = 0u32;
     // SAT-6: a prediction under way: when it started (ms) and the slices' time so far (us), for its log line.
     let mut predict_at: Option<(u32, u64)> = None;
@@ -1192,6 +1194,10 @@ pub async fn task() {
         if !panel_asleep && now_ms().wrapping_sub(panel_at) < WAKE_FAST_MS {
             why |= ferrite_core::clocktree::why::INPUT;
         }
+        // SAFE-8.4 (#559): a redraw at 24 MHz over half a second raises the clock for the next ones
+        if slow_at.is_some_and(|t| ferrite_core::clocktree::slow_holds(now.wrapping_sub(t))) {
+            why |= ferrite_core::clocktree::why::SLOW;
+        }
         if why != 0 {
             clock_high_at = now;
         }
@@ -1261,8 +1267,13 @@ pub async fn task() {
         ui_mark(ferrite_core::hangmark::ui::DRAW_RENDER);
         if draw {
             crate::restart::mark_band(0); // #559: its bands counted from here (`band_done`)
+            let (r0, low) = (now_ms(), crate::hal::clock::is_low());
             app.render(&mut lcd, &live, &dev, store);
             (last_draw, urgent) = (now_ms(), false);
+            // SAFE-8.4 (#559): a slow redraw at 24 MHz
+            if ferrite_core::clocktree::slow_draw(low, last_draw.wrapping_sub(r0)) {
+                slow_at = Some(last_draw);
+            }
             #[cfg(feature = "bench")]
             if let Some(at) = sq_at.take() {
                 bringup::linef(|b| {
