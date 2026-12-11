@@ -259,7 +259,7 @@ fn summary(e: &Event, b: &mut Buf<48>) {
 /// A SAME header, decoded: `ZCZC-ORG-EEE-PSSCCC(-PSSCCC)*+TTTT-JJJHHMM-LLLLLLLL-`.
 struct Same<'a> {
     org: &'a str,
-    event: &'a str,
+    event: Buf<32>,
     first_area: &'a [u8],
     areas: usize,
     purge: Buf<12>,
@@ -267,26 +267,23 @@ struct Same<'a> {
     sender: &'a [u8],
 }
 
-/// SAME event codes the detail names; others show their code.
-/// One a line: the code, a space, the name (one string, not a table of slices).
-const SAME_EVENTS: &str = "\
-    TOR Tornado Warning\n\
-    TOA Tornado Watch\n\
-    SVR Severe Thunderstorm Warning\n\
-    SVA Severe Thunderstorm Watch\n\
-    FFW Flash Flood Warning\n\
-    FLW Flood Warning\n\
-    WSW Winter Storm Warning\n\
-    BZW Blizzard Warning\n\
-    HUW Hurricane Warning\n\
-    SPS Special Weather Statement\n\
-    EAN Emergency Action Notification\n\
-    CEM Civil Emergency Message\n\
-    RWT Required Weekly Test\n\
-    RMT Required Monthly Test";
+/// A SAME event's name for the log (WX-11): the alert's own name (`same::event_name`, one table for both) with each
+/// word capitalized, as the detail has always shown it ("Required Weekly Test"); "Alert" for a code not named.
+fn same_event(code: &[u8]) -> Buf<32> {
+    let mut b = Buf::from(b"Alert");
+    if let Some(n) = <&[u8; 3]>::try_from(code).ok().and_then(ferrite_core::same::event_name) {
+        b.clear();
+        let mut up = true;
+        for &c in n.as_bytes() {
+            b.push(&[if up { c.to_ascii_uppercase() } else { c }]);
+            up = c == b' ';
+        }
+    }
+    b
+}
 
 fn same(h: &[u8]) -> Same<'_> {
-    let mut s = Same { org: "", event: "Alert", first_area: b"", areas: 0, purge: Buf::new(), issued: Buf::new(), sender: b"" };
+    let mut s = Same { org: "", event: same_event(b""), first_area: b"", areas: 0, purge: Buf::new(), issued: Buf::new(), sender: b"" };
     let (head, tail) = match h.iter().position(|&c| c == b'+') {
         Some(p) => (&h[..p], &h[p + 1..]),
         None => (h, &b""[..]),
@@ -303,7 +300,7 @@ fn same(h: &[u8]) -> Same<'_> {
                     _ => "",
                 }
             }
-            2 => s.event = ferrite_core::same::coded(SAME_EVENTS, part).unwrap_or("Alert"),
+            2 => s.event = same_event(part),
             _ => {
                 if s.areas == 0 {
                     s.first_area = part;
@@ -494,4 +491,21 @@ pub(crate) fn wrap(lcd: &mut impl Panel, x: i32, y: i32, w: i32, y_end: i32, tex
         line += 1;
     }
     line
+}
+
+#[cfg(test)]
+mod tests {
+    /// WX-11: the log names a SAME event from the alerts' one table, each word capitalized as the detail always
+    /// showed it; a code the table lacks is "Alert", as is a header without one.
+    #[test]
+    fn same_event_names_from_the_one_table() {
+        for (code, want) in [(&b"TOR"[..], "Tornado Warning"), (b"EAN", "Emergency Action Notification"), (b"RWT", "Required Weekly Test"), (b"TOA", "Tornado Watch")] {
+            assert_eq!(super::same_event(code).as_bytes(), want.as_bytes());
+        }
+        // named for the alert screen, so now in the log too (it said "Alert" for these before)
+        assert_eq!(super::same_event(b"FFA").as_bytes(), b"Flash Flood Watch");
+        for code in [&b"XYZ"[..], b"", b"TO"] {
+            assert_eq!(super::same_event(code).as_bytes(), b"Alert");
+        }
+    }
 }
