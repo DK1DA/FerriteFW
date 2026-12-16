@@ -100,11 +100,12 @@ pub const CW_ID_MS: u32 = 10 * 60_000;
 /// TX-31's duty limit (TX-38), a leaky bucket (to confirm on the bench): keyed time fills it, weighted by the power
 /// level (High heats the PA most), idle time drains it at half of High's rate, and a full bucket unkeys and
 /// refuses until it is half empty. Doubled from 120 s with the drain from a quarter (Alex, Nov 24, 2026, ferrite#228:
-/// 2 min on High cut longer QSOs off).
-pub const DUTY_FULL_MS: u32 = 240_000;
+/// 2 min on High cut longer QSOs off). Doubled again to 480 s on this debug branch (dk1da-tx-threshold-debug): 4 min on
+/// High still cut QSOs off at 10 W; to see how warm the radio gets before deciding a value.
+pub const DUTY_FULL_MS: u32 = 480_000;
 pub const DUTY_DRAIN_DIV: u32 = 2;
 /// How fast keyed time fills the bucket per power level, in quarters: Low 1/4, Mid 1/2, High 1 (decided Oct 7,
-/// 2026; weights to confirm on the bench). Continuous transmit from cold: High 4 min, Mid 8 min, Low 16 min.
+/// 2026; weights to confirm on the bench). Continuous transmit from cold: High 8 min, Mid 16 min, Low 32 min.
 /// A `static`: read at key-up by the Radio task, and only named statics stay in the firmware's fast flash.
 pub static DUTY_WEIGHT: [u32; 3] = [1, 2, 4];
 
@@ -651,7 +652,8 @@ mod tests {
     #[test]
     fn duty_by_power() {
         let cfg = Cfg { timeout_s: 1200, prealert_s: 0, ..Cfg::default() };
-        for (power, full) in [(2u8, DUTY_FULL_MS), (1, DUTY_FULL_MS * 2)] {
+        // High fills in one key-up; Mid's (twice High's time) is past the longest timeout at 480 s, as Low's below.
+        for (power, full) in [(2u8, DUTY_FULL_MS)] {
             let mut t = TxSeq::new();
             let mut p = rx_on(mhz(446));
             let r = Req { power, ..req(mhz(446)) };
@@ -659,14 +661,16 @@ mod tests {
             assert_eq!(t.tick(&cfg, true, &mut p, full - 4, &mut Steps::default()), None, "power {power}");
             assert_eq!(t.tick(&cfg, true, &mut p, full, &mut Steps::default()), Some(Event::Hot), "power {power}");
         }
-        // Low's 16 min is past the longest timeout (10 min, TX-30), so it is reached over key-ups: one of 590 s
-        // leaves the bucket at a quarter of High's fill, not hot.
-        let mut t = TxSeq::new();
-        let mut p = rx_on(mhz(446));
-        t.key(&Req { power: 0, ..req(mhz(446)) }, &mut p, 0, &mut Steps::default()).unwrap();
-        assert_eq!(t.tick(&cfg, true, &mut p, 590_000, &mut Steps::default()), None);
-        assert_eq!(t.duty, 590_000);
-        const _: () = assert!(DUTY_FULL_MS * 4 > 600_000, "Low outlasts the longest timeout");
+        // Mid's and Low's fills are past the longest timeout (10 min, TX-30), so they are reached over key-ups: one
+        // of 590 s leaves the bucket at a half (Mid) or a quarter (Low) of High's fill, not hot.
+        for (power, weight) in [(1u8, 2u32), (0, 1)] {
+            let mut t = TxSeq::new();
+            let mut p = rx_on(mhz(446));
+            t.key(&Req { power, ..req(mhz(446)) }, &mut p, 0, &mut Steps::default()).unwrap();
+            assert_eq!(t.tick(&cfg, true, &mut p, 590_000, &mut Steps::default()), None, "power {power}");
+            assert_eq!(t.duty, 590_000 * weight, "power {power}");
+        }
+        const _: () = assert!(DUTY_FULL_MS * 2 > 600_000, "Mid outlasts the longest timeout");
     }
 
     /// TX-38 at the Radio task's keyed tick (10 ms, or any odd interval): the weights hold whatever the tick, so Low
@@ -675,7 +679,7 @@ mod tests {
     #[test]
     fn duty_rates_hold_at_any_tick() {
         let cfg = Cfg { timeout_s: 1200, prealert_s: 0, ..Cfg::default() };
-        for (power, full, tick) in [(1u8, DUTY_FULL_MS * 2, 10u32), (1, DUTY_FULL_MS * 2, 13), (2, DUTY_FULL_MS, 7)] {
+        for (power, full, tick) in [(2u8, DUTY_FULL_MS, 10u32), (2, DUTY_FULL_MS, 13), (2, DUTY_FULL_MS, 7)] {
             let mut t = TxSeq::new();
             let mut p = rx_on(mhz(446));
             let r = Req { power, ..req(mhz(446)) };
@@ -690,17 +694,17 @@ mod tests {
             assert_eq!(hot.0, Event::Hot, "power {power}, every {tick} ms");
             assert!(hot.1 >= full && hot.1 < full + tick, "power {power}, every {tick} ms: hot at {} ms, want {full}", hot.1);
         }
-        // Low at odd ticks: exactly a quarter ms a ms keyed, whatever the tick.
-        for tick in [10u32, 13] {
+        // Mid and Low at odd ticks: exactly a half and a quarter ms a ms keyed, whatever the tick.
+        for (power, weight, tick) in [(1u8, 2u32, 10u32), (1, 2, 13), (0, 1, 10), (0, 1, 13)] {
             let mut t = TxSeq::new();
             let mut p = rx_on(mhz(446));
-            t.key(&Req { power: 0, ..req(mhz(446)) }, &mut p, 0, &mut Steps::default()).unwrap();
+            t.key(&Req { power, ..req(mhz(446)) }, &mut p, 0, &mut Steps::default()).unwrap();
             let mut now = 0;
             while now + tick < 590_000 {
                 now += tick;
                 assert_eq!(t.tick(&cfg, true, &mut p, now, &mut Steps::default()), None);
             }
-            assert_eq!(t.duty, now, "Low every {tick} ms");
+            assert_eq!(t.duty, now * weight, "power {power} every {tick} ms");
         }
     }
 

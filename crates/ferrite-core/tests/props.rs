@@ -425,7 +425,7 @@ mod tx {
                 3 | 4 => Ev::Release,
                 5 => Ev::Cut,
                 6..=8 => {
-                    let most = if r.one_in(4) { 6_000 } else { 300 };
+                    let most = if r.one_in(4) { 12_000 } else { 300 }; // long enough to fill the duty bucket (DUTY_FULL_MS)
                     Ev::Ticks { n: 1 + r.below(most) as u16, ms: 10 + r.below(41) as u8, batt_ok: !r.one_in(6) }
                 }
                 9 => Ev::Idle(r.below(60_000) as u16),
@@ -502,7 +502,7 @@ mod tx {
     const SLACK_MS: f64 = 1_000.0;
 
     pub fn run(evs: &[Ev]) -> Result<(), String> {
-        let cfg = Cfg { timeout_s: 180, prealert_s: 10, end_tone: true, cw_id: true, tail: false, cw_each: false };
+        let cfg = Cfg { timeout_s: 360, prealert_s: 10, end_tone: true, cw_id: true, tail: false, cw_each: false };
         let (mut path, mut seq, mut pins) = (Path::new(), TxSeq::new(), Pins::default());
         let mut b = Bucket { duty: 0.0, hot: false };
         let mut t = 1_000u32;
