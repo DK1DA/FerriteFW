@@ -241,8 +241,8 @@ fn radio_refusal_shows_the_refused_screen() {
     r.run("type 14652; press OK; wait 1s");
     let ptt = ferrite_core::keys::Key::Ptt(ferrite_core::keys::PTT_A);
     let mut refused = false;
-    // TX-38's bucket is 240 s (High 4 min from cold, Mid 8): enough 100 s key-ups for either.
-    for _ in 0..16 {
+    // TX-38's bucket is 480 s (High 8 min from cold, Mid 16): enough 100 s key-ups for either.
+    for _ in 0..32 {
         r.down(ptt);
         r.wait(100_000);
         r.up(ptt);
