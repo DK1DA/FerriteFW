@@ -117,7 +117,15 @@ const VERSION_LABEL: &str = if ferrite_core::OFFICIAL { "Version" } else { "Unof
 const ABOUT: [InfoRow; 9] = [
     // SELF-5: version and build (the git commit; "+" built from uncommitted changes); SELF-5.1: amber when unofficial.
     (VERSION_LABEL, |_, b| {
-        let _ = uwrite!(b, "{} {}", VERSION, ferrite_core::build());
+        // DK1DA-MOD: no "v", and the suffix as "-DK1DA", so "0.9.16-DK1DA 0e52015" fits beside "Unofficial"; a build
+        // from uncommitted changes ("+") keeps six digits of its commit to fit too.
+        let v = VERSION.strip_prefix('v').unwrap_or(VERSION).strip_suffix("_DK1DA-MOD").unwrap_or(VERSION);
+        let id = ferrite_core::build();
+        let id = match id.strip_suffix('+') {
+            Some(c) => (&c[..c.len().min(6)], "+"),
+            None => (id, ""),
+        };
+        let _ = uwrite!(b, "{}-DK1DA {}{}", v, id.0, id.1);
         if ferrite_core::OFFICIAL { TEXT } else { AMBER }
     }),
     ("MCU", |Ctx { dev: d, .. }, b| {

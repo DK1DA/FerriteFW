@@ -70,7 +70,7 @@ pub(crate) fn def(p: Page) -> PageDef {
             // SELF-10: the licence and the copyright holder, with the update hint.
             // (the RM-08 updates over USB, with its own bootloader)
             note: Note::Fixed(by_radio!(
-                "Copyright 2026 Alex Harvey. Free for any noncommercial use: PolyForm Noncommercial 1.0.0. To update, hold PF1 + PF2 while switching on.",
+                "Copyright 2026 Alex Harvey. Free for any noncommercial use: PolyForm Noncommercial 1.0.0. Mod by Marcus DK1DA. Update: PF1+PF2 at boot.",
                 // (three lines of the RM-08's 16 px text: the licence and its holder; how to update is in the manual)
                 rm08 = "Copyright 2026 Alex Harvey. Free for any noncommercial use: PolyForm Noncommercial 1.0.0."
             )),

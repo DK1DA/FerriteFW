@@ -66,7 +66,7 @@ pub(crate) fn def(p: Page) -> PageDef {
             title: "About",
             rows: &ABOUT_XL,
             // SELF-10: the licence and the copyright holder, with the update hint.
-            note: Note::Fixed("Copyright 2026 Alex Harvey. Free for any noncommercial use: PolyForm Noncommercial 1.0.0. To update, hold PF1 + PF2 while switching on."),
+            note: Note::Fixed("Copyright 2026 Alex Harvey. Free for any noncommercial use: PolyForm Noncommercial 1.0.0. Mod by Marcus DK1DA. Update: PF1+PF2 at boot."),
             hints: hints!(LR "System", "BACK" "Back"), // HELP-1: the page ▶ goes to
         },
         Page::System => PageDef {

@@ -37,6 +37,8 @@ fn alert_sounds_until_ok() {
 fn about_shows_version_and_build() {
     let mut r = Radio::new();
     r.run("menu 0 9 8; wait 300ms; expect screen \"About\"");
-    r.expect_text(ferrite_core::VERSION).expect_text("0000000");
+    // DK1DA-MOD: About shows the version without the "v" and with the suffix shortened to fit.
+    let v = ferrite_core::VERSION.trim_start_matches('v').replace("_DK1DA-MOD", "-DK1DA");
+    r.expect_text(&v).expect_text("0000000");
     r.expect_text(if ferrite_core::OFFICIAL { "Version" } else { "Unofficial" });
 }
